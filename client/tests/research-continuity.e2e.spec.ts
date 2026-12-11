@@ -210,6 +210,7 @@ async function installApiMocks(
       lastEvaluatedAt: '2026-10-26T12:00:00.000Z',
       lastNewCount: 1,
       noveltyAvailable: true,
+      alertasActivas: true,
       createdAt: '2026-10-01T00:00:00.000Z',
       updatedAt: '2026-10-26T12:00:00.000Z',
     });
@@ -601,7 +602,7 @@ test('public search state is canonical and a copied deep link preserves query, f
   await expect(explanation).toContainText('desde el inicio de cada palabra');
   await page.getByRole('button', { name: 'Consejos de búsqueda' }).click();
   const searchHelp = page.getByRole('region', { name: 'Consejos de búsqueda' });
-  await expect(searchHelp).toContainText('se considera distinta de n');
+  await expect(searchHelp).toContainText('La ñ es distinta de la n');
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await page.getByRole('button', { name: 'Cerrar' }).click();
   await page.getByRole('button', { name: 'Copiar enlace de búsqueda' }).click();

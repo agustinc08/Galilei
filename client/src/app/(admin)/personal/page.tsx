@@ -83,6 +83,7 @@ export default function PersonalDocumentsPage() {
   const [query, setQuery] = useState("");
   const [searchResults, setSearchResults] = useState<SearchResult[] | null>(null);
   const [total, setTotal] = useState(0);
+  const [searchTruncated, setSearchTruncated] = useState(false);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
   const [loadAttempt, setLoadAttempt] = useState(0);
@@ -385,6 +386,7 @@ export default function PersonalDocumentsPage() {
       const nextResults = Array.from(merged.values());
       setSearchResults(nextResults);
       setTotal(nextResults.length);
+      setSearchTruncated(contentResult.total > contentResult.results.length || nameResult.total > nameResult.results.length);
     } catch (cause) {
       setError(message(cause));
     } finally {
@@ -618,6 +620,9 @@ export default function PersonalDocumentsPage() {
               <h2>{searchResults ? `Resultados (${total})` : "Documentos"}</h2>
               {searchResults ? <button className={styles.secondary} onClick={() => setSearchResults(null)}>Ver carpeta</button> : null}
             </div>
+            {searchResults && searchTruncated ? (
+              <p className={styles.fieldHelp} role="status">Se muestran los primeros 100 resultados por tipo de búsqueda. Puede haber más documentos: acotá la consulta o elegí una carpeta.</p>
+            ) : null}
             <ul className={styles.documentList}>
               {loading ? <li className={styles.empty} role="status">Cargando documentos…</li> : null}
               {!loading && loadError ? (

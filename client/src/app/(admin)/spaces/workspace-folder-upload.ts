@@ -80,6 +80,11 @@ export function inspectWorkspaceFolderFiles(
       continue;
     }
 
+    if (segments.some((segment) => segment.startsWith(".")) || file.name.startsWith("~$")) {
+      omitted.push({ name: displayPath, reason: "Archivo oculto o temporal" });
+      continue;
+    }
+
     const extension = file.name.includes(".")
       ? `.${file.name.split(".").at(-1)?.toLowerCase()}`
       : "";

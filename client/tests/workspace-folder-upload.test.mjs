@@ -87,3 +87,17 @@ test('folder and file names preserve accents, ñ, spaces, and parentheses', () =
     'Acción civil (A)',
   ]);
 });
+
+test('workspace folder inspection omits Office temporary and hidden documents without losing valid files', () => {
+  const result = inspectWorkspaceFolderFiles([
+    file('~$demanda.docx', 'Expedientes/~$demanda.docx'),
+    file('oculto.pdf', 'Expedientes/.temporales/oculto.pdf'),
+    file('.borrador.pdf', 'Expedientes/.borrador.pdf'),
+    file('resolución.docx', 'Expedientes/resolución.docx'),
+  ]);
+
+  assert.deepEqual(result.files.map((entry) => entry.file.name), ['resolución.docx']);
+  assert.equal(result.omitted.length, 3);
+  assert.ok(result.omitted.every((entry) => entry.reason === 'Archivo oculto o temporal'));
+  assert.equal(result.errors.length, 0);
+});
