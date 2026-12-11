@@ -31,7 +31,7 @@ El repositorio `node-sqlite3` está archivado y su `sqlite3@6.0.1` requiere `tar
 | Lint backend | PASS | Reejecutado después de generar Prisma Client |
 | Build backend | PASS | Incluye generación Prisma y `nest build` |
 
-El workflow de GitHub observado en `b0be678` (`Galilei CI`, ejecución `48782654664`) confirmaba que servidor y cliente pasaban, y que fallaban el audit previo y dos casos nuevos de búsqueda personal. Tras las correcciones locales, se repitieron y pasaron los tests afectados y el umbral de audit. El CI del nuevo commit todavía debe completar después de publicar la rama.
+El workflow de GitHub observado en `b0be678` (`Galilei CI`, ejecución `48782654664`) confirmaba que servidor y cliente pasaban, y que fallaban el audit previo y dos casos nuevos de búsqueda personal. Tras las correcciones locales, se repitieron y pasaron los tests afectados y el umbral de audit. `Galilei CI` para el SHA `3fc8d288f9481391ab1362131d729a5c21685dd4` completó PASS en su ejecución `48787569379`: server validation, production dependency audit, client validation y private workspace browser regressions.
 
 ## Pendiente para declarar beta lista
 
