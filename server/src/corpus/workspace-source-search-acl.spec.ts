@@ -75,9 +75,7 @@ describe('Workspace source discovery ACL', () => {
     await expect(
       service.searchSourceFolders('workspace-1', 'source-1', user),
     ).resolves.toEqual({
-      folders: [
-        expect.objectContaining({ name: 'visible', fileCount: 1 }),
-      ],
+      folders: [expect.objectContaining({ name: 'visible', fileCount: 1 })],
       truncated: false,
     });
     expect(findFiles).toHaveBeenCalledWith(

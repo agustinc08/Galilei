@@ -849,8 +849,13 @@ describe('Sprint 15.6.1 personal documents and restricted folder ACL PostgreSQL 
         )?.fileCount,
       ).toBe(0);
       expect(
-        (await documents.searchSourceFolders(workspace.id, networkSource.id, otherMember))
-          .folders,
+        (
+          await documents.searchSourceFolders(
+            workspace.id,
+            networkSource.id,
+            otherMember,
+          )
+        ).folders,
       ).toEqual([]);
       const [
         allowedWorkspaceSearch,
@@ -1956,8 +1961,13 @@ describe('Sprint 15.6.1 personal documents and restricted folder ACL PostgreSQL 
         )?.fileCount,
       ).toBe(0);
       expect(
-        (await documents.searchSourceFolders(workspace.id, networkSource.id, grantee))
-          .folders,
+        (
+          await documents.searchSourceFolders(
+            workspace.id,
+            networkSource.id,
+            grantee,
+          )
+        ).folders,
       ).toEqual([]);
       const privateRevokedWithStaleProjection = await runPrivateSearch();
       const viewerRevoked = await runViewerChecks();
@@ -1997,9 +2007,16 @@ describe('Sprint 15.6.1 personal documents and restricted folder ACL PostgreSQL 
         )?.fileCount,
       ).toBe(1);
       expect(
-        (await documents.searchSourceFolders(workspace.id, networkSource.id, grantee))
-          .folders,
-      ).toEqual([expect.objectContaining({ name: 'private-fixture', fileCount: 1 })]);
+        (
+          await documents.searchSourceFolders(
+            workspace.id,
+            networkSource.id,
+            grantee,
+          )
+        ).folders,
+      ).toEqual([
+        expect.objectContaining({ name: 'private-fixture', fileCount: 1 }),
+      ]);
       const privateRestoredWithStaleProjection = await runPrivateSearch();
       const viewerRestored = await runViewerChecks();
       const viewerHttpRestored = await runViewerHttpChecks();
