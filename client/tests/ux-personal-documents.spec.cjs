@@ -124,3 +124,54 @@ test('la vista previa de una sola página muestra el PDF dentro del panel @perso
   expect(bounds?.width).toBeGreaterThan(100);
   expect(bounds?.height).toBeGreaterThan(100);
 });
+
+test('la vista previa personal no mezcla archivos cuando las respuestas llegan fuera de orden @personal-preview', async ({ page }) => {
+  await mountPersonalPdf(page, ['ORIGINAL PAGE ONE', 'ORIGINAL PAGE TWO']);
+  const firstPdf = makePdf(['ORIGINAL PAGE ONE', 'ORIGINAL PAGE TWO']);
+  const nextPdf = makePdf(['NEW DOCUMENT']);
+  await page.route(/\/api\/personal\/documents\?(?:.*)$/u, (route) => route.fulfill({ json: [
+    { documentId: 'synthetic-personal-pdf-1', createdAt: '2026-11-03T12:00:00.000Z', folder: null, document: { title: 'Primer archivo', status: 'INDEXED', file: { filename: 'primero.pdf', mimeType: 'application/pdf', sizeBytes: firstPdf.length }, extraction: { status: 'TEXT_EXTRACTED', pageCount: 2 } } },
+    { documentId: 'synthetic-personal-pdf-2', createdAt: '2026-11-03T12:00:00.000Z', folder: null, document: { title: 'Segundo archivo', status: 'INDEXED', file: { filename: 'segundo.pdf', mimeType: 'application/pdf', sizeBytes: nextPdf.length }, extraction: { status: 'TEXT_EXTRACTED', pageCount: 1 } } },
+  ] }));
+  let releaseFirst;
+  const firstGate = new Promise((resolve) => { releaseFirst = resolve; });
+  let signalFirst;
+  const firstStarted = new Promise((resolve) => { signalFirst = resolve; });
+  await page.route('**/api/personal/documents/synthetic-personal-pdf-1/file', async (route) => {
+    signalFirst();
+    await firstGate;
+    await route.fulfill({ status: 200, contentType: 'application/pdf', body: firstPdf });
+  });
+  await page.route('**/api/personal/documents/synthetic-personal-pdf-2/file', (route) => route.fulfill({ status: 200, contentType: 'application/pdf', body: nextPdf }));
+  await page.route('**/api/personal/documents/synthetic-personal-pdf-2/structure', (route) => route.fulfill({ json: { data: { status: 'NO_STRUCTURE', sections: [] } } }));
+  await page.goto('/personal');
+  try {
+    await page.getByRole('listitem').filter({ hasText: 'primero.pdf' }).getByRole('button', { name: 'Vista previa' }).click();
+    await firstStarted;
+    await expect(page.getByText('Cargando vista previa…')).toBeVisible();
+    await page.getByRole('listitem').filter({ hasText: 'segundo.pdf' }).getByRole('button', { name: 'Vista previa' }).click();
+    await expect(page.getByText('Página 1 de 1')).toBeVisible();
+    await expect(page.getByTestId('pdf-viewer-ready')).toBeVisible();
+    const oldResponse = page.waitForResponse('**/api/personal/documents/synthetic-personal-pdf-1/file');
+    releaseFirst();
+    await (await oldResponse).finished();
+    await expect(page.getByText('Página 1 de 1')).toBeVisible();
+    await expect(page.getByTestId('pdf-viewer-ready')).toBeVisible();
+    await expect(page.getByText('Página 1 de 2')).toHaveCount(0);
+    await page.getByRole('button', { name: 'Cerrar', exact: true }).click();
+    await expect(page.getByText('La vista previa se abrirá acá.')).toBeVisible();
+    expect(page.__uxQaDiagnostics.pageErrors).toEqual([]);
+  } finally {
+    releaseFirst();
+  }
+});
+
+test('volver a la raíz personal ya seleccionada no deja la lista cargando @personal-preview', async ({ page }) => {
+  await mountPersonalPdf(page, ['PERSONAL DOCUMENT']);
+  await page.goto('/personal');
+  const row = page.getByRole('listitem').filter({ hasText: 'PDF personal sintético.pdf' });
+  await expect(row).toBeVisible();
+  await page.locator('[aria-label="Ubicación actual"]').getByRole('button', { name: 'Mis documentos', exact: true }).click();
+  await expect(row).toBeVisible();
+  await expect(page.getByText('Cargando documentos…')).toHaveCount(0);
+});

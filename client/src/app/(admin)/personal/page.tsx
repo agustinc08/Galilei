@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { downloadUploadIssues } from "@/lib/upload-issues-report";
 import { corpusDocumentStatusLabel } from "@/lib/corpus-document-status";
 import { api, ApiError } from "@/lib/api";
@@ -98,6 +98,8 @@ export default function PersonalDocumentsPage() {
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
+  const previewRequest = useRef(0);
+  const [previewLoading, setPreviewLoading] = useState(false);
   const [previewId, setPreviewId] = useState<string | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [previewType, setPreviewType] = useState("");
@@ -134,10 +136,13 @@ export default function PersonalDocumentsPage() {
   }, [folderId, loadPersonalData]);
 
   function navigateToFolder(nextFolderId: string | null) {
-    setLoading(true);
-    setLoadError("");
+    if (busy) return;
     setError("");
     setSearchResults(null);
+    if (nextFolderId === folderId) return;
+    closePreview();
+    setLoading(true);
+    setLoadError("");
     setFolderId(nextFolderId);
   }
 
@@ -183,6 +188,10 @@ export default function PersonalDocumentsPage() {
   useEffect(() => () => {
     if (previewUrl) URL.revokeObjectURL(previewUrl);
   }, [previewUrl]);
+
+  useEffect(() => () => {
+    previewRequest.current += 1;
+  }, []);
 
   async function createFolder(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -397,27 +406,32 @@ export default function PersonalDocumentsPage() {
   }
 
   async function preview(documentId: string, title: string) {
-    setBusy(true);
+    const request = ++previewRequest.current;
+    setPreviewLoading(true);
     setError("");
-    if (previewUrl) URL.revokeObjectURL(previewUrl);
+    setPreviewUrl(null);
+    setPreviewType("");
     setPreviewId(documentId);
     setPreviewTitle(title);
     setPreviewPage(1);
     setPreviewPageCount(0);
     try {
       const blob = await api.download(`personal/documents/${documentId}/file`);
+      if (request !== previewRequest.current) return;
       setPreviewType(blob.type.split(";", 1)[0]?.trim().toLowerCase() ?? "");
       setPreviewUrl(URL.createObjectURL(blob));
     } catch (cause) {
-      setPreviewUrl(null);
-      setError(message(cause));
+      if (request === previewRequest.current) setError(message(cause));
     } finally {
-      setBusy(false);
+      if (request === previewRequest.current) setPreviewLoading(false);
     }
   }
 
   function closePreview() {
+    previewRequest.current += 1;
+    setPreviewLoading(false);
     setPreviewUrl(null);
+    setPreviewType("");
     setPreviewId(null);
     setPreviewTitle("");
     setPreviewPage(1);
@@ -455,6 +469,7 @@ export default function PersonalDocumentsPage() {
         workspaceId: destination.id,
         confirmAccessChange: true,
       });
+      if (previewId === shareDialogDocumentId) closePreview();
       setShareDialogDocumentId(null);
       setSearchResults(null);
       setQuery("");
@@ -576,16 +591,16 @@ export default function PersonalDocumentsPage() {
                 <h2>Carpetas</h2>
                 <p>Privadas para vos</p>
               </div>
-              {folderId ? <button className={styles.secondary} onClick={() => navigateToFolder(parentId)}>Volver</button> : null}
+              {folderId ? <button className={styles.secondary} disabled={busy} onClick={() => navigateToFolder(parentId)}>Volver</button> : null}
             </div>
             <div className={styles.breadcrumb} aria-label="Ubicación actual">
-              <button onClick={() => navigateToFolder(null)}>Mis documentos</button>
+              <button disabled={busy} onClick={() => navigateToFolder(null)}>Mis documentos</button>
               {currentPath.map((name, index) => <span key={`${name}-${index}`}>› {name}</span>)}
             </div>
             <ul className={styles.folderList}>
               {visibleFolders.map((folder) => (
                 <li key={folder.id}>
-                  <button className={styles.folderButton} onClick={() => navigateToFolder(folder.id)}>
+                  <button className={styles.folderButton} disabled={busy} onClick={() => navigateToFolder(folder.id)}>
                     <LineIcon name="folder" className={styles.folderIcon} /><span>{folder.name}</span><small>{folder._count.documents}</small>
                   </button>
                 </li>
@@ -656,7 +671,7 @@ export default function PersonalDocumentsPage() {
                   <div className={styles.rowActions}>
                     <button className={styles.secondary} onClick={() => void preview(result.sourceId, result.title ?? filename)}>Vista previa</button>
                     <button className={styles.textButton} onClick={() => void downloadFile(result.sourceId, filename)}>Descargar</button>
-                    {shareableWorkspaces.length ? <button className={styles.secondary} onClick={() => openShareDialog(result.sourceId)}>Compartir con una dependencia</button> : null}
+                    {shareableWorkspaces.length ? <button className={styles.secondary} disabled={busy} onClick={() => openShareDialog(result.sourceId)}>Compartir con una dependencia</button> : null}
                   </div>
                 </li>;
               }) : null}
@@ -667,12 +682,12 @@ export default function PersonalDocumentsPage() {
           <Card>
             <div className={styles.sectionHeader}>
               <div><h2>Vista previa</h2><p>{previewTitle || "Elegí un documento para verlo."}</p></div>
-              {previewUrl ? <div className={styles.previewHeaderActions}>
-                <a className={styles.textButton} href={previewUrl} target="_blank" rel="noopener noreferrer">Abrir completo</a>
+              {previewId ? <div className={styles.previewHeaderActions}>
+                {previewUrl ? <a className={styles.textButton} href={previewUrl} target="_blank" rel="noopener noreferrer">Abrir completo</a> : null}
                 <Button type="button" variant="secondary" onClick={closePreview}>Cerrar</Button>
               </div> : null}
             </div>
-            {previewUrl && previewType === "application/pdf" && previewId ? <>
+            {previewLoading ? <p className={styles.previewEmpty} role="status">Cargando vista previa…</p> : previewUrl && previewType === "application/pdf" && previewId ? <>
               <div className={styles.previewControls}>
                 <button className={styles.secondary} type="button" disabled={previewPage <= 1} onClick={() => setPreviewPage((page) => Math.max(1, page - 1))}>Página anterior</button>
                 <span>{previewPageCount ? `Página ${previewPage} de ${previewPageCount}` : `Página ${previewPage}`}</span>
@@ -680,6 +695,7 @@ export default function PersonalDocumentsPage() {
               </div>
               <div className={styles.pdfPreview} data-testid="personal-pdf-preview">
                 <CorpusPdfViewer
+                  key={previewId}
                   file={previewUrl}
                   page={previewPage}
                   matches={[]}

@@ -887,7 +887,7 @@ test('collection and citation research tools fit narrow and desktop viewports', 
 });
 
 test('page-aware Corpus results highlight the positive phrase safely and keep the OCR page link', async ({ page }) => {
-  const { calls } = await installApiMocks(page, true, ADMIN.rol.nombre, { pageAwareCorpusResult: true });
+  const { calls } = await installApiMocks(page, true, 'JURISPRUDENCIA', { pageAwareCorpusResult: true });
   await page.goto('/busqueda-avanzada');
   await page.getByLabel('Buscar jurisprudencia').fill('"responsabilidad objetíva" NOT daños');
   await page.getByRole('button', { name: 'Buscar', exact: true }).click();
@@ -924,13 +924,12 @@ test('page-aware Corpus results highlight the positive phrase safely and keep th
 test('in-document search counts local PDF matches and navigates to the matching page', async ({ page }) => {
   await installApiMocks(page);
   await page.goto(`/consulta/sentencia/${DEMO_RESULT.slugPublico}/documento?q=responsabilidad%20civil`);
-  await page.getByRole('button', { name: 'Buscar dentro del fallo' }).click();
+  await expect(page.getByRole('button', { name: 'Cerrar búsqueda', exact: true })).toBeVisible();
   await expect(page.getByLabel('Buscar en este fallo')).toHaveValue('responsabilidad civil');
   const searchButton = page.getByRole('button', { name: 'Buscar', exact: true });
   await expect(searchButton).toBeEnabled();
   const searchRegion = page.getByRole('region', { name: 'Buscar dentro del fallo' });
   const status = searchRegion.getByRole('status');
-  await searchButton.click();
   await expect(status).toHaveText('1 de 3 · Página 1');
   await page.getByRole('button', { name: 'Siguiente' }).click();
   await expect(status).toHaveText('2 de 3 · Página 1');
@@ -1244,8 +1243,8 @@ test('private collections keep references and notes scoped while collection acti
   const [download] = await Promise.all([
     page.waitForEvent('download'),
     (async () => {
-      await page.getByRole('button', { name: 'Exportar dossier' }).click();
-      await expect(page.getByRole('button', { name: 'Preparando dossier…' })).toBeVisible();
+      await page.getByRole('button', { name: 'Exportar colección' }).click();
+      await expect(page.getByRole('button', { name: 'Preparando exportación…' })).toBeVisible();
     })(),
   ]);
   expect(download.suggestedFilename()).toMatch(/^galilei-.*-\d{4}-\d{2}-\d{2}\.zip$/u);
@@ -1300,7 +1299,7 @@ test('collection export shows a safe error when the download fails', async ({ pa
   await page.getByLabel('Crear colección').fill('Error de exportación');
   await page.getByRole('button', { name: 'Crear colección', exact: true }).click();
   await page.goto('/colecciones/1');
-  await page.getByRole('button', { name: 'Exportar dossier' }).click();
-  await expect(page.getByRole('alert')).toContainText('No se pudo preparar el dossier');
+  await page.getByRole('button', { name: 'Exportar colección' }).click();
+  await expect(page.getByRole('alert')).toContainText('No se pudo exportar la colección');
   await expect(page.getByText('internal error')).toHaveCount(0);
 });
