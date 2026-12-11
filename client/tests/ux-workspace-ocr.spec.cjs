@@ -75,13 +75,14 @@ async function mountWorkspaceOcr(page, role, options = {}) {
       return json(route, {
         id: documentId,
         title: 'PDF escaneado de prueba',
-        status: completed ? 'INDEXED' : state.ocr === 'PENDING' || state.ocr === 'PROCESSING' ? 'OCR_PROCESSING' : state.ocr === 'ERROR' ? 'OCR_FAILED' : 'OCR_REQUIRED',
+        status: options.keepOriginalOcrRequired ? 'OCR_REQUIRED' : completed ? 'INDEXED' : state.ocr === 'PENDING' || state.ocr === 'PROCESSING' ? 'OCR_PROCESSING' : state.ocr === 'ERROR' ? 'OCR_FAILED' : 'OCR_REQUIRED',
         file: { filename: 'contrato-escaneado.pdf', mimeType: 'application/pdf', pageCount: 1 },
-        extraction: { status: completed ? 'OCR_COMPLETE' : 'OCR_REQUIRED', pageCount: 1 },
+        extraction: { status: completed && !options.keepOriginalOcrRequired ? 'OCR_COMPLETE' : 'OCR_REQUIRED', pageCount: 1 },
         workspaceOcr: {
           state: state.ocr,
           canStart: role !== 'VIEWER' && (state.ocr === 'NEEDS_OCR' || (state.ocr === 'ERROR' && state.canRetry)),
           canRetry: state.canRetry,
+          searchable: options.searchable ?? completed,
         },
         selectedPage: completed
           ? { pageNumber: 1, text: 'Frase OCR QA exclusiva de la Sala', textKind: 'OCR' }
@@ -239,4 +240,31 @@ test('full viewer does not offer OCR again after recognition completes @workspac
   await mountWorkspaceOcr(page, 'EDITOR', { fullViewer: true, initialOcr: 'COMPLETED' });
   await expect(page.getByRole('status').filter({ hasText: 'Listo para buscar dentro de este documento' })).toBeVisible();
   await expect(page.getByRole('button', { name: /Reconocer texto|Iniciar OCR|Reintentar OCR/u })).toHaveCount(0);
+});
+
+test('completed scoped OCR keeps search and PDF navigation even when the original needs OCR @workspace-ocr @workspace', async ({ page }) => {
+  const state = await mountWorkspaceOcr(page, 'EDITOR', {
+    fullViewer: true,
+    initialOcr: 'COMPLETED',
+    keepOriginalOcrRequired: true,
+  });
+  await expect(page.getByRole('status').filter({ hasText: 'Listo para buscar dentro de este documento' })).toBeVisible();
+  await expect(page.getByTestId('pdf-viewer-ready')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Página siguiente' })).toBeVisible();
+  await page.getByLabel('Buscar en el documento').fill('Frase OCR');
+  await page.getByRole('button', { name: 'Buscar', exact: true }).click();
+  await expect(page.getByText('1 coincidencias', { exact: false })).toBeVisible();
+  expect(state.startCalls).toBe(0);
+  expect(state.publicCalls).toEqual([]);
+});
+
+test('OCR completion without searchable text never promises a searchable document @workspace-ocr @workspace', async ({ page }) => {
+  await mountWorkspaceOcr(page, 'EDITOR', {
+    fullViewer: true,
+    initialOcr: 'COMPLETED',
+    searchable: false,
+  });
+  await expect(page.getByRole('status').filter({ hasText: 'todavía no hay texto disponible para buscar' })).toBeVisible();
+  await expect(page.getByLabel('Buscar en el documento')).toBeDisabled();
+  await expect(page.getByText('Texto reconocido. Listo para buscar dentro de este documento.')).toHaveCount(0);
 });

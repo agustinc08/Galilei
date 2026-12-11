@@ -158,6 +158,8 @@ export default function WorkspaceDocumentViewer() {
   const workspaceTextUnavailable = document?.workspaceOcr
     ? !document.workspaceOcr.searchable
     : document?.status === "OCR_REQUIRED";
+  // The workspace derivative can be searchable while the original remains OCR_REQUIRED.
+  const useOriginalPdfViewer = isPdf && document?.status === "OCR_REQUIRED" && workspaceTextUnavailable;
   const ocrDocumentId = document?.id;
   const ocrState = document?.workspaceOcr?.state;
 
@@ -348,11 +350,11 @@ export default function WorkspaceDocumentViewer() {
         <Card>
           <section className={styles.workspaceOcrPanel} aria-label="Reconocimiento de texto del documento">
             {document.workspaceOcr.state === "NOT_REQUIRED" && (
-              <p className={styles.workspaceOcrComplete} role="status">El documento tiene texto disponible. Listo para buscar.</p>
+              <p className={document.workspaceOcr.searchable ? styles.workspaceOcrComplete : styles.workspaceOcrStatus} role="status">{document.workspaceOcr.searchable ? "El documento tiene texto disponible. Listo para buscar." : "El archivo está disponible, pero todavía no hay texto para buscar."}</p>
             )}
             {document.workspaceOcr.state === "NEEDS_OCR" && (
               <>
-                <p role="status">El PDF original está disponible, pero todavía no hay texto para buscar dentro de él.</p>
+                <p role="status">{document.workspaceOcr.searchable ? "Hay texto disponible en parte del documento. Otras páginas requieren reconocimiento de texto." : "El PDF original está disponible, pero todavía no hay texto para buscar dentro de él."}</p>
                 {document.workspaceOcr.canStart ? (
                   ocrConfirming ? (
                     <div className={styles.workspaceOcrConfirm} role="group" aria-label="Confirmar reconocimiento de texto">
@@ -381,7 +383,7 @@ export default function WorkspaceDocumentViewer() {
               </p>
             )}
             {document.workspaceOcr.state === "COMPLETED" && (
-              <p className={styles.workspaceOcrComplete} role="status">Texto reconocido. Listo para buscar dentro de este documento.</p>
+              <p className={document.workspaceOcr.searchable ? styles.workspaceOcrComplete : styles.workspaceOcrStatus} role="status">{document.workspaceOcr.searchable ? "Texto reconocido. Listo para buscar dentro de este documento." : "El reconocimiento terminó, pero todavía no hay texto disponible para buscar."}</p>
             )}
             {document.workspaceOcr.state === "ERROR" && (
               <>
@@ -459,20 +461,20 @@ export default function WorkspaceDocumentViewer() {
       </Card>
       <Card>
         <div className={styles.workspaceViewerToolbar} aria-label="Controles del visor">
-          {isPdf && document?.status !== "OCR_REQUIRED" && (<Button variant="secondary"
+          {isPdf && !useOriginalPdfViewer && (<Button variant="secondary"
             disabled={page <= 1}
             onClick={() => setPage((value) => Math.max(1, value - 1))}
           >
             Página anterior
           </Button>)}
           <span>
-            {isPdf && document?.status === "OCR_REQUIRED"
+            {useOriginalPdfViewer
               ? "PDF original · navegación del visor"
               : isPdf
                 ? "Página " + page + " de " + (effectivePageCount || "?")
                 : "Texto extraído"}
           </span>
-          {isPdf && document?.status !== "OCR_REQUIRED" && (<Button variant="secondary"
+          {isPdf && !useOriginalPdfViewer && (<Button variant="secondary"
             disabled={!!effectivePageCount && page >= effectivePageCount}
             onClick={() => setPage((value) => value + 1)}
           >
@@ -496,7 +498,7 @@ export default function WorkspaceDocumentViewer() {
           {document?.selectedPage?.textKind === 'OCR' && (
             <p role="status">Texto reconocido automáticamente. La navegación está disponible; el resaltado visual no está disponible para texto reconocido.</p>
           )}
-          {isPdf && document?.status === "OCR_REQUIRED" ? (
+          {useOriginalPdfViewer ? (
             <iframe
               className={styles.workspacePdfNativeViewer}
               title={`PDF original: ${document.file?.filename ?? document.title}`}

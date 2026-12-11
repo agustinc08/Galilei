@@ -27,7 +27,7 @@ export default defineConfig({
   use: {
     baseURL,
     browserName: 'chromium',
-    channel: 'msedge',
+    ...(process.platform === 'win32' ? { channel: 'msedge' as const } : {}),
     headless: true,
     reducedMotion: 'reduce',
     deviceScaleFactor: 1,
