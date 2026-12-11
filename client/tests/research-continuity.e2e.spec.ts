@@ -891,7 +891,6 @@ test('page-aware Corpus results highlight the positive phrase safely and keep th
   await page.goto('/busqueda-avanzada');
   await page.getByLabel('Buscar jurisprudencia').fill('"responsabilidad objetíva" NOT daños');
   await page.getByRole('button', { name: 'Buscar', exact: true }).click();
-
   const result = page.getByRole('region', { name: 'Documentos del Corpus' });
   await expect(result).toBeVisible();
   await expect(result.getByLabel('Texto proveniente de OCR revisado por una persona')).toHaveText('OCR revisado');
@@ -924,11 +923,12 @@ test('page-aware Corpus results highlight the positive phrase safely and keep th
 test('in-document search counts local PDF matches and navigates to the matching page', async ({ page }) => {
   await installApiMocks(page);
   await page.goto(`/consulta/sentencia/${DEMO_RESULT.slugPublico}/documento?q=responsabilidad%20civil`);
+  const searchRegion = page.getByRole('region', { name: 'Buscar dentro del fallo' });
+  await expect(searchRegion).toBeVisible();
   await expect(page.getByRole('button', { name: 'Cerrar búsqueda', exact: true })).toBeVisible();
   await expect(page.getByLabel('Buscar en este fallo')).toHaveValue('responsabilidad civil');
   const searchButton = page.getByRole('button', { name: 'Buscar', exact: true });
   await expect(searchButton).toBeEnabled();
-  const searchRegion = page.getByRole('region', { name: 'Buscar dentro del fallo' });
   const status = searchRegion.getByRole('status');
   await expect(status).toHaveText('1 de 3 · Página 1');
   await page.getByRole('button', { name: 'Siguiente' }).click();
@@ -1244,10 +1244,10 @@ test('private collections keep references and notes scoped while collection acti
     page.waitForEvent('download'),
     (async () => {
       await page.getByRole('button', { name: 'Exportar colección' }).click();
-      await expect(page.getByRole('button', { name: 'Preparando exportación…' })).toBeVisible();
     })(),
   ]);
   expect(download.suggestedFilename()).toMatch(/^galilei-.*-\d{4}-\d{2}-\d{2}\.zip$/u);
+  await expect(page.getByRole('status')).toContainText('La colección se exportó correctamente.');
   expect(calls.some((call) => call.path === '/research/collections/1/export' && call.method === 'POST')).toBe(true);
 
   await page.getByRole('button', { name: 'Quitar de colección' }).click();
