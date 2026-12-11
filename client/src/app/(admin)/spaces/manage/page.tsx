@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "@/lib/router-compat";
 import { api, ApiError } from "@/lib/api";
 import { corpusDocumentStatusLabel } from "@/lib/corpus-document-status";
+import { downloadUploadIssues } from "@/lib/upload-issues-report";
 import { useAuth } from "@/hooks/use-auth";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { Card } from "@/components/ui/Card";
@@ -1939,6 +1940,13 @@ export default function PrivateSpacesPage() {
                           );
                         })()}
                       </div>
+                    ) : null}
+                    {!folderImportRunning && (folderSelection.errors.length > 0 || folderSelection.omitted.length > 0 || folderImportRows.some((row) => row.status === "Error" || row.status === "No enviado")) ? (
+                      <button type="button" onClick={() => downloadUploadIssues([
+                        ...folderSelection.errors.map((item) => ({ name: item.name, status: "Error previo", reason: item.reason })),
+                        ...folderSelection.omitted.map((item) => ({ name: item.name, status: "Omitido", reason: item.reason })),
+                        ...folderImportRows.filter((row) => row.status === "Error" || row.status === "No enviado").map((row) => ({ name: row.displayPath, status: row.status, reason: row.message ?? "Pendiente de revisión" })),
+                      ])}>Descargar informe de archivos pendientes</button>
                     ) : null}
                     {folderImportRows.length ? (
                       <div className={styles.uploadQueue} aria-live="polite">

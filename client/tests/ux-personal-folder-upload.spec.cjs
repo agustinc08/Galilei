@@ -117,6 +117,14 @@ test('sube una carpeta con estructura, omite formatos ajenos y aísla un archivo
   expect(uploadedNames).not.toContain('foto.png');
   expect(uploadedNames).not.toContain('~$temporal.docx');
   expect(uploadedNames).not.toContain('comprimido.zip');
+  const [issueDownload] = await Promise.all([
+    page.waitForEvent('download'),
+    page.getByRole('button', { name: 'Descargar informe de archivos pendientes' }).click(),
+  ]);
+  expect(issueDownload.suggestedFilename()).toBe('galilei-archivos-pendientes.txt');
+  const issueText = require('node:fs').readFileSync(await issueDownload.path(), 'utf8');
+  expect(issueText).toContain('ilegible.pdf');
+  expect(issueText).not.toContain('informe.docx');
 
   const folderButton = page.getByRole('button', { name: /Contratos ñ 2026/iu });
   await expect(folderButton).toBeVisible();

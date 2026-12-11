@@ -604,7 +604,8 @@ test('public search state is canonical and a copied deep link preserves query, f
   const searchHelp = page.getByRole('region', { name: 'Consejos de búsqueda' });
   await expect(searchHelp).toContainText('La ñ es distinta de la n');
   await expect(page.getByRole('dialog')).toHaveCount(0);
-  await page.getByRole('button', { name: 'Cerrar' }).click();
+  await page.getByRole('button', { name: 'Consejos de búsqueda', exact: true }).click();
+  await expect(searchHelp).toBeHidden();
   await page.getByRole('button', { name: 'Copiar enlace de búsqueda' }).click();
   await expect(page.getByRole('status').filter({ hasText: 'Enlace de búsqueda copiado' })).toBeVisible();
   const copied = await page.evaluate(() => (window as Window & { __researchClipboard?: string }).__researchClipboard);
@@ -1265,7 +1266,8 @@ test('saved search novelties show a count, preserve the snapshot and mark review
   await expect(page.getByText('Fallo civil incorporado recientemente')).toBeVisible();
   await page.getByRole('button', { name: 'Marcar como revisadas' }).click();
   await expect(page.getByRole('status').filter({ hasText: 'Novedades marcadas como revisadas' })).toBeVisible();
-  await expect(page.getByText('0', { exact: true })).toBeVisible();
+  await expect(page.getByText('1 novedad', { exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Ver novedades', exact: true })).toBeDisabled();
   const noveltyRead = calls.find((call) => call.path === '/busquedas-guardadas/55/novedades' && call.method === 'GET');
   expect(noveltyRead).toBeDefined();
   expect(calls.some((call) => call.path === '/busquedas-guardadas/55/novedades/vistas' && call.method === 'POST')).toBe(true);

@@ -1622,7 +1622,8 @@ export function CopernicWorkspaceSearch() {
                             ...(otherUnavailableCount > 0 ? [`${otherUnavailableCount} documentos tienen otro estado.`] : []),
                             "Ese contenido no participa en esta búsqueda; los originales siguen disponibles para abrirlos.",
                           ].join(" ")
-                        : `Probá otras palabras o limpiá los filtros de ${activeScope}.`}</p>
+                        : `Probá con menos palabras, una variante del nombre o limpiá los filtros de ${activeScope}.`}</p>
+                      {hasUnavailableSearchDocuments ? <p>Si buscás un archivo específico, probá por su nombre aunque todavía no tenga texto reconocido.</p> : null}
                     </>
                   ) : (
                     <>
@@ -1781,7 +1782,7 @@ export function CopernicWorkspaceSearch() {
                           {preview.document.workspaceOcr && (
                         <section className={styles.workspaceOcrPanel} aria-label="Reconocimiento de texto del documento">
                           {preview.document.workspaceOcr.state === "NOT_REQUIRED" && (
-                            <p className={styles.workspaceOcrComplete} role="status">El documento tiene texto disponible. Listo para buscar.</p>
+                            <p className={preview.document.workspaceOcr.searchable ? styles.workspaceOcrComplete : styles.workspaceOcrStatus} role="status">{preview.document.workspaceOcr.searchable ? "El documento tiene texto disponible. Listo para buscar." : "El archivo está disponible, pero todavía no hay texto para buscar."}</p>
                           )}
                           {preview.document.workspaceOcr.state === "NEEDS_OCR" && (
                             <>
@@ -1822,7 +1823,7 @@ export function CopernicWorkspaceSearch() {
                             <p className={styles.workspaceOcrStatus} role="status">Reconociendo texto…</p>
                           )}
                           {preview.document.workspaceOcr.state === "COMPLETED" && (
-                            <p className={styles.workspaceOcrComplete} role="status">Texto reconocido. Ahora podés buscar dentro de este documento.</p>
+                            <p className={preview.document.workspaceOcr.searchable ? styles.workspaceOcrComplete : styles.workspaceOcrStatus} role="status">{preview.document.workspaceOcr.searchable ? "Texto reconocido. Ahora podés buscar dentro de este documento." : "El reconocimiento terminó, pero todavía no hay texto disponible para buscar."}</p>
                           )}
                           {preview.document.workspaceOcr.state === "ERROR" && (
                             <>

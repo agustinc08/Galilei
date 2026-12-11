@@ -1,6 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { downloadUploadIssues } from "@/lib/upload-issues-report";
+import { corpusDocumentStatusLabel } from "@/lib/corpus-document-status";
 import { api, ApiError } from "@/lib/api";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { Card } from "@/components/ui/Card";
@@ -551,6 +553,12 @@ export default function PersonalDocumentsPage() {
                   </p>
                   <progress max={Math.max(1, folderReport.total)} value={folderReport.processed} aria-label="Progreso de carga de carpeta" />
                   <p className={styles.fieldHelp}>{folderReport.added} incorporados · {folderReport.duplicates} ya estaban guardados</p>
+                  {folderReport.done && (folderReport.errors > 0 || folderReport.omitted.length > 0) ? (
+                    <Button type="button" variant="secondary" onClick={() => downloadUploadIssues([
+                      ...folderReport.outcomes.filter((item) => item.status === "ERROR").map((item) => ({ name: item.name, status: "Error", reason: item.message ?? "No se pudo procesar" })),
+                      ...folderReport.omitted.map((item) => ({ name: item.name, status: "Omitido", reason: item.reason })),
+                    ])}>Descargar informe de archivos pendientes</Button>
+                  ) : null}
                   {folderReport.outcomes.length ? (
                     <details className={styles.fileDetails}>
                       <summary>Ver resultado por documento ({folderReport.outcomes.length})</summary>
@@ -621,7 +629,7 @@ export default function PersonalDocumentsPage() {
               {searchResults ? <button className={styles.secondary} onClick={() => setSearchResults(null)}>Ver carpeta</button> : null}
             </div>
             {searchResults && searchTruncated ? (
-              <p className={styles.fieldHelp} role="status">Se muestran los primeros 100 resultados por tipo de búsqueda. Puede haber más documentos: acotá la consulta o elegí una carpeta.</p>
+              <p className={styles.fieldHelp} role="status">Se muestran hasta 100 resultados por tipo de búsqueda. Puede haber más documentos: agregá una palabra específica, buscá una frase exacta entre comillas o elegí una carpeta.</p>
             ) : null}
             <ul className={styles.documentList}>
               {loading ? <li className={styles.empty} role="status">Cargando documentos…</li> : null}
@@ -642,6 +650,7 @@ export default function PersonalDocumentsPage() {
                   <div><strong>{result.title ?? filename}</strong><span>{filename}</span>
                     {result.matchedIn?.includes("FILENAME") ? <small className={styles.matchSource}>Coincidencia en el nombre del archivo</small> : null}
                     {result.matchedIn?.includes("TITLE") && !result.matchedIn.includes("FILENAME") ? <small className={styles.matchSource}>Coincidencia en el título</small> : null}
+                    {typeof result.metadata.status === "string" && ["OCR_REQUIRED", "OCR_PROCESSING", "OCR_FAILED", "EXTRACTION_FAILED", "INDEX_PENDING", "EXTRACTED_TRUNCATED", "INVALID_PDF", "ERROR"].includes(result.metadata.status) ? <small className={styles.matchSource}>{corpusDocumentStatusLabel(result.metadata.status)}</small> : null}
                     {result.snippet ? <p>{result.snippet}</p> : null}
                   </div>
                   <div className={styles.rowActions}>
@@ -651,7 +660,7 @@ export default function PersonalDocumentsPage() {
                   </div>
                 </li>;
               }) : null}
-              {!loading && !loadError && !results.length ? <li className={styles.empty}>{searchResults ? "No encontramos documentos con ese texto." : "Todavía no hay documentos en esta carpeta."}</li> : null}
+              {!loading && !loadError && !results.length ? <li className={styles.empty}>{searchResults ? "No encontramos documentos con ese texto. Probá con menos palabras, una variante del nombre o buscá desde Mis documentos para ampliar el alcance. Los archivos sin texto disponible pueden no aparecer por contenido." : "Todavía no hay documentos en esta carpeta."}</li> : null}
             </ul>
           </Card>
 

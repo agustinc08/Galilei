@@ -202,6 +202,14 @@ test('Sala Editor imports a folder tree, handles partial failure, and retries on
   ]);
   expect(state.uploads.every((entry) => Boolean(entry.folderId))).toBe(true);
   expect(state.getMaxActive()).toBeLessThanOrEqual(3);
+  const issueDownload = await Promise.all([
+    page.waitForEvent('download'),
+    page.getByRole('button', { name: 'Descargar informe de archivos pendientes' }).click(),
+  ]);
+  expect(issueDownload[0].suggestedFilename()).toBe('galilei-archivos-pendientes.txt');
+  const issueText = require('node:fs').readFileSync(await issueDownload[0].path(), 'utf8');
+  expect(issueText).toContain('falla.pdf');
+  expect(issueText).not.toContain('demanda.pdf');
 
   await page.getByRole('button', { name: 'Reintentar sólo fallidos' }).click();
   await expect(page.getByText(/3 archivo\(s\) incorporado\(s\); 1 duplicado\(s\) omitido\(s\); 0 con error/u)).toBeVisible();
