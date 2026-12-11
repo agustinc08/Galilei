@@ -143,6 +143,7 @@ type DocumentInfo = {
     canStart: boolean;
     canRetry: boolean;
     searchable: boolean;
+    failureMessage?: string;
   };
   selectedPage?: { pageNumber: number; text: string; textKind?: 'NATIVE' | 'OCR' };
 };
@@ -1850,6 +1851,7 @@ export function CopernicWorkspaceSearch() {
                           {preview.document.workspaceOcr.state === "ERROR" && (
                             <>
                               <p className={styles.workspaceOcrError} role="status">No se pudo reconocer el texto.</p>
+                              {preview.document.workspaceOcr.failureMessage && <p>{preview.document.workspaceOcr.failureMessage}</p>}
                               {preview.document.workspaceOcr.canRetry &&
                                 (workspace?.role === "ADMIN" || workspace?.role === "EDITOR") && (
                                 <>

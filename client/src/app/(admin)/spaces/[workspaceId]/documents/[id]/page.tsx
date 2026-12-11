@@ -37,6 +37,7 @@ type DocumentInfo = {
     canStart: boolean;
     canRetry: boolean;
     searchable: boolean;
+    failureMessage?: string;
   };
   selectedPage?: { pageNumber: number; text: string; textKind?: 'NATIVE' | 'OCR' };
 };
@@ -388,6 +389,7 @@ export default function WorkspaceDocumentViewer() {
             {document.workspaceOcr.state === "ERROR" && (
               <>
                 <p className={styles.workspaceOcrError} role="status">No se pudo reconocer el texto. El PDF original sigue disponible.</p>
+                  {document.workspaceOcr.failureMessage && <p>{document.workspaceOcr.failureMessage}</p>}
                 {document.workspaceOcr.canStart && (
                   ocrConfirming ? (
                     <div className={styles.workspaceOcrConfirm} role="group" aria-label="Confirmar reintento de reconocimiento">

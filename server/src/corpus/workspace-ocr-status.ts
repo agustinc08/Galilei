@@ -23,6 +23,32 @@ export function isRetryableWorkspaceOcrError(
   return Boolean(errorCode && !NON_RETRYABLE_ERRORS.has(errorCode));
 }
 
+/** Never expose raw worker errors, local paths or command output to users. */
+export function workspaceOcrFailureMessage(code?: string | null) {
+  switch (code) {
+    case 'OCR_LOW_QUALITY':
+      return 'El texto no tiene calidad suficiente. Revisá la legibilidad del original o incorporá una copia más nítida.';
+    case 'FILE_INVALID':
+      return 'El PDF no pudo verificarse. Abrí el original y comprobá que sea válido.';
+    case 'OCR_PAGE_LIMIT':
+      return 'El PDF supera el límite de páginas para reconocimiento.';
+    case 'OCR_TIMEOUT':
+      return 'El reconocimiento superó el tiempo disponible. Podés reintentarlo si la opción está habilitada.';
+    case 'OCR_ENGINE_UNAVAILABLE':
+    case 'OCR_LANGUAGE_UNAVAILABLE':
+    case 'OCR_DISABLED':
+    case 'OCR_CONFIGURATION_INVALID':
+    case 'OCR_PROCESSOR_CHANGED':
+      return 'El servicio de reconocimiento no está disponible con la configuración actual. Avisá a Sistemas.';
+    case 'OCR_RENDER_FAILED':
+      return 'No se pudo preparar una página del PDF para reconocerla. Revisá el original.';
+    case 'OCR_WORKER_RESTARTED':
+      return 'El procesamiento se interrumpió. Podés reintentarlo si la opción está habilitada.';
+    default:
+      return 'No se pudo completar el reconocimiento. Si el problema continúa, avisá a Sistemas.';
+  }
+}
+
 export function canStartWorkspaceOcr(input: {
   state: WorkspaceOcrState;
   role: string;
@@ -42,14 +68,11 @@ export function workspaceOcrState(input: {
 }): WorkspaceOcrState {
   if (input.jobStatus === 'PENDING') return 'PENDING';
   if (input.jobStatus === 'RUNNING') return 'PROCESSING';
-  if (
-    input.jobStatus === 'COMPLETE' ||
-    input.extractionStatus === 'OCR_COMPLETE'
-  )
-    return 'COMPLETED';
-  if (input.jobStatus === 'FAILED' || input.documentStatus === 'OCR_FAILED')
-    return 'ERROR';
+  if (input.jobStatus === 'FAILED') return 'ERROR';
   if (input.jobStatus === 'CANCELLED') return 'NEEDS_OCR';
+  if (input.jobStatus === 'COMPLETE') return 'COMPLETED';
+  if (input.documentStatus === 'OCR_FAILED') return 'ERROR';
+  if (input.extractionStatus === 'OCR_COMPLETE') return 'COMPLETED';
   if (input.requiresOcr !== undefined)
     return input.requiresOcr ? 'NEEDS_OCR' : 'NOT_REQUIRED';
   if (input.documentStatus === 'OCR_PROCESSING') return 'PROCESSING';

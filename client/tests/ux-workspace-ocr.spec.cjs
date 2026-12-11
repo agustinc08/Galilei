@@ -83,6 +83,7 @@ async function mountWorkspaceOcr(page, role, options = {}) {
           canStart: role !== 'VIEWER' && (state.ocr === 'NEEDS_OCR' || (state.ocr === 'ERROR' && state.canRetry)),
           canRetry: state.canRetry,
           searchable: options.searchable ?? completed,
+          failureMessage: state.ocr === 'ERROR' ? options.failureMessage : undefined,
         },
         selectedPage: completed
           ? { pageNumber: 1, text: 'Frase OCR QA exclusiva de la Sala', textKind: 'OCR' }
@@ -303,4 +304,17 @@ test('workspace search keeps name pagination available when content is unavailab
   await expect(page.getByRole('button', { name: 'Vista previa de expediente-20.pdf' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Siguiente', exact: true })).toBeDisabled();
   expect(page.__uxQaDiagnostics.pageErrors).toEqual([]);
+});
+
+test('workspace OCR displays persisted failure guidance in the full viewer @workspace-ocr @workspace', async ({ page }) => {
+  const guidance = 'El texto no tiene calidad suficiente. Revisá la legibilidad del original o incorporá una copia más nítida.';
+  await mountWorkspaceOcr(page, 'EDITOR', {
+    fullViewer: true,
+    initialOcr: 'ERROR',
+    canRetry: false,
+    failureMessage: guidance,
+  });
+  await expect(page.getByText(guidance, { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Reintentar OCR' })).toHaveCount(0);
+  await expect(page.getByText(/El PDF original sigue disponible/)).toBeVisible();
 });

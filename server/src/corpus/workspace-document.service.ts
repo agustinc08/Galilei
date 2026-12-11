@@ -47,6 +47,7 @@ import {
   needsWorkspaceOcrPage,
   isRetryableWorkspaceOcrError,
   workspaceOcrState,
+  workspaceOcrFailureMessage,
 } from './workspace-ocr-status';
 import { personalFolderUploadIssue } from './personal-folder-upload-policy';
 import { obtenerPdfsReales } from '../archivos/pdf-real.util';
@@ -3239,7 +3240,7 @@ export class WorkspaceDocumentService {
           state: 'NOT_REQUIRED' as const,
           canStart: false,
           canRetry: false,
-          searchable: true,
+          searchable: Boolean(document?.searchText.trim() && currentFile),
         },
       };
     }
@@ -3305,6 +3306,9 @@ export class WorkspaceDocumentService {
         }),
         canRetry,
         searchable,
+        ...(state === 'ERROR'
+          ? { failureMessage: workspaceOcrFailureMessage(job?.errorCode) }
+          : {}),
       },
     };
   }

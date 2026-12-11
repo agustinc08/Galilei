@@ -4,6 +4,7 @@ import {
   isRetryableWorkspaceOcrError,
   needsWorkspaceOcrPage,
   workspaceOcrState,
+  workspaceOcrFailureMessage,
 } from './workspace-ocr-status';
 
 describe('Workspace OCR status', () => {
@@ -12,6 +13,8 @@ describe('Workspace OCR status', () => {
     ['OCR_PROCESSING', null, 'PENDING', 'PENDING'],
     ['OCR_PROCESSING', null, 'RUNNING', 'PROCESSING'],
     ['INDEXED', 'OCR_COMPLETE', 'COMPLETE', 'COMPLETED'],
+    ['INDEXED', 'OCR_COMPLETE', 'FAILED', 'ERROR'],
+    ['INDEXED', 'OCR_COMPLETE', 'CANCELLED', 'NEEDS_OCR'],
     ['OCR_FAILED', 'TEXT_EXTRACTED', 'FAILED', 'ERROR'],
     ['INDEXED', 'TEXT_EXTRACTED', null, 'NOT_REQUIRED'],
   ] as const)(
@@ -29,6 +32,19 @@ describe('Workspace OCR status', () => {
     expect(isRetryableWorkspaceOcrError('FILE_INVALID')).toBe(false);
     expect(isRetryableWorkspaceOcrError('OCR_LOW_QUALITY')).toBe(false);
     expect(isRetryableWorkspaceOcrError(null)).toBe(false);
+  });
+
+  it('provides actionable messages without exposing internal worker details', () => {
+    expect(workspaceOcrFailureMessage('OCR_LOW_QUALITY')).toContain(
+      'copia más nítida',
+    );
+    expect(workspaceOcrFailureMessage('OCR_TIMEOUT')).toContain(
+      'tiempo disponible',
+    );
+    expect(workspaceOcrFailureMessage('C:\\private\\document.pdf')).not.toContain(
+      'private',
+    );
+    expect(workspaceOcrFailureMessage(null)).toContain('avisá a Sistemas');
   });
 
   it('recognizes empty pages even when legacy extraction marked them native', () => {
