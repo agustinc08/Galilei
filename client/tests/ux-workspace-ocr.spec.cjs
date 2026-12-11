@@ -268,3 +268,39 @@ test('OCR completion without searchable text never promises a searchable documen
   await expect(page.getByLabel('Buscar en el documento')).toBeDisabled();
   await expect(page.getByText('Texto reconocido. Listo para buscar dentro de este documento.')).toHaveCount(0);
 });
+
+test('workspace search keeps name pagination available when content is unavailable and recovers on retry @workspace-ocr @workspace', async ({ page }) => {
+  await mountWorkspaceOcr(page, 'EDITOR');
+  let contentAvailable = false;
+  const names = Array.from({ length: 21 }, (_, index) => ({
+    documentId: 'synthetic-name-' + index,
+    title: 'Expediente sintético ' + index,
+    filename: 'expediente-' + index + '.pdf',
+    mimeType: 'application/pdf',
+    status: 'INDEXED',
+    uploadedAt: null,
+    folder: null,
+    matchedIn: ['FILENAME'],
+  }));
+  await page.route(/\/api\/workspaces\/[^/]+\/search\?/u, (route) => {
+    const number = Number(new URL(route.request().url()).searchParams.get('page'));
+    return json(route, contentAvailable ? { total: 0, page: number, pageSize: 20, totalExact: true, hasMore: false, results: [] } : null);
+  });
+  await page.route(/\/api\/workspaces\/[^/]+\/search\/names\?/u, (route) => {
+    const number = Number(new URL(route.request().url()).searchParams.get('page'));
+    return json(route, { total: names.length, page: number, pageSize: 20, totalExact: true, results: names.slice((number - 1) * 20, number * 20) });
+  });
+  await page.getByLabel('Buscar documentos de la dependencia').fill('expediente');
+  await page.getByRole('button', { name: 'Buscar', exact: true }).click();
+  await expect(page.getByRole('alert').filter({ hasText: 'No pudimos completar la búsqueda por contenido.' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Vista previa de expediente-0.pdf' })).toBeVisible();
+  await page.getByRole('button', { name: 'Siguiente', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Vista previa de expediente-20.pdf' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Vista previa de expediente-0.pdf' })).toHaveCount(0);
+  contentAvailable = true;
+  await page.getByRole('button', { name: 'Reintentar búsqueda' }).click();
+  await expect(page.getByText('No pudimos completar la búsqueda por contenido.', { exact: false })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Vista previa de expediente-20.pdf' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Siguiente', exact: true })).toBeDisabled();
+  expect(page.__uxQaDiagnostics.pageErrors).toEqual([]);
+});

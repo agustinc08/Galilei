@@ -738,8 +738,8 @@ export function CopernicWorkspaceSearch() {
       dateFrom: activeDateFrom || undefined,
       dateTo: activeDateTo || undefined,
     };
-    void Promise.all([
-      api.get<SearchPage>(`/workspaces/${workspaceId}/search`, {
+    void Promise.allSettled([
+      api.get<SearchPage | null>(`/workspaces/${workspaceId}/search`, {
         query: {
           q: committedQuery,
           page: pageNumber,
@@ -760,14 +760,36 @@ export function CopernicWorkspaceSearch() {
           })
         : Promise.resolve(null),
     ])
-      .then(([content, names]) => {
+      .then(([contentResult, namesResult]) => {
         if (controller.signal.aborted) return;
+        // A denied scope is not a temporary search outage. Discard both
+        // responses even if the other source returned data.
+        const denied = [contentResult, namesResult].find(
+          (result) => result.status === "rejected" && result.reason instanceof ApiError && [401, 403, 404].includes(result.reason.status),
+        );
+        if (denied?.status === "rejected") {
+          setSearchPage(null);
+          setNamePage(null);
+          setSearchError(safeError(denied.reason));
+          setResultsAnnouncement("No se pudo acceder a la búsqueda.");
+          if (selectedIdRef.current) navigate({ selected: null, match: null }, true);
+          return;
+        }
+        const content = contentResult.status === "fulfilled" ? contentResult.value : null;
+        const names = namesResult.status === "fulfilled" ? namesResult.value : null;
+        const contentUnavailable = !content || content.partial === true;
+        const namesUnavailable = committedQuery.trim().length >= 2 && !names;
         setSearchPage(content);
         setNamePage(names);
-        setResultsAnnouncement(
-          `${content.totalExact === false ? `Más de ${content.total}` : content.total} resultados de contenido${names?.total ? ` y ${names.total} por nombre` : ""}.`,
-        );
-        if (selectedIdRef.current && ![...content.results.map((row) => row.sourceId), ...(names?.results.map((row) => row.documentId) ?? [])].includes(selectedIdRef.current)) {
+        const warning = [
+          contentUnavailable ? "No pudimos completar la búsqueda por contenido." : "",
+          namesUnavailable ? "No pudimos completar la búsqueda por nombre." : "",
+        ].filter(Boolean).join(" ");
+        if (warning) setSearchError(`${warning} Los resultados disponibles pueden ser parciales.`);
+        setResultsAnnouncement(warning
+          ? `${warning} Resultados parciales.`
+          : `${content?.totalExact === false ? `Más de ${content.total}` : content?.total ?? 0} resultados de contenido${names?.total ? ` y ${names.total} por nombre` : ""}.`);
+        if (selectedIdRef.current && ![...(content?.results.map((row) => row.sourceId) ?? []), ...(names?.results.map((row) => row.documentId) ?? [])].includes(selectedIdRef.current)) {
           navigate({ selected: null, match: null }, true);
         }
       })
@@ -1572,7 +1594,7 @@ export function CopernicWorkspaceSearch() {
                 </p>
               )}
               {message && <p className={styles.notice} role="status">{message}</p>}
-              {searchError && <p className={styles.error} role="alert">{searchError}</p>}
+              {searchError && <div className={styles.error} role="alert"><p>{searchError}</p>{committedQuery && !dateFilterError && <button type="button" disabled={searching} onClick={() => setWorkspaceSearchRefresh((value) => value + 1)}>Reintentar búsqueda</button>}</div>}
               {showWorkspaceListing ? (
                 <div className={styles.resultSummary}>
                   <strong>
@@ -1704,20 +1726,20 @@ export function CopernicWorkspaceSearch() {
                   })}
                 </div>
               )}
-              {((showWorkspaceListing && workspaceListPage && (workspaceListPage.page > 1 || workspaceListPage.total > workspaceListPage.page * workspaceListPage.pageSize)) || (!showWorkspaceListing && searchPage && (searchPage.page > 1 || searchPage.hasMore || Boolean(namePage && namePage.total > namePage.page * namePage.pageSize)))) && (
+              {((showWorkspaceListing && workspaceListPage && (workspaceListPage.page > 1 || workspaceListPage.total > workspaceListPage.page * workspaceListPage.pageSize)) || (!showWorkspaceListing && (searchPage || namePage) && (pageNumber > 1 || searchPage?.hasMore || Boolean(namePage && namePage.total > namePage.page * namePage.pageSize)))) && (
                 <div className={styles.pagination}>
                   <button
                     type="button"
-                    disabled={searching || (showWorkspaceListing ? (workspaceListPage?.page ?? 1) <= 1 : (searchPage?.page ?? 1) <= 1)}
-                    onClick={() => navigate({ page: (showWorkspaceListing ? workspaceListPage?.page : searchPage?.page ?? 1)! - 1, selected: null, match: null })}
+                    disabled={searching || (showWorkspaceListing ? (workspaceListPage?.page ?? 1) <= 1 : pageNumber <= 1)}
+                    onClick={() => navigate({ page: (showWorkspaceListing ? workspaceListPage?.page ?? 1 : pageNumber) - 1, selected: null, match: null })}
                   >
                     Anterior
                   </button>
-                  <span>Página {showWorkspaceListing ? workspaceListPage?.page : searchPage?.page}</span>
+                  <span>Página {showWorkspaceListing ? workspaceListPage?.page : pageNumber}</span>
                   <button
                     type="button"
-                    disabled={searching || !(showWorkspaceListing ? Boolean(workspaceListPage && workspaceListPage.total > workspaceListPage.page * workspaceListPage.pageSize) : Boolean(searchPage && (searchPage.hasMore || (namePage && namePage.total > namePage.page * namePage.pageSize))))}
-                    onClick={() => navigate({ page: (showWorkspaceListing ? workspaceListPage?.page : searchPage?.page ?? 1)! + 1, selected: null, match: null })}
+                    disabled={searching || !(showWorkspaceListing ? Boolean(workspaceListPage && workspaceListPage.total > workspaceListPage.page * workspaceListPage.pageSize) : Boolean(searchPage?.hasMore || (namePage && namePage.total > namePage.page * namePage.pageSize)))}
+                    onClick={() => navigate({ page: (showWorkspaceListing ? workspaceListPage?.page ?? 1 : pageNumber) + 1, selected: null, match: null })}
                   >
                     Siguiente
                   </button>
