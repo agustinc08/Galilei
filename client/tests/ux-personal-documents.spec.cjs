@@ -175,3 +175,54 @@ test('volver a la raíz personal ya seleccionada no deja la lista cargando @pers
   await expect(row).toBeVisible();
   await expect(page.getByText('Cargando documentos…')).toHaveCount(0);
 });
+
+test('la búsqueda personal recupera más de 200 documentos sin duplicarlos y mantiene la consulta original @personal-preview', async ({ page }) => {
+  await mountPersonalPdf(page, ['PERSONAL DOCUMENT']);
+  const requests = [];
+  const rows = Array.from({ length: 215 }, (_, index) => ({ sourceId: 'doc-' + index, title: 'Documento ' + index, snippet: 'texto sintético', metadata: { filename: 'doc-' + index + '.pdf' } }));
+  await page.route(/\/api\/personal\/search\?/u, (route) => {
+    const params = new URL(route.request().url()).searchParams;
+    const number = Number(params.get('page'));
+    requests.push({ source: 'content', number, q: params.get('q') });
+    return route.fulfill({ json: { total: rows.length, totalExact: true, hasMore: number * 100 < rows.length, results: rows.slice((number - 1) * 100, number * 100) } });
+  });
+  await page.route(/\/api\/personal\/search\/names\?/u, (route) => {
+    const params = new URL(route.request().url()).searchParams;
+    const number = Number(params.get('page'));
+    requests.push({ source: 'names', number, q: params.get('q') });
+    const named = [rows[0], rows[100], rows[214]].map((row) => ({ documentId: row.sourceId, title: row.title, filename: row.metadata.filename, status: 'INDEXED', matchedIn: ['FILENAME'] }));
+    return route.fulfill({ json: { total: named.length, results: named } });
+  });
+  await page.goto('/personal');
+  const search = page.getByLabel('Buscar en Mis documentos');
+  await search.fill('expediente');
+  await page.getByRole('button', { name: 'Buscar', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Resultados (102 encontrados hasta ahora)' })).toBeVisible();
+  await search.fill('otra consulta sin enviar');
+  await page.getByRole('button', { name: 'Cargar más resultados' }).click();
+  await expect(page.getByRole('heading', { name: 'Resultados (201 encontrados hasta ahora)' })).toBeVisible();
+  await page.getByRole('button', { name: 'Cargar más resultados' }).click();
+  await expect(page.getByRole('heading', { name: 'Resultados (215 encontrados hasta ahora)' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Cargar más resultados' })).toHaveCount(0);
+  await expect(page.getByRole('listitem').filter({ hasText: 'doc-214.pdf' })).toHaveCount(1);
+  expect(requests.every((request) => request.q === 'expediente')).toBe(true);
+  expect(requests.filter((request) => request.source === 'content').map((request) => request.number)).toEqual([1, 2, 3]);
+  expect(requests.filter((request) => request.source === 'names')).toHaveLength(1);
+});
+
+test('un buscador personal temporalmente indisponible no oculta resultados por nombre ni declara cero coincidencias @personal-preview', async ({ page }) => {
+  await mountPersonalPdf(page, ['PERSONAL DOCUMENT']);
+  let available = false;
+  await page.route(/\/api\/personal\/search\?/u, (route) => route.fulfill({ json: available ? { total: 1, results: [{ sourceId: 'doc-1', title: 'Documento recuperado', snippet: 'texto reconocido', metadata: { filename: 'recuperado.pdf' } }] } : null }));
+  await page.route(/\/api\/personal\/search\/names\?/u, (route) => route.fulfill({ json: { total: 1, results: [{ documentId: 'doc-1', title: 'Documento recuperado', filename: 'recuperado.pdf', status: 'INDEXED', matchedIn: ['FILENAME'] }] } }));
+  await page.goto('/personal');
+  await page.getByLabel('Buscar en Mis documentos').fill('recuperado');
+  await page.getByRole('button', { name: 'Buscar', exact: true }).click();
+  await expect(page.getByText(/No pudimos completar la búsqueda por contenido/)).toBeVisible();
+  await expect(page.getByRole('listitem').filter({ hasText: 'recuperado.pdf' })).toHaveCount(1);
+  available = true;
+  await page.getByRole('button', { name: 'Reintentar y cargar más resultados' }).click();
+  await expect(page.getByText('texto reconocido', { exact: true })).toBeVisible();
+  await expect(page.getByText(/No pudimos completar la búsqueda por contenido/)).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'Resultados (1 encontrados hasta ahora)' })).toBeVisible();
+});

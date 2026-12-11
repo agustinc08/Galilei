@@ -48,6 +48,23 @@ type SearchResult = {
   metadata: Record<string, string | number | boolean | null>;
   matchedIn?: string[];
 };
+type PersonalContentSearchPage = {
+  total: number;
+  totalExact?: boolean;
+  hasMore?: boolean;
+  partial?: boolean;
+  results: SearchResult[];
+};
+type PersonalSearchProgress = {
+  term: string;
+  contentPage: number | null;
+  namePage: number | null;
+  contentUnavailable: boolean;
+  nameUnavailable: boolean;
+  contentUncertain: boolean;
+};
+const SEARCH_PAGE_SIZE = 100;
+
 type PersonalNameSearchPage = {
   total: number;
   results: Array<{
@@ -84,8 +101,7 @@ export default function PersonalDocumentsPage() {
   const [folderId, setFolderId] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [searchResults, setSearchResults] = useState<SearchResult[] | null>(null);
-  const [total, setTotal] = useState(0);
-  const [searchTruncated, setSearchTruncated] = useState(false);
+  const [searchProgress, setSearchProgress] = useState<PersonalSearchProgress | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
   const [loadAttempt, setLoadAttempt] = useState(0);
@@ -353,56 +369,101 @@ export default function PersonalDocumentsPage() {
     }
   }
 
-  async function search(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!query.trim()) {
-      setSearchResults(null);
-      return;
-    }
+  async function loadSearch(progress: PersonalSearchProgress, previous: SearchResult[]) {
+    if (busy) return;
     setBusy(true);
     setError("");
+    const next = { ...progress };
+    const merged = new Map(previous.map((result) => [result.sourceId, { ...result }]));
     try {
-      const searchQuery = query.trim();
-      const [contentResult, nameResult] = await Promise.all([
-        api.get<{ total: number; results: SearchResult[] }>("personal/search", {
-          query: { q: searchQuery, folderId: folderId ?? undefined, pageSize: 100 },
-        }),
-        searchQuery.length >= 2
-          ? api.get<PersonalNameSearchPage>("personal/search/names", {
-            query: { q: searchQuery, folderId: folderId ?? undefined, pageSize: 100 },
-          })
-          : Promise.resolve({ total: 0, results: [] }),
+      const [content, names] = await Promise.allSettled([
+        progress.contentPage === null
+          ? Promise.resolve(null)
+          : api.get<PersonalContentSearchPage | null>("personal/search", {
+            query: { q: progress.term, folderId: folderId ?? undefined, page: progress.contentPage, pageSize: SEARCH_PAGE_SIZE },
+          }),
+        progress.namePage === null
+          ? Promise.resolve(null)
+          : api.get<PersonalNameSearchPage>("personal/search/names", {
+            query: { q: progress.term, folderId: folderId ?? undefined, page: progress.namePage, pageSize: SEARCH_PAGE_SIZE },
+          }),
       ]);
-      const merged = new Map<string, SearchResult>();
-      for (const result of contentResult.results) {
-        merged.set(result.sourceId, { ...result, matchedIn: ["CONTENT"] });
-      }
-      for (const result of nameResult.results) {
-        const existing = merged.get(result.documentId);
-        if (existing) {
-          existing.matchedIn = Array.from(new Set([
-            ...(existing.matchedIn ?? []),
-            ...result.matchedIn,
-          ]));
-          continue;
+      if (progress.contentPage !== null) {
+        if (content.status === "fulfilled" && content.value) {
+          const result = content.value;
+          for (const row of result.results) {
+            const existing = merged.get(row.sourceId);
+            merged.set(row.sourceId, {
+              ...row,
+              metadata: { ...existing?.metadata, ...row.metadata },
+              matchedIn: Array.from(new Set([...(existing?.matchedIn ?? []), "CONTENT"])),
+            });
+          }
+          next.contentUnavailable = result.partial === true;
+          next.contentUncertain = result.totalExact === false;
+          if (!next.contentUnavailable) {
+            const more = result.hasMore === true || (result.totalExact !== false && progress.contentPage * SEARCH_PAGE_SIZE < result.total);
+            next.contentPage = more ? progress.contentPage + 1 : null;
+          }
+        } else {
+          next.contentUnavailable = true;
         }
-        merged.set(result.documentId, {
-          sourceId: result.documentId,
-          title: result.title,
-          snippet: null,
-          metadata: { filename: result.filename, status: result.status },
-          matchedIn: result.matchedIn,
-        });
       }
-      const nextResults = Array.from(merged.values());
-      setSearchResults(nextResults);
-      setTotal(nextResults.length);
-      setSearchTruncated(contentResult.total > contentResult.results.length || nameResult.total > nameResult.results.length);
+      if (progress.namePage !== null) {
+        if (names.status === "fulfilled" && names.value) {
+          const result = names.value;
+          for (const row of result.results) {
+            const existing = merged.get(row.documentId);
+            if (existing) {
+              merged.set(row.documentId, {
+                ...existing,
+                metadata: { ...existing.metadata, filename: row.filename, status: row.status },
+                matchedIn: Array.from(new Set([...(existing.matchedIn ?? []), ...row.matchedIn])),
+              });
+            } else {
+              merged.set(row.documentId, {
+                sourceId: row.documentId,
+                title: row.title,
+                snippet: null,
+                metadata: { filename: row.filename, status: row.status },
+                matchedIn: row.matchedIn,
+              });
+            }
+          }
+          next.nameUnavailable = false;
+          next.namePage = progress.namePage * SEARCH_PAGE_SIZE < result.total ? progress.namePage + 1 : null;
+        } else {
+          next.nameUnavailable = true;
+        }
+      }
+      setSearchResults(Array.from(merged.values()));
+      setSearchProgress(next);
     } catch (cause) {
       setError(message(cause));
     } finally {
       setBusy(false);
     }
+  }
+
+  async function search(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const term = query.trim();
+    if (busy) return;
+    if (!term) {
+      setSearchResults(null);
+      setSearchProgress(null);
+      return;
+    }
+    setSearchResults([]);
+    setSearchProgress(null);
+    await loadSearch({
+      term,
+      contentPage: 1,
+      namePage: term.length >= 2 ? 1 : null,
+      contentUnavailable: false,
+      nameUnavailable: false,
+      contentUncertain: false,
+    }, []);
   }
 
   async function preview(documentId: string, title: string) {
@@ -482,6 +543,8 @@ export default function PersonalDocumentsPage() {
     }
   }
 
+  const searchHasMore = searchProgress !== null && (searchProgress.contentPage !== null || searchProgress.namePage !== null);
+  const searchIncomplete = searchProgress !== null && (searchProgress.contentUnavailable || searchProgress.nameUnavailable || searchProgress.contentUncertain);
   const results: SearchResult[] = searchResults ?? documents.map((row) => ({
     sourceId: row.documentId,
     title: row.document.title,
@@ -640,12 +703,17 @@ export default function PersonalDocumentsPage() {
               <Button disabled={busy || !query.trim()}>Buscar</Button>
             </form>
             <div className={styles.resultsHeader}>
-              <h2>{searchResults ? `Resultados (${total})` : "Documentos"}</h2>
-              {searchResults ? <button className={styles.secondary} onClick={() => setSearchResults(null)}>Ver carpeta</button> : null}
+              <h2>{searchResults ? `Resultados (${searchResults.length} encontrados hasta ahora)` : "Documentos"}</h2>
+              {searchResults ? <button className={styles.secondary} disabled={busy} onClick={() => { setSearchResults(null); setSearchProgress(null); }}>Ver carpeta</button> : null}
             </div>
-            {searchResults && searchTruncated ? (
-              <p className={styles.fieldHelp} role="status">Se muestran hasta 100 resultados por tipo de búsqueda. Puede haber más documentos: agregá una palabra específica, buscá una frase exacta entre comillas o elegí una carpeta.</p>
+            {searchResults && searchProgress ? <p className={styles.fieldHelp}>Búsqueda realizada: <strong>{searchProgress.term}</strong> · {folderId ? currentPath.join(" › ") : "Todos mis documentos"}</p> : null}
+            {searchResults && searchHasMore ? (
+              <p className={styles.fieldHelp} role="status">Puede haber más documentos. Cargá más resultados o agregá una palabra específica para acotar la búsqueda.</p>
             ) : null}
+            {searchResults && searchIncomplete ? (
+              <p className={styles.fieldHelp} role="status">{searchProgress?.contentUnavailable ? "No pudimos completar la búsqueda por contenido. " : ""}{searchProgress?.nameUnavailable ? "No pudimos completar la búsqueda por nombre. " : ""}{searchProgress?.contentUncertain && !searchProgress.contentUnavailable ? "El total de coincidencias por contenido no es exacto. " : ""}Los resultados disponibles pueden ser parciales.</p>
+            ) : null}
+            {busy && searchResults ? <p role="status" className={styles.fieldHelp}>Buscando documentos…</p> : null}
             <ul className={styles.documentList}>
               {loading ? <li className={styles.empty} role="status">Cargando documentos…</li> : null}
               {!loading && loadError ? (
@@ -675,8 +743,13 @@ export default function PersonalDocumentsPage() {
                   </div>
                 </li>;
               }) : null}
-              {!loading && !loadError && !results.length ? <li className={styles.empty}>{searchResults ? "No encontramos documentos con ese texto. Probá con menos palabras, una variante del nombre o buscá desde Mis documentos para ampliar el alcance. Los archivos sin texto disponible pueden no aparecer por contenido." : "Todavía no hay documentos en esta carpeta."}</li> : null}
+              {!loading && !loadError && !results.length && !(searchResults && (busy || searchIncomplete || searchHasMore)) ? <li className={styles.empty}>{searchResults ? "No encontramos documentos con ese texto. Probá con menos palabras, una variante del nombre o buscá desde Mis documentos para ampliar el alcance. Los archivos sin texto disponible pueden no aparecer por contenido." : "Todavía no hay documentos en esta carpeta."}</li> : null}
             </ul>
+            {searchResults && searchProgress && searchHasMore ? (
+              <Button type="button" variant="secondary" disabled={busy} onClick={() => void loadSearch(searchProgress, searchResults)}>
+                {searchProgress.contentUnavailable || searchProgress.nameUnavailable ? "Reintentar y cargar más resultados" : "Cargar más resultados"}
+              </Button>
+            ) : null}
           </Card>
 
           <Card>
