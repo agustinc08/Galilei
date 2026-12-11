@@ -388,6 +388,16 @@ export default function PersonalDocumentsPage() {
             query: { q: progress.term, folderId: folderId ?? undefined, page: progress.namePage, pageSize: SEARCH_PAGE_SIZE },
           }),
       ]);
+      const denied = [content, names].find(
+        (result) => result.status === "rejected" && result.reason instanceof ApiError && [401, 403, 404].includes(result.reason.status),
+      );
+      if (denied?.status === "rejected") {
+        closePreview();
+        setSearchResults([]);
+        setSearchProgress(null);
+        setError("No pudimos acceder a la búsqueda. Revisá tus permisos o volvé a ingresar.");
+        return;
+      }
       if (progress.contentPage !== null) {
         if (content.status === "fulfilled" && content.value) {
           const result = content.value;
@@ -743,7 +753,7 @@ export default function PersonalDocumentsPage() {
                   </div>
                 </li>;
               }) : null}
-              {!loading && !loadError && !results.length && !(searchResults && (busy || searchIncomplete || searchHasMore)) ? <li className={styles.empty}>{searchResults ? "No encontramos documentos con ese texto. Probá con menos palabras, una variante del nombre o buscá desde Mis documentos para ampliar el alcance. Los archivos sin texto disponible pueden no aparecer por contenido." : "Todavía no hay documentos en esta carpeta."}</li> : null}
+              {!loading && !loadError && !results.length && !(searchResults && (busy || !searchProgress || searchIncomplete || searchHasMore)) ? <li className={styles.empty}>{searchResults ? "No encontramos documentos con ese texto. Probá con menos palabras, una variante del nombre o buscá desde Mis documentos para ampliar el alcance. Los archivos sin texto disponible pueden no aparecer por contenido." : "Todavía no hay documentos en esta carpeta."}</li> : null}
             </ul>
             {searchResults && searchProgress && searchHasMore ? (
               <Button type="button" variant="secondary" disabled={busy} onClick={() => void loadSearch(searchProgress, searchResults)}>

@@ -228,3 +228,22 @@ test('un buscador personal temporalmente indisponible no oculta resultados por n
   await expect(page.getByText(/No pudimos completar la búsqueda por contenido/)).toHaveCount(0);
   await expect(page.getByRole('heading', { name: 'Resultados (1 encontrados hasta ahora)' })).toBeVisible();
 });
+
+test('la búsqueda personal descarta resultados acumulados cuando el servidor deniega el acceso @personal-preview', async ({ page }) => {
+  await mountPersonalPdf(page, ['PERSONAL DOCUMENT']);
+  await page.route(/\/api\/personal\/search\?/u, (route) => {
+    const number = Number(new URL(route.request().url()).searchParams.get('page'));
+    if (number === 2) return route.fulfill({ status: 403, contentType: 'application/json', body: JSON.stringify({ message: 'Acceso revocado' }) });
+    return route.fulfill({ json: { total: 101, totalExact: true, hasMore: true, results: [{ sourceId: 'private-before', title: 'Documento anterior', snippet: 'Texto privado anterior', metadata: { filename: 'anterior.pdf' } }] } });
+  });
+  await page.route(/\/api\/personal\/search\/names\?/u, (route) => route.fulfill({ json: { total: 0, results: [] } }));
+  await page.goto('/personal');
+  await page.getByLabel('Buscar en Mis documentos').fill('privado');
+  await page.getByRole('button', { name: 'Buscar', exact: true }).click();
+  await expect(page.getByText('Texto privado anterior', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Cargar más resultados' }).click();
+  await expect(page.getByText('No pudimos acceder a la búsqueda. Revisá tus permisos o volvé a ingresar.')).toBeVisible();
+  await expect(page.getByText('Texto privado anterior', { exact: true })).toHaveCount(0);
+  await expect(page.getByText(/No encontramos documentos con ese texto/)).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Cargar más resultados' })).toHaveCount(0);
+});

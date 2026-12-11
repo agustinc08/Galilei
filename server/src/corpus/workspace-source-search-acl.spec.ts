@@ -60,14 +60,11 @@ describe('Workspace source discovery ACL', () => {
         expect.objectContaining({ id: 'source-1', fileCount: 1 }),
       ]),
     );
-    expect(findSources).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: { workspaceId: 'workspace-1' },
-        select: expect.objectContaining({
-          _count: { select: { files: { where: scope } } },
-        }),
-      }),
-    );
+    expect(findSources).toHaveBeenCalledTimes(1);
+    expect(findSources.mock.calls[0]?.[0]).toMatchObject({
+      where: { workspaceId: 'workspace-1' },
+      select: { _count: { select: { files: { where: scope } } } },
+    });
   });
 
   it('uses the same association filter for paths, including root-only access', async () => {
