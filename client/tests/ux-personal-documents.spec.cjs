@@ -213,7 +213,9 @@ test('la búsqueda personal recupera más de 200 documentos sin duplicarlos y ma
 test('un buscador personal temporalmente indisponible no oculta resultados por nombre ni declara cero coincidencias @personal-preview', async ({ page }) => {
   await mountPersonalPdf(page, ['PERSONAL DOCUMENT']);
   let available = false;
-  await page.route(/\/api\/personal\/search\?/u, (route) => route.fulfill({ json: available ? { total: 1, results: [{ sourceId: 'doc-1', title: 'Documento recuperado', snippet: 'texto reconocido', metadata: { filename: 'recuperado.pdf' } }] } : null }));
+  await page.route(/\/api\/personal\/search\?/u, (route) => route.fulfill(available
+    ? { json: { total: 1, results: [{ sourceId: 'doc-1', title: 'Documento recuperado', snippet: 'texto reconocido', metadata: { filename: 'recuperado.pdf' } }] } }
+    : { status: 200, contentType: 'application/json', body: 'null' }));
   await page.route(/\/api\/personal\/search\/names\?/u, (route) => route.fulfill({ json: { total: 1, results: [{ documentId: 'doc-1', title: 'Documento recuperado', filename: 'recuperado.pdf', status: 'INDEXED', matchedIn: ['FILENAME'] }] } }));
   await page.goto('/personal');
   await page.getByLabel('Buscar en Mis documentos').fill('recuperado');

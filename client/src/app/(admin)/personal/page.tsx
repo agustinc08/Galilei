@@ -700,7 +700,7 @@ export default function PersonalDocumentsPage() {
           <Card>
             <form className={styles.searchForm} onSubmit={search}>
               <Input id="personal-search" label="Buscar en Mis documentos" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Palabra o frase" />
-              <Button disabled={busy || !query.trim()}>Buscar</Button>
+              <Button type="submit" disabled={busy || !query.trim()}>Buscar</Button>
             </form>
             <div className={styles.resultsHeader}>
               <h2>{searchResults ? `Resultados (${searchResults.length} encontrados hasta ahora)` : "Documentos"}</h2>
