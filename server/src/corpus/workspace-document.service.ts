@@ -2826,6 +2826,26 @@ export class WorkspaceDocumentService {
     };
   }
 
+  // Source browsing is a document-discovery surface, not an administrative
+  // scan inventory. Only count or expose paths of readable incorporated files.
+  private readableSourceFilesWhere(
+    workspaceId: string,
+    readableIds: string[],
+  ): Prisma.SourceFileWhereInput {
+    return {
+      document: {
+        documentScope: 'PRIVATE_WORKSPACE',
+        workspaceDocuments: {
+          some: {
+            workspaceId,
+            ownerUserId: null,
+            OR: [{ folderId: null }, { folderId: { in: readableIds } }],
+          },
+        },
+      },
+    };
+  }
+
   async searchSources(workspaceId: string, user: AuthenticatedUser) {
     await this.requireMembership(workspaceId, user);
     const readableIds = await readableFolderIds(this.prisma, {
@@ -2843,7 +2863,13 @@ export class WorkspaceDocumentService {
           type: true,
           status: true,
           enabled: true,
-          _count: { select: { files: true } },
+          _count: {
+            select: {
+              files: {
+                where: this.readableSourceFilesWhere(workspaceId, readableIds),
+              },
+            },
+          },
         },
       }),
       this.prisma.workspaceDocument.count({
@@ -2894,8 +2920,16 @@ export class WorkspaceDocumentService {
       select: { id: true },
     });
     if (!source) throw new NotFoundException('Fuente no encontrada.');
+    const readableIds = await readableFolderIds(this.prisma, {
+      kind: 'WORKSPACE',
+      workspaceId,
+      userId: user.id,
+    });
     const files = await this.prisma.sourceFile.findMany({
-      where: { sourceId, documentId: { not: null } },
+      where: {
+        sourceId,
+        ...this.readableSourceFilesWhere(workspaceId, readableIds),
+      },
       select: { relativePath: true },
       orderBy: { normalizedPath: 'asc' },
     });

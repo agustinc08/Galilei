@@ -812,8 +812,8 @@ describe('Sprint 15.6.1 personal documents and restricted folder ACL PostgreSQL 
       await prisma.sourceFile.create({
         data: {
           sourceId: networkSource.id,
-          relativePath: 'source-document.txt',
-          normalizedPath: 'source-document.txt',
+          relativePath: 'private-fixture/source-document.txt',
+          normalizedPath: 'private-fixture\\source-document.txt',
           fileName: 'source-document.txt',
           extension: '.txt',
           sizeBytes: BigInt(payload.byteLength),
@@ -838,6 +838,20 @@ describe('Sprint 15.6.1 personal documents and restricted folder ACL PostgreSQL 
         )?.canMakePersonal,
       ).toBe(false);
 
+      expect(
+        (await documents.searchSources(workspace.id, grantee)).find(
+          (source) => source.id === networkSource.id,
+        )?.fileCount,
+      ).toBe(1);
+      expect(
+        (await documents.searchSources(workspace.id, otherMember)).find(
+          (source) => source.id === networkSource.id,
+        )?.fileCount,
+      ).toBe(0);
+      expect(
+        (await documents.searchSourceFolders(workspace.id, networkSource.id, otherMember))
+          .folders,
+      ).toEqual([]);
       const [
         allowedWorkspaceSearch,
         deniedWorkspaceSearch,
@@ -1936,6 +1950,15 @@ describe('Sprint 15.6.1 personal documents and restricted folder ACL PostgreSQL 
           userIds: [],
         },
       );
+      expect(
+        (await documents.searchSources(workspace.id, grantee)).find(
+          (source) => source.id === networkSource.id,
+        )?.fileCount,
+      ).toBe(0);
+      expect(
+        (await documents.searchSourceFolders(workspace.id, networkSource.id, grantee))
+          .folders,
+      ).toEqual([]);
       const privateRevokedWithStaleProjection = await runPrivateSearch();
       const viewerRevoked = await runViewerChecks();
       const viewerHttpRevoked = await runViewerHttpChecks();
@@ -1968,6 +1991,15 @@ describe('Sprint 15.6.1 personal documents and restricted folder ACL PostgreSQL 
           userIds: [grantee.id],
         },
       );
+      expect(
+        (await documents.searchSources(workspace.id, grantee)).find(
+          (source) => source.id === networkSource.id,
+        )?.fileCount,
+      ).toBe(1);
+      expect(
+        (await documents.searchSourceFolders(workspace.id, networkSource.id, grantee))
+          .folders,
+      ).toEqual([expect.objectContaining({ name: 'private-fixture', fileCount: 1 })]);
       const privateRestoredWithStaleProjection = await runPrivateSearch();
       const viewerRestored = await runViewerChecks();
       const viewerHttpRestored = await runViewerHttpChecks();
