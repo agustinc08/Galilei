@@ -1,5 +1,9 @@
 # Roadmap operativo — Buscador Jurídico Civil
 
+## Estabilización final en TEST
+
+Completar la matriz funcional con OpenSearch independiente, verificar ACL, OCR y recuperación con servicios reales, resolver los avisos de dependencias restantes y medir capacidad en hardware aislado. Ver [el informe TEST](GALILEI-FINAL-STABILITY-TEST.md).
+
 ## Office SYTEC10 — cuatro cuentas beta temporales (2026-10-28)
 
 | Gate | Estado | Evidencia / alcance |

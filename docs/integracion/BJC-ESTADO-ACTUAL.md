@@ -1,5 +1,9 @@
 # Estado actual — Buscador Jurídico Civil
 
+## Candidato de estabilización TEST
+
+La rama `feature/galilei-final-stability-certification` reúne cambios de ACL, sesiones, documentos, privacidad y almacenamiento. La certificación sigue **PARTIAL**. La evidencia y los gates pendientes están en [el informe TEST](GALILEI-FINAL-STABILITY-TEST.md).
+
 ## SYTEC10 — cuentas temporales beta (2026-10-28)
 
 El checkout de oficina `9130885aee0afae1d27060e57b68648819b6725d` recibió cuatro identidades beta temporales. El login usa email: `beta.admin@galilei.local` (ADMIN), `beta.jurisprudencia@galilei.local` (LECTOR), `beta.sala@galilei.local` (LECTOR) y `beta.juzgado@galilei.local` (LECTOR). El rol `LECTOR` mantiene las cuentas no administrativas en solo lectura; el rol global `JURISPRUDENCIA` permite curación editorial y por eso no se asignó.
