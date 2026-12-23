@@ -2083,6 +2083,7 @@ describe('Sprint 15 private workspace PostgreSQL isolation', () => {
             ? jest.spyOn(pool, 'query')
             : null;
         let term: Awaited<ReturnType<typeof measure>>;
+        const cpuBefore = process.cpuUsage();
         try {
           term = await measure('sprint151needle', size, series);
         } finally {
@@ -2134,6 +2135,7 @@ describe('Sprint 15 private workspace PostgreSQL isolation', () => {
         console.log(
           `HOSTED_SEARCH_VOLUME=${JSON.stringify({
             documents: size,
+            samples: series * 10,
             p50Ms: term.p50Ms,
             p95Ms: term.p95Ms,
             p99Ms: term.p99Ms,
@@ -2141,6 +2143,13 @@ describe('Sprint 15 private workspace PostgreSQL isolation', () => {
             pageSqlP95Ms: term.pageSqlP95Ms,
             total: term.reportedTotal,
             exact: term.totalExact,
+            benchmarkProcessCpuMs: Math.round(
+              (process.cpuUsage(cpuBefore).user +
+                process.cpuUsage(cpuBefore).system) /
+                1000,
+            ),
+            benchmarkProcessRssBytes: process.memoryUsage.rss(),
+            postgresPool: source.getPoolDiagnostics(),
           })}`,
         );
         if (size === 500) {

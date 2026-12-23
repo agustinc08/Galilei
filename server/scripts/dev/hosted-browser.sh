@@ -19,8 +19,18 @@ if ! curl --retry 30 --retry-delay 1 --retry-connrefused --max-time 5 --fail --s
   tail -n 25 "$root/browser-api.log"
   exit 1
 fi
+curl --fail --silent --show-error http://127.0.0.1:4618/api/docs-json > "$root/openapi.json"
+node scripts/dev/http-contract-inventory.cjs --openapi "$root/openapi.json" > "$root/http-inventory.json"
+cp -- "$root/http-inventory.json" "${RUNNER_TEMP:?}/galilei-http-contract-inventory.json"
+node -e '
+  const { controllerFiles, routes } = require(process.argv[1]);
+  console.log("HOSTED_HTTP_INVENTORY", JSON.stringify({
+    controllerFiles, declaredOperations: routes.length,
+    documentedRuntimeOperations: routes.filter((route) => route.inRuntimeOpenApi).length,
+  }));
+' "$root/http-inventory.json"
 pnpm --filter front exec playwright test --config playwright.certification.config.ts
 node -e '
   const { stats } = require(process.argv[1]);
-  if (stats.expected !== 4 || stats.skipped || stats.unexpected || stats.flaky) process.exit(1);
+  if (stats.expected !== 5 || stats.skipped || stats.unexpected || stats.flaky) process.exit(1);
 ' "$root/e2e-artifacts/report.json"

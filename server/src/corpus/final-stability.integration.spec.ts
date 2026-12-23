@@ -17,6 +17,10 @@ import { RolesGuard } from '../auth/guards/roles.guard';
 import { JwtStrategy } from '../auth/strategies/jwt.strategy';
 import { PrismaService } from '../prisma/prisma.service';
 import { EventosConsultaService } from '../estadisticas/eventos-consulta.service';
+import {
+  previewTelemetryRetention,
+  telemetryRetentionFilter,
+} from '../estadisticas/telemetry-retention';
 import { WorkspaceDocumentService } from './workspace-document.service';
 import { CorpusDocumentAccessService } from './corpus-document-access.service';
 import { WorkspaceDocumentController } from './workspace-document.controller';
@@ -380,7 +384,7 @@ describe('Final stability · native isolated PostgreSQL', () => {
       );
       expect(recovery).toMatchObject({ requeued: 1 });
       const processor = new LocalPdfOcrProcessor();
-      const nativeOcr = processor.processPdf.bind(processor);
+      const nativeProcessor = new LocalPdfOcrProcessor();
       let markEntered!: () => void;
       const entered = new Promise<void>((resolve) => {
         markEntered = resolve;
@@ -392,7 +396,7 @@ describe('Final stability · native isolated PostgreSQL', () => {
       processor.processPdf = async (...args) => {
         markEntered();
         await continueOcr;
-        return nativeOcr(...args);
+        return nativeProcessor.processPdf(...args);
       };
       const firstAttempt = new WorkspaceOcrWorkerService(
         prisma,
@@ -872,10 +876,24 @@ describe('Final stability · native isolated PostgreSQL', () => {
 
   it('simulates the telemetry cutoff in an isolated rolled-back transaction', async () => {
     const cutoff = new Date('2026-09-24T00:00:00.000Z');
-    const telemetry = { usuarioId: id, tipoEvento: 'hosted_retention_test' };
+    const telemetry = { usuarioId: id, tipoEvento: 'search_internal_cita' };
     const rollback = new Error('Synthetic retention rehearsal complete');
     await expect(
       prisma.$transaction(async (tx) => {
+        const existingBefore = await tx.eventoConsulta.count({
+          where: telemetry,
+        });
+        expect(existingBefore).toBe(0);
+        const held = await tx.eventoConsulta.create({
+          data: { ...telemetry, createdAt: new Date(0) },
+        });
+        const excluded = await tx.eventoConsulta.create({
+          data: {
+            ...telemetry,
+            tipoEvento: 'hosted_retention_test',
+            createdAt: new Date(0),
+          },
+        });
         await tx.eventoConsulta.createMany({
           data: [
             { ...telemetry, createdAt: new Date(cutoff.getTime() - 1) },
@@ -898,7 +916,24 @@ describe('Final stability · native isolated PostgreSQL', () => {
             createdAt: new Date(0),
           },
         });
-        const eligible = { ...telemetry, createdAt: { lt: cutoff } };
+        const policy = {
+          cutoffUtc: cutoff.toISOString(),
+          eventTypes: [telemetry.tipoEvento],
+          protectedEventIds: [held.id],
+          subjectUserIds: [id],
+        };
+        const preview = await previewTelemetryRetention(tx, policy);
+        await expect(previewTelemetryRetention(tx, policy)).resolves.toEqual(
+          preview,
+        );
+        expect(preview).toMatchObject({ mode: 'preview', total: 1 });
+        await expect(
+          previewTelemetryRetention(tx, {
+            ...policy,
+            cutoffUtc: '2026-09-24',
+          }),
+        ).rejects.toThrow('UTC');
+        const eligible = telemetryRetentionFilter(policy);
         await expect(
           tx.eventoConsulta.count({ where: eligible }),
         ).resolves.toBe(1);
@@ -906,12 +941,16 @@ describe('Final stability · native isolated PostgreSQL', () => {
           tx.eventoConsulta.deleteMany({ where: eligible }),
         ).resolves.toEqual({ count: 1 });
         await expect(
+          tx.eventoConsulta.deleteMany({ where: eligible }),
+        ).resolves.toEqual({ count: 0 });
+        await expect(
           tx.eventoConsulta.findMany({
             where: telemetry,
             orderBy: { createdAt: 'asc' },
             select: { createdAt: true },
           }),
         ).resolves.toEqual([
+          { createdAt: new Date(0) },
           { createdAt: cutoff },
           { createdAt: new Date(cutoff.getTime() + 1) },
         ]);
@@ -920,6 +959,9 @@ describe('Final stability · native isolated PostgreSQL', () => {
         ).resolves.toBe(1);
         await expect(
           tx.accionLog.count({ where: { id: audit.id } }),
+        ).resolves.toBe(1);
+        await expect(
+          tx.eventoConsulta.count({ where: { id: excluded.id } }),
         ).resolves.toBe(1);
         throw rollback;
       }),

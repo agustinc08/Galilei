@@ -24,28 +24,36 @@ function sha(bytes) {
 async function main() {
   const [mode, interruptedJobId] = process.argv.slice(2);
   assert.ok(['seed', 'restored', 'rollback', 'interrupt'].includes(mode));
+  const originalCluster = mode === 'seed' || mode === 'interrupt';
   const env = process.env;
   const target = new URL(env.DATABASE_URL);
   assert.equal(env.GITHUB_ACTIONS, 'true');
   assert.equal(env.RUNNER_ENVIRONMENT, 'github-hosted');
   assert.equal(target.hostname, '127.0.0.1');
-  assert.equal(target.port, '55435');
+  assert.equal(target.port, originalCluster ? '55435' : '55436');
   assert.equal(target.username, 'bjc_dev');
-  assert.equal(target.pathname, ['seed', 'interrupt'].includes(mode)
+  assert.equal(target.pathname, originalCluster
     ? '/galilei_page_aware_suite9_fresh'
     : '/galilei_page_aware_suite9_from39');
   assert.equal(env.OPENSEARCH_NODE, 'http://127.0.0.1:19239');
   const root = realpathSync(env.BJC_QA_ROOT);
   const storage = new LocalDocumentStorageAdapter();
   assert.ok(root.startsWith(realpathSync(env.RUNNER_TEMP) + path.sep));
-  assert.ok(realpathSync(storage.root).startsWith(root + path.sep));
+  const storagePath = realpathSync(storage.root);
+  assert.ok(storagePath.startsWith(root + path.sep));
+  const drillPath = path.dirname(storagePath);
+  if (!originalCluster) {
+    assert.equal(path.dirname(drillPath), root);
+    assert.match(path.basename(drillPath), /^drill\.[a-z0-9]+$/iu);
+    assert.equal(path.basename(storagePath), 'restored-storage');
+  }
 
   const prisma = new PrismaService();
   const workspaces = new WorkspaceDocumentService(prisma, undefined, new CorpusDocumentAccessService(prisma));
   const worker = new WorkspaceOcrWorkerService(prisma);
   try {
     const [{ dataPath }] = await prisma.$queryRaw`SELECT current_setting('data_directory') AS "dataPath"`;
-    assert.equal(realpathSync(dataPath), path.join(root, 'pgdata'));
+    assert.equal(realpathSync(dataPath), path.join(originalCluster ? root : drillPath, 'pgdata'));
     if (mode === 'interrupt') {
       assert.ok(process.send && /^[a-z0-9]{20,36}$/u.test(interruptedJobId));
       const processor = new LocalPdfOcrProcessor();

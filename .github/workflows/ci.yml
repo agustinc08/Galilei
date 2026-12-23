@@ -126,3 +126,9 @@ jobs:
       - run: pnpm --filter front exec playwright install --with-deps chromium
       - name: Start ephemeral TEST services and run integration suites
         run: bash server/scripts/dev/hosted-test-services.sh
+      - name: Save HTTP contract inventory
+        uses: actions/upload-artifact@v7
+        with:
+          name: galilei-http-contract-inventory
+          path: ${{ runner.temp }}/galilei-http-contract-inventory.json
+          if-no-files-found: error

@@ -176,3 +176,75 @@ test('the real API enforces global permissions for all six roles', async ({ requ
     expect((await changeRole(operator.roleId)).status()).toBe(200);
   }
 });
+
+test('a Juzgado viewer loses inherited access to the same document URL after revocation', async ({ page, request }) => {
+  const authenticate = async (account: typeof accounts[string]) => {
+    const response = await request.post('/api/auth/login', { data: account });
+    expect(response.status()).toBe(201);
+    const body = await response.json() as {
+      accessToken: string;
+      user: { id: number };
+    };
+    return { id: body.user.id, headers: { Authorization: `Bearer ${body.accessToken}` } };
+  };
+  const [admin, reader, reviewer] = await Promise.all([
+    authenticate(accounts.admin), authenticate(accounts.reader), authenticate(accounts.reviewer),
+  ]);
+  const create = async (path: string, data: Record<string, unknown>) => {
+    const response = await request.post(path, { headers: admin.headers, data });
+    expect(response.status()).toBe(201);
+    return await response.json() as { id: string };
+  };
+  const workspace = await create('/api/workspaces', {
+    code: 'HOSTED-CERT-JUZGADO', name: 'Juzgado sintético ACL', type: 'JUZGADO',
+  });
+  const base = `/api/workspaces/${workspace.id}`;
+  await Promise.all([reader, reviewer].map((member) =>
+    create(`${base}/members`, { userId: member.id, role: 'VIEWER' }),
+  ));
+  const parent = await create(`${base}/folders`, {
+    name: 'Carpeta de consulta autorizada',
+    visibilityScope: 'RESTRICTED',
+    userIds: [reader.id],
+  });
+  const child = await create(`${base}/folders`, { name: 'Consulta heredada', parentId: parent.id });
+  const term = 'lecturajuzgadosintetica';
+  const uploaded = await request.post(`${base}/documents/upload`, {
+    headers: admin.headers,
+    params: { folderId: child.id },
+    multipart: {
+      files: { name: 'caso-sintetico-acl.txt', mimeType: 'text/plain', buffer: Buffer.from(term) },
+    },
+  });
+  expect(uploaded.status()).toBe(201);
+  const { results: [{ documentId }] } = await uploaded.json() as { results: Array<{ documentId: string }> };
+  const metadata = `${base}/documents/${documentId}`;
+  const viewer = `/spaces/${workspace.id}/documents/${documentId}`;
+  expect((await request.get(metadata, { headers: reviewer.headers })).status()).toBe(404);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await login(page, accounts.reader);
+  await page.goto(viewer);
+  await expect(page.getByLabel('Texto extraído del documento')).toContainText(term);
+  expect((await page.request.get(`${metadata}/file`, { headers: { Range: 'bytes=0-5' } })).status()).toBe(206);
+  await expect.poll(async () => {
+    const response = await page.request.get(`${base}/search`, { params: { q: term } });
+    expect(response.status()).toBe(200);
+    return (await response.json() as { total: number }).total;
+  }, { timeout: 8000 }).toBe(1);
+  const revocation = await request.patch(`${base}/folders/${parent.id}/access`, {
+    headers: admin.headers, data: { userIds: [] },
+  });
+  expect(revocation.status()).toBe(200);
+  const search = await page.request.get(`${base}/search`, { params: { q: term } });
+  expect(search.status()).toBe(200);
+  expect(await search.json()).toMatchObject({ total: 0, results: [] });
+  for (const path of [metadata, `${metadata}/file`, `${metadata}/matches?q=${term}`]) {
+    expect((await page.request.get(path)).status()).toBe(404);
+  }
+  const denied = page.waitForResponse((response) =>
+    new URL(response.url()).pathname === metadata && response.request().method() === 'GET',
+  );
+  await page.reload();
+  expect((await denied).status()).toBe(404);
+  await expect(page.getByLabel('Texto extraído del documento')).toHaveCount(0);
+});
