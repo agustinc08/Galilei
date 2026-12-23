@@ -1,5 +1,7 @@
 # Galilei — estabilización y certificación TEST
 
+La nueva ejecución conserva las suites de regresión e incorpora evidencia de los módulos Nest de prueba y de un recorrido real de Institutos jurídicos. [Certificación HTTP y ACL](GALILEI-HTTP-ACL-FINAL-CERTIFICATION.md)
+
 ## Cuatro parches sobre la base certificada `1f06a53`
 
 La corrida de referencia `51359747348` aprobó cinco trabajos. Sus p95 para 5.000 y 10.000 documentos fueron 59,0 y 140,5 ms, con 30 y 10 muestras respectivamente. La nueva corrida conserva los cinco trabajos, agrega Windows y Linux para SQLite y ejecuta backup y rollback contra `1f06a5305174ae680c18caf7fb6b84478c03ee7c` en TEST.

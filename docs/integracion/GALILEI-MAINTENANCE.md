@@ -1,5 +1,7 @@
 # Mantenimiento de Galilei
 
+Para revisar una candidata, consultar el inventario sanitizado del job aislado y confirmar el SHA del reporte y el gate posterior de HTTP y ACL. [Procedimiento y alcance](GALILEI-HTTP-ACL-FINAL-CERTIFICATION.md)
+
 Para validar cambios del addon SQLite, usar los jobs `Native SQLite` de la rama de certificación. El smoke comprueba el módulo cargado, la extracción del tarball del paquete y la distinción entre binario precompilado y compilación fuente. Para una revisión de permisos, consultar los casos observados del inventario HTTP del mismo SHA y reproducir los recorridos desde el runner aislado. El ensayo de recuperación usa `1f06a5305174ae680c18caf7fb6b84478c03ee7c` como referencia anterior.
 
 ## Primera revisión

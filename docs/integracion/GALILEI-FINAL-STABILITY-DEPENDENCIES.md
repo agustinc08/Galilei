@@ -1,5 +1,7 @@
 # Auditoría de dependencias del cierre TEST
 
+La certificación HTTP y ACL vuelve a ejecutar los dos modos de SQLite y ambas auditorías sobre el lockfile certificado. [Evidencia por SHA](GALILEI-HTTP-ACL-FINAL-CERTIFICATION.md)
+
 ## Parche 4 — extracción y compilación nativa
 
 El lockfile anterior resolvía `tar` 7.5.24 por dos caminos de desarrollo, `sqlite3@6.0.1 → tar` y `sqlite3@6.0.1 → node-gyp@12.4.0 → tar`. La auditoría de partida devolvió 21 altos y uno moderado. El paquete SQLite vigente conserva los rangos anteriores. Se mantiene ese addon y se fijan únicamente sus rutas de compilación y extracción a `node-gyp@13.2.0` y `tar@8.1.12`. El compilador 13.2.0 ya usa `tar` 8 y admite el Node 24 del repositorio. [Manifiesto de SQLite3](https://github.com/TryGhost/node-sqlite3/blob/master/package.json), [release de node-gyp](https://github.com/nodejs/node-gyp/releases/tag/v13.2.0)

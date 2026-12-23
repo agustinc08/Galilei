@@ -1,5 +1,7 @@
 # Certificación técnica de Galilei
 
+El cierre HTTP y ACL consolida evidencia de Supertest y Playwright y valida la cobertura exigida después de guardar el inventario. [Matriz y gates](GALILEI-HTTP-ACL-FINAL-CERTIFICATION.md)
+
 ## Candidata y alcance
 
 - Repositorio `agustinc08/Galilei`. Publicación limitada a `feature/galilei-final-stability-certification` desde el clon de certificación `~/Desktop/Galilei-certificacion`.

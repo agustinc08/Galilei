@@ -1,5 +1,7 @@
 # Preparación institucional de Galilei
 
+La certificación HTTP y ACL en TEST y la preparación institucional tienen gates propios. [Cierre técnico](GALILEI-HTTP-ACL-FINAL-CERTIFICATION.md)
+
 Los cuatro parches de mantenimiento amplían los ensayos de permisos, HTTP, OCR y SQLite en TEST. Las decisiones institucionales conservan su circuito de aprobación y el perfil k6 queda reservado para infraestructura independiente. [Certificación técnica](GALILEI-MAINTENANCE-CERTIFICATION.md)
 
 La validación institucional y la beta abierta siguen pendientes. Esta rama aporta una candidata y evidencias TEST con datos sintéticos. El uso institucional requiere decisiones de responsables y recursos aprobados.

@@ -1,5 +1,7 @@
 # Roadmap operativo — Buscador Jurídico Civil
 
+Las brechas técnicas de la candidata se consultan en la matriz ejecutada HTTP y ACL. Los gates institucionales siguen en su procedimiento propio. [Certificación HTTP y ACL](GALILEI-HTTP-ACL-FINAL-CERTIFICATION.md)
+
 ## Estabilización final en TEST
 
 Los cuatro parches agregan regresiones a la compartición, los límites HTTP, la administración de usuarios y el worker Corpus. Linux y Windows tienen un gate propio para SQLite y `tar`. La matriz de certificación enumera las operaciones y pantallas que todavía requieren evidencia. La retención operativa, la paridad histórica, la capacidad y la aceptación de usuarios requieren decisiones e infraestructura institucionales. [Certificación técnica](GALILEI-MAINTENANCE-CERTIFICATION.md), [runbook](GALILEI-MAINTENANCE.md), [preparación institucional](GALILEI-INSTITUTIONAL-READINESS.md)

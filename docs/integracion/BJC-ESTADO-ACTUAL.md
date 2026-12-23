@@ -1,5 +1,7 @@
 # Estado actual — Buscador Jurídico Civil
 
+El cierre TEST HTTP y ACL agrega evidencia por operación y reporta las brechas que impiden certificar cobertura integral. [Certificación HTTP y ACL](GALILEI-HTTP-ACL-FINAL-CERTIFICATION.md)
+
 ## Candidato de estabilización TEST
 
 La rama `feature/galilei-final-stability-certification` conserva la base de recuperación `1f06a53` y amplía la verificación con cuatro parches de propiedad y compartición, contratos HTTP y navegador, OCR Corpus y SQLite nativo. El estado de mantenimiento sigue condicionado por la cobertura completa de ACL, HTTP y pantallas. La capacidad y la beta tienen controles institucionales propios. [Certificación técnica](GALILEI-MAINTENANCE-CERTIFICATION.md), [evidencia TEST](GALILEI-FINAL-STABILITY-TEST.md)
