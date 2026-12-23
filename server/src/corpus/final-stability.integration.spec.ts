@@ -1,4 +1,5 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 import type { INestApplication } from '@nestjs/common';
 import { JwtModule } from '@nestjs/jwt';
 import { ConfigService } from '@nestjs/config';
@@ -21,6 +22,9 @@ import { SEARCH_INDEX_SCHEMA_VERSION_V4 } from '../busqueda/opensearch/opensearc
 import { OpenSearchDocumentRepository } from '../busqueda/opensearch/opensearch-document.repository';
 import { OpenSearchSearchSourceAdapter } from '../busqueda/opensearch/opensearch-search-source.adapter';
 import { CorpusSearchSourceAdapter } from './corpus-search.adapter';
+import { LocalDocumentStorageAdapter } from './document-storage.adapter';
+import { LocalPdfOcrProcessor } from './document-local-processors';
+import { WorkspaceOcrWorkerService } from './workspace-ocr-worker.service';
 import { parseSearchQuery } from '../busqueda/utils/search-parser';
 import type { AuthenticatedUser } from '../auth/types/authenticated-user.type';
 
@@ -165,6 +169,9 @@ describe('Final stability · native isolated PostgreSQL', () => {
         SEARCH_INDEX_SCHEMA_VERSION_V4,
       );
       const term = 'galileifinalcertificationfixture';
+      const bytes = Buffer.from(`${term}\nSynthetic ACL verification.\n`);
+      const storage = new LocalDocumentStorageAdapter();
+      const stored = await storage.put('acl-fixture.txt', bytes);
       const document = await prisma.corpusDocument.create({
         data: {
           title: term,
@@ -172,6 +179,15 @@ describe('Final stability · native isolated PostgreSQL', () => {
           status: 'INDEXED',
           documentScope: 'PRIVATE_WORKSPACE',
           visibility: 'RESTRICTED',
+          files: {
+            create: {
+              storageKey: stored.storageKey,
+              sha256: stored.sha256,
+              sizeBytes: BigInt(bytes.length),
+              originalFilename: 'acl-fixture.txt',
+              mimeType: 'text/plain',
+            },
+          },
           workspaceDocuments: {
             create: { workspaceId, folderId, uploadedById: administrator.id },
           },
@@ -209,10 +225,38 @@ describe('Final stability · native isolated PostgreSQL', () => {
         expect(allowed.results.map((result) => result.sourceId)).toEqual([
           document.id,
         ]);
+        const api = request(authApp.getHttpServer() as Server);
+        const login = async (user: AuthenticatedUser) => {
+          const response = await api
+            .post('/auth/login')
+            .send({ email: user.email, password })
+            .expect(201);
+          return (response.body as { accessToken: string }).accessToken;
+        };
+        const token = await login(editor);
+        const adminToken = await login(administrator);
+        const path = `/workspaces/${workspaceId}/documents/${document.id}`;
+        const metadata = () => api.get(path).auth(token, { type: 'bearer' });
+        const download = () =>
+          api
+            .get(`${path}/file?download=true`)
+            .auth(token, { type: 'bearer' })
+            .set('Range', 'bytes=0-5');
+        await metadata().expect(200);
+        await download()
+          .expect(206)
+          .expect('Content-Range', `bytes 0-5/${bytes.length}`);
+        await api.get(path).auth(adminToken, { type: 'bearer' }).expect(404);
+        await api
+          .get(`${path}/file`)
+          .auth(adminToken, { type: 'bearer' })
+          .expect(404);
         await prisma.workspaceFolderGrant.delete({ where: { id: grant.id } });
         const revoked = await search.search(parsed, context);
         expect(revoked.total).toBe(0);
         expect(revoked.results).toEqual([]);
+        await metadata().expect(404);
+        await download().expect(404);
         expect(
           (
             await client.get({
@@ -230,6 +274,108 @@ describe('Final stability · native isolated PostgreSQL', () => {
         await sql.close();
         await repository.close();
         await client.close();
+      }
+    },
+  );
+
+  hostedUpload(
+    'runs independent real OCR workers for scanned and hybrid PDFs and recovers an expired lease',
+    async () => {
+      const service = authApp.get(WorkspaceDocumentService);
+      const specs = [
+        {
+          file: 'sprint154a1-image-only.pdf',
+          pages: [1],
+          snippets: ['ocrtesttokenxyz'],
+        },
+        {
+          file: 'sprint154a1-hybrid.pdf',
+          pages: [2, 4],
+          snippets: ['daño moral', '9876'],
+        },
+      ];
+      const files = await Promise.all(
+        specs.map(async ({ file }) => {
+          const buffer = await readFile(
+            new URL(`./fixtures/${file}`, import.meta.url),
+          );
+          return {
+            originalname: file,
+            mimetype: 'application/pdf',
+            buffer,
+            size: buffer.length,
+          };
+        }),
+      );
+      const upload = await service.upload(workspaceId, editor, files);
+      const ids = upload.results.flatMap(({ documentId }) =>
+        documentId ? [documentId] : [],
+      );
+      documentIds.push(...ids);
+      expect(ids).toHaveLength(2);
+      expect(upload.results.map(({ status }) => status)).toEqual([
+        'OCR_REQUIRED',
+        'OCR_REQUIRED',
+      ]);
+      await Promise.all([
+        ...ids.map((documentId) =>
+          service.startWorkspaceOcr(workspaceId, documentId, editor),
+        ),
+        service.startWorkspaceOcr(workspaceId, ids[0], editor),
+      ]);
+      const jobs = await Promise.all(
+        ids.map((documentId) =>
+          prisma.workspaceOcrJob.findFirstOrThrow({
+            where: { workspaceId, documentId },
+          }),
+        ),
+      );
+      expect(
+        await prisma.workspaceOcrJob.count({
+          where: { workspaceId, documentId: { in: ids } },
+        }),
+      ).toBe(2);
+      const expiredAt = new Date(Date.now() - 180_000);
+      await prisma.workspaceOcrJob.update({
+        where: { id: jobs[1].id },
+        data: {
+          status: 'RUNNING',
+          attemptCount: 1,
+          startedAt: expiredAt,
+          leaseExpiresAt: expiredAt,
+        },
+      });
+      const workers = [0, 1, 2].map(
+        () => new WorkspaceOcrWorkerService(prisma, new LocalPdfOcrProcessor()),
+      );
+      const recovery = await workers[1].recoverStaleJobs();
+      expect(recovery).toMatchObject({ requeued: 1 });
+      const attempts = await Promise.all(
+        workers.map((worker, number) =>
+          worker.processNextForTest(jobs[number % 2].id),
+        ),
+      );
+      expect(attempts.filter(Boolean)).toHaveLength(2);
+      for (const [position, job] of jobs.entries()) {
+        const result = await prisma.workspaceOcrJob.findUniqueOrThrow({
+          where: { id: job.id },
+          include: { pages: { orderBy: { pageNumber: 'asc' } } },
+        });
+        expect(result).toMatchObject({
+          status: 'COMPLETE',
+          attemptCount: position + 1,
+        });
+        expect(result.pages.map(({ pageNumber }) => pageNumber)).toEqual(
+          specs[position].pages,
+        );
+        result.pages.forEach(({ text, fileSha256 }, page) => {
+          expect(text.normalize('NFC').toLowerCase()).toContain(
+            specs[position].snippets[page],
+          );
+          expect(fileSha256).toBe(
+            createHash('sha256').update(files[position].buffer).digest('hex'),
+          );
+        });
       }
     },
   );

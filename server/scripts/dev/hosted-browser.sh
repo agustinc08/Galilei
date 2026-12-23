@@ -10,7 +10,7 @@ export JWT_EXPIRES_IN=20s
 node dist/src/main.js > "$root/browser-api.log" 2>&1 &
 api_pid=$!
 trap 'kill "$api_pid" 2>/dev/null || true; wait "$api_pid" 2>/dev/null || true' EXIT
-if ! curl --retry 30 --retry-delay 1 --retry-connrefused --max-time 5 +  --fail --silent --show-error http://127.0.0.1:4618/api/health/ready >/dev/null; then
+if ! curl --retry 30 --retry-delay 1 --retry-connrefused --max-time 5 --fail --silent --show-error http://127.0.0.1:4618/api/health/ready >/dev/null; then
   tail -n 25 "$root/browser-api.log"
   exit 1
 fi

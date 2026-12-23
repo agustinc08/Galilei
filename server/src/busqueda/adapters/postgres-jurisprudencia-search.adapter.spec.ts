@@ -1,4 +1,5 @@
 import { existsSync } from 'node:fs';
+import { Client } from 'pg';
 import { parseSearchQuery } from '../utils/search-parser';
 import { LegacySqliteSearchAdapter } from './legacy-sqlite-search.adapter';
 import { PostgresJurisprudenciaSearchAdapter } from './postgres-jurisprudencia-search.adapter';
@@ -6,6 +7,7 @@ import type { SearchContext } from './search-source.adapter';
 
 const enabled =
   process.env.SEARCH_POSTGRES_TEST === '1' && Boolean(process.env.DATABASE_URL);
+const syntheticFixture = process.env.BJC_HOSTED_SEARCH_FIXTURES === 'true';
 const postgresDescribe = enabled ? describe : describe.skip;
 const legacyFixturePath = process.env.SEARCH_SPIKE_SQLITE_PATH;
 const hasLegacyFixture = Boolean(
@@ -165,8 +167,36 @@ postgresDescribe(
   () => {
     let postgres: PostgresJurisprudenciaSearchAdapter;
     let sqlite: LegacySqliteSearchAdapter;
+    let fixtureDb: Client | undefined;
 
-    beforeAll(() => {
+    beforeAll(async () => {
+      if (syntheticFixture) {
+        const target = new URL(process.env.DATABASE_URL ?? '');
+        if (
+          process.env.GITHUB_ACTIONS !== 'true' ||
+          process.env.RUNNER_ENVIRONMENT !== 'github-hosted' ||
+          target.hostname !== '127.0.0.1' ||
+          target.port !== '55435' ||
+          target.pathname !== '/galilei_page_aware_suite9_fresh'
+        )
+          throw new Error('Hosted isolated PostgreSQL required');
+        fixtureDb = new Client({ connectionString: target.toString() });
+        await fixtureDb.connect();
+        await fixtureDb.query(`
+          WITH fixture AS (
+            INSERT INTO "Sentencia" ("legacyId", "actor", "textoBusqueda",
+              "textoBusquedaNormalizado", "updatedAt")
+            VALUES
+              ('hosted-search-contract-1', 'Peña', 'Prescripción daño moral civil', 'prescripcion daño moral civil', now()),
+              ('hosted-search-contract-2', 'Pena', 'Prescripción obligación civil', 'prescripcion obligacion civil', now())
+            RETURNING id, "legacyId", "textoBusqueda", "textoBusquedaNormalizado"
+          )
+          INSERT INTO "Sumario" ("sentenciaId", "legacyId", texto, "textoBusqueda",
+            "textoBusquedaNormalizado", "updatedAt")
+          SELECT id, "legacyId", "textoBusqueda", "textoBusqueda", "textoBusquedaNormalizado", now()
+          FROM fixture
+        `);
+      }
       postgres = new PostgresJurisprudenciaSearchAdapter(
         process.env.DATABASE_URL,
       );
@@ -176,7 +206,16 @@ postgresDescribe(
     });
 
     afterAll(async () => {
-      await postgres?.close();
+      try {
+        if (fixtureDb)
+          await fixtureDb.query(
+            'DELETE FROM "Sentencia" WHERE "legacyId" IN ($1, $2)',
+            ['hosted-search-contract-1', 'hosted-search-contract-2'],
+          );
+      } finally {
+        await fixtureDb?.end();
+        await postgres?.close();
+      }
     });
 
     legacyParityIt(
@@ -263,13 +302,14 @@ postgresDescribe(
       ).toBe(true);
 
       const negativeAlternativeQuery = parseSearchQuery('daño OR NOT zzzxqv');
+      const window = syntheticFixture ? 1 : 25;
       const firstPage = await postgres.search(
         negativeAlternativeQuery,
-        modernContext({ pageSize: 25 }),
+        modernContext({ pageSize: window }),
       );
       const laterPage = await postgres.search(
         negativeAlternativeQuery,
-        modernContext({ page: 500, pageSize: 25 }),
+        modernContext({ page: syntheticFixture ? 2 : 500, pageSize: window }),
       );
       expect(
         firstPage.results.some((row) => row.scoreComponents?.fullText === 1),

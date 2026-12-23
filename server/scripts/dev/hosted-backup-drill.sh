@@ -29,12 +29,17 @@ INSERT INTO hosted_backup_fixture VALUES ('hosted-backup-fixture', :'sha');
 INSERT INTO "CorpusDocumentFile" (id, "documentId", "storageKey", "originalFilename", "mimeType", "sizeBytes", sha256)
 VALUES ('hosted-backup-file', 'hosted-backup-fixture', left(:'sha', 2) || '/' || :'sha' || '.txt', 'fixture.txt', 'text/plain', :'bytes'::bigint, :'sha');
 SQL
+export OCR_ENABLED=true BJC_OCR_QUEUE_NAME=hosted-restore
 node scripts/dev/hosted-search-rebuild.cjs backup-fixtures
+node scripts/dev/hosted-recovery-fixtures.cjs seed
 started=$SECONDS
 "$pg/pg_dump" "${args[@]}" -Fc --no-owner --no-acl -f "$drill/database.dump" "$src"
-(cd "$drill" && sha256sum database.dump > database.sha256; sha256sum -c database.sha256)
-mkdir -p "$drill/restored-storage/${sha:0:2}"
-cp "$original" "$drill/restored-storage/$storage_key"
+tar -C "$root/storage" -cf "$drill/storage.tar" .
+(cd "$drill" && sha256sum database.dump storage.tar > backup.sha256 && sha256sum -c backup.sha256)
+(cd "$root/storage" && find . -type f -print0 | sort -z | xargs -0 -r sha256sum) > "$drill/storage.sha256"
+mkdir "$drill/restored-storage"
+tar -C "$drill/restored-storage" -xf "$drill/storage.tar"
+(cd "$drill/restored-storage" && sha256sum --quiet -c "$drill/storage.sha256")
 "$pg/createdb" "${args[@]}" "$dst"
 "$pg/pg_restore" "${args[@]}" --exit-on-error --no-owner --no-acl -d "$dst" "$drill/database.dump"
 [[ "$(sql "$dst" -c 'SELECT f.sha256 FROM hosted_backup_fixture h JOIN "CorpusDocumentFile" f ON f."documentId"=h.id AND f.sha256=h.checksum')" == "$(sha256sum "$drill/restored-storage/$storage_key" | cut -d ' ' -f1)" ]]
@@ -45,4 +50,23 @@ DATABASE_URL="$restore_url" BJC_CORPUS_STORAGE_PATH="$drill/restored-storage" no
 before="$(curl -fsS "$OPENSEARCH_NODE/galilei-ci-active/_doc/hosted-backup-fixture" | jq -c '._source | {title,visibility,canonicalSearchText}')"
 after="$(curl -fsS "$OPENSEARCH_NODE/galilei-ci-restore-active/_doc/hosted-backup-fixture" | jq -c '._source | {title,visibility,canonicalSearchText}')"
 [[ -n "$before" && "$before" == "$after" ]]
+export DATABASE_URL="$restore_url" BJC_CORPUS_STORAGE_PATH="$drill/restored-storage"
+export OPENSEARCH_INDEX_ALIAS=galilei-ci-restore-active OPENSEARCH_INDEX_PREFIX=galilei-ci-restore
+node scripts/dev/hosted-recovery-fixtures.cjs restored
 echo "HOSTED_FULL_RESTORE=PASS elapsed_seconds=$((SECONDS - started))"
+
+base=b5ee51c4f584362e6035a30ac5cfb157bc37533e
+git fetch --no-tags --depth=1 origin "$base"
+git diff --exit-code "$base" HEAD -- prisma/schema.prisma prisma/migrations
+previous="$drill/previous-app"
+mkdir "$previous"
+git archive --format=tar "$base" | tar -xf - -C "$previous"
+pnpm --dir "$previous" install --frozen-lockfile
+pnpm --dir "$previous" --filter back run build
+cp scripts/dev/hosted-recovery-fixtures.cjs "$previous/server/scripts/dev/"
+(
+  cd "$previous/server"
+  node scripts/dev/hosted-recovery-fixtures.cjs rollback
+)
+node scripts/dev/hosted-recovery-fixtures.cjs rollback
+echo "HOSTED_APP_ROLLBACK=PASS baseline=$base"

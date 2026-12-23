@@ -78,7 +78,7 @@ jobs:
       - run: pnpm --filter back run prisma:validate
       - run: pnpm --filter back run typecheck
       - run: pnpm --filter back run lint
-      - run: pnpm --filter back run test --reporters=default --reporters=./scripts/dev/certification-jest-reporter.cjs
+      - run: pnpm --filter back run test --reporters=default '--reporters=<rootDir>/../scripts/dev/certification-jest-reporter.cjs'
       - run: pnpm --filter back run build
 
   dependency-audit:

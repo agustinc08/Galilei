@@ -39,6 +39,7 @@ async function main() {
   run('node_modules/prisma/build/index.js', ['migrate', 'deploy']);
   run('scripts/dev/hosted-test-seed.cjs', []);
   run('scripts/dev/hosted-search-rebuild.cjs', []);
+  const reporter = path.resolve('scripts/dev/certification-jest-reporter.cjs');
   const cases = {
     SPRINT10_POSTGRES_TEST: 'sprint10-pilot.integration.spec.ts',
     CORPUS_POSTGRES_TEST: 'corpus.integration.spec.ts',
@@ -64,7 +65,7 @@ async function main() {
     const result = spawnSync(process.execPath, [
       '--experimental-vm-modules', 'node_modules/jest/bin/jest.js', '--runInBand',
       '--testTimeout=300000', '--testPathIgnorePatterns=NEVER_MATCH_HOSTED',
-      '--reporters=default', '--reporters=./scripts/dev/certification-jest-reporter.cjs',
+      '--reporters=default', `--reporters=${reporter}`,
       '--runTestsByPath', byName.get(name),
     ], {
       stdio: 'inherit',
@@ -75,6 +76,19 @@ async function main() {
     if (result.error) console.error('HOSTED_SUITE_PROCESS_ERROR %s %s', name, result.error.code ?? result.error.message);
     console.log('HOSTED_SUITE %s %s', name, result.status === 0 ? 'PASS_PROCESS' : 'FAIL');
     if (result.status !== 0) failures += 1;
+  }
+  try {
+    execFileSync(process.execPath, [
+      '--experimental-vm-modules', 'node_modules/jest/bin/jest.js', '--runInBand',
+      '--reporters=default', `--reporters=${reporter}`, '--runTestsByPath',
+      'src/busqueda/adapters/postgres-jurisprudencia-search.adapter.spec.ts',
+    ], {
+      stdio: 'inherit',
+      timeout: 45_000,
+      env: { ...env, BJC_HOSTED_SEARCH_FIXTURES: 'true', SEARCH_POSTGRES_TEST: '1' },
+    });
+  } catch {
+    failures += 1;
   }
   try {
     execFileSync('bash', ['scripts/dev/hosted-backup-drill.sh'], { stdio: 'inherit', env });
