@@ -19,7 +19,7 @@ async function login(page: Page, account: typeof accounts[string]) {
   await expect(page.getByRole('button', { name: 'Cerrar sesión' })).toBeVisible();
 }
 
-test('administrator creates a Sala through the real UI and proxy', async ({ page }) => {
+test('administrator creates a Sala, searches a real upload and moves it to Mis documentos', async ({ page }) => {
   const ready = await page.request.get('/api/health/ready');
   expect(ready.status()).toBe(200);
   expect(await ready.json()).toMatchObject({
@@ -56,6 +56,41 @@ test('administrator creates a Sala through the real UI and proxy', async ({ page
     });
     return response.status;
   }, id)).toBe(400);
+
+  const workspaceApi = `/api/workspaces/${id}`;
+  await page.goto(`/spaces/manage?workspaceId=${encodeURIComponent(id)}`);
+  const filename = 'certificacion-sala.txt';
+  const term = 'sinteticogalileisala';
+  const bytes = Buffer.from(`${term} responsabilidad civil de prueba.`);
+  const upload = page.waitForResponse(
+    (response) => new URL(response.url()).pathname === `${workspaceApi}/documents/upload` &&
+      response.request().method() === 'POST',
+  );
+  await page.getByLabel('Seleccionar documentos PDF, TXT, RTF, DOC, DOCX u ODT')
+    .setInputFiles({ name: filename, mimeType: 'text/plain', buffer: bytes });
+  const uploaded = await upload;
+  expect(uploaded.status()).toBe(201);
+  const { results: [{ documentId }] } = await uploaded.json() as {
+    results: Array<{ documentId: string }>;
+  };
+  const search = async (path: string) => {
+    const response = await page.request.get(path, { params: { q: term } });
+    expect(response.status()).toBe(200);
+    return await response.json() as { total: number; results: Array<{ sourceId: string; snippet: string }> };
+  };
+  await expect.poll(async () => (await search(`${workspaceApi}/search`)).results).toEqual([
+    expect.objectContaining({ sourceId: documentId, snippet: expect.stringContaining(term) }),
+  ]);
+  const file = await page.request.get(`${workspaceApi}/documents/${documentId}/file?download=true`);
+  expect(file.status()).toBe(200);
+  expect(await file.body()).toEqual(bytes);
+  const document = page.locator('article').filter({ hasText: filename });
+  await document.getByRole('button', { name: 'Hacer personal' }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Mover a Mis documentos' }).click();
+  await expect.poll(async () => (await search(`${workspaceApi}/search`)).total).toBe(0);
+  expect((await page.request.get(`${workspaceApi}/documents/${documentId}/file`)).status()).toBe(404);
+  await page.goto('/personal');
+  await expect(page.getByText(filename, { exact: true }).first()).toBeVisible();
 });
 
 test('reader opens Mis documentos with HttpOnly cookie and logout revokes both sessions', async ({ page, browser, baseURL }) => {
@@ -88,4 +123,54 @@ test('the API expires a real cookie-backed session and the UI requests login', a
   }).toBe(401);
   await page.goto('/personal');
   await expect(page).toHaveURL(/\/login(?:\?|$)/u);
+});
+
+test('the real API enforces global permissions for all six roles', async ({ request }) => {
+  const roles = {
+    admin: 'ADMIN',
+    operator: 'OPERADOR',
+    reader: 'LECTOR',
+    reviewer: 'REVISOR',
+    jurisprudencia: 'JURISPRUDENCIA',
+    digesto: 'DIGESTO',
+  };
+  const sessions = new Map<string, {
+    headers: { Authorization: string };
+    userId: number;
+    roleId: number;
+  }>();
+  expect((await request.get('/api/workspaces/mine')).status()).toBe(401);
+  for (const [key, role] of Object.entries(roles)) {
+    const loginResponse = await request.post('/api/auth/login', { data: accounts[key] });
+    expect(loginResponse.status()).toBe(201);
+    const credentials = await loginResponse.json() as { accessToken: string };
+    const headers = { Authorization: `Bearer ${credentials.accessToken}` };
+    const me = await request.get('/api/auth/me', { headers });
+    expect(me.status()).toBe(200);
+    const principal = await me.json() as { id: number; rol: { id: number; nombre: string } };
+    expect(principal.rol.nombre).toBe(role);
+    sessions.set(key, { headers, userId: principal.id, roleId: principal.rol.id });
+    expect((await request.get('/api/workspaces/mine', { headers })).status()).toBe(200);
+    expect((await request.get('/api/usuarios', { headers })).status()).toBe(role === 'ADMIN' ? 200 : 403);
+    expect((await request.get('/api/busqueda/avanzada', {
+      headers,
+      params: { q: 'galilei', page: 1, pageSize: 10 },
+    })).status()).toBe(role === 'JURISPRUDENCIA' ? 200 : 403);
+  }
+  const administrator = sessions.get('admin')!;
+  const operator = sessions.get('operator')!;
+  const reviewer = sessions.get('reviewer')!;
+  const userPath = `/api/usuarios/${operator.userId}`;
+  const changeRole = async (rolId: number) => request.patch(userPath, {
+    headers: administrator.headers, data: { rolId },
+  });
+  expect((await changeRole(reviewer.roleId)).status()).toBe(200);
+  try {
+    expect((await request.get('/api/auth/me', { headers: operator.headers })).status()).toBe(401);
+    const renewed = await request.post('/api/auth/login', { data: accounts.operator });
+    expect(renewed.status()).toBe(201);
+    expect(await renewed.json()).toMatchObject({ user: { rol: { nombre: 'REVISOR' } } });
+  } finally {
+    expect((await changeRole(operator.roleId)).status()).toBe(200);
+  }
 });

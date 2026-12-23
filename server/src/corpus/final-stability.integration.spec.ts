@@ -1,4 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
+import { fork } from 'node:child_process';
+import { once } from 'node:events';
 import { readFile } from 'node:fs/promises';
 import type { INestApplication } from '@nestjs/common';
 import { JwtModule } from '@nestjs/jwt';
@@ -335,20 +337,36 @@ describe('Final stability · native isolated PostgreSQL', () => {
           where: { workspaceId, documentId: { in: ids } },
         }),
       ).toBe(2);
-      const expiredAt = new Date(Date.now() - 180_000);
-      await prisma.workspaceOcrJob.update({
-        where: { id: jobs[1].id },
-        data: {
-          status: 'RUNNING',
-          attemptCount: 1,
-          startedAt: expiredAt,
-          leaseExpiresAt: expiredAt,
+      const victim = fork(
+        'scripts/dev/hosted-recovery-fixtures.cjs',
+        ['interrupt', jobs[1].id],
+        {
+          stdio: ['ignore', 'ignore', 'inherit', 'ipc'],
         },
+      );
+      const exited = once(victim, 'exit');
+      try {
+        await expect(
+          once(victim, 'message', {
+            signal: AbortSignal.timeout(15_000),
+          }),
+        ).resolves.toEqual(['LEASE_CLAIMED']);
+      } finally {
+        victim.kill('SIGKILL');
+        await expect(exited).resolves.toEqual([null, 'SIGKILL']);
+      }
+      const expired = await prisma.workspaceOcrJob.findUniqueOrThrow({
+        where: { id: jobs[1].id },
       });
+      expect(expired).toMatchObject({ status: 'RUNNING', attemptCount: 1 });
+      if (!expired.leaseExpiresAt)
+        throw new Error('OCR lease was not persisted');
       const workers = [0, 1, 2].map(
         () => new WorkspaceOcrWorkerService(prisma, new LocalPdfOcrProcessor()),
       );
-      const recovery = await workers[1].recoverStaleJobs();
+      const recovery = await workers[1].recoverStaleJobs(
+        new Date(expired.leaseExpiresAt.getTime() + 1),
+      );
       expect(recovery).toMatchObject({ requeued: 1 });
       const attempts = await Promise.all(
         workers.map((worker, number) =>

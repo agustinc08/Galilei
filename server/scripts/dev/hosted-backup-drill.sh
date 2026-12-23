@@ -65,9 +65,21 @@ git -C "$repo" archive --format=tar "$base" | tar -xf - -C "$previous"
 pnpm --dir "$previous" install --frozen-lockfile
 pnpm --dir "$previous" --filter back run build
 cp scripts/dev/hosted-recovery-fixtures.cjs "$previous/server/scripts/dev/"
+smoke_rollback_api() (
+  cd "$1"
+  PORT=4620 BJC_API_BIND_HOST=127.0.0.1 node dist/src/main.js > "$drill/rollback-api.log" 2>&1 &
+  api_pid=$!
+  trap 'kill "$api_pid" 2>/dev/null || true; wait "$api_pid" 2>/dev/null || true' EXIT
+  if ! curl --retry 12 --retry-delay 1 --retry-connrefused --max-time 5 --fail --silent --show-error http://127.0.0.1:4620/api/health/ready >/dev/null; then
+    tail -n 20 "$drill/rollback-api.log"
+    exit 1
+  fi
+)
+smoke_rollback_api "$previous/server"
 (
   cd "$previous/server"
   node scripts/dev/hosted-recovery-fixtures.cjs rollback
 )
+smoke_rollback_api "$repo/server"
 node scripts/dev/hosted-recovery-fixtures.cjs rollback
 echo "HOSTED_APP_ROLLBACK=PASS baseline=$base"

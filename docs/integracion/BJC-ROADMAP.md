@@ -2,7 +2,7 @@
 
 ## Estabilización final en TEST
 
-Completar la matriz funcional en el runner TEST con topología de Search equivalente al destino, resolver los avisos de herramientas restantes y medir capacidad en infraestructura dedicada. Ver [el informe TEST](GALILEI-FINAL-STABILITY-TEST.md).
+Continuar la matriz de ACL, validación HTTP y recuperación en el runner TEST con V4. Los avisos de las herramientas de desarrollo requieren verificar compatibilidad en cada actualización mayor. La aprobación de retención y las pruebas de capacidad requieren insumos institucionales e infraestructura dedicada. Ver [el informe TEST](GALILEI-FINAL-STABILITY-TEST.md).
 
 ## Office SYTEC10 — cuatro cuentas beta temporales (2026-10-28)
 

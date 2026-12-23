@@ -7,6 +7,7 @@ const { PrismaService } = require('../../dist/src/prisma/prisma.service');
 const { CorpusDocumentAccessService } = require('../../dist/src/corpus/corpus-document-access.service');
 const { WorkspaceDocumentService } = require('../../dist/src/corpus/workspace-document.service');
 const { WorkspaceOcrWorkerService } = require('../../dist/src/corpus/workspace-ocr-worker.service');
+const { LocalPdfOcrProcessor } = require('../../dist/src/corpus/document-local-processors');
 const { LocalDocumentStorageAdapter } = require('../../dist/src/corpus/document-storage.adapter');
 const { OpenSearchRuntimeService } = require('../../dist/src/busqueda/opensearch/opensearch-runtime.service');
 
@@ -21,8 +22,8 @@ function sha(bytes) {
 }
 
 async function main() {
-  const [mode] = process.argv.slice(2);
-  assert.ok(['seed', 'restored', 'rollback'].includes(mode));
+  const [mode, interruptedJobId] = process.argv.slice(2);
+  assert.ok(['seed', 'restored', 'rollback', 'interrupt'].includes(mode));
   const env = process.env;
   const target = new URL(env.DATABASE_URL);
   assert.equal(env.GITHUB_ACTIONS, 'true');
@@ -30,7 +31,7 @@ async function main() {
   assert.equal(target.hostname, '127.0.0.1');
   assert.equal(target.port, '55435');
   assert.equal(target.username, 'bjc_dev');
-  assert.equal(target.pathname, mode === 'seed'
+  assert.equal(target.pathname, ['seed', 'interrupt'].includes(mode)
     ? '/galilei_page_aware_suite9_fresh'
     : '/galilei_page_aware_suite9_from39');
   assert.equal(env.OPENSEARCH_NODE, 'http://127.0.0.1:19239');
@@ -45,6 +46,18 @@ async function main() {
   try {
     const [{ dataPath }] = await prisma.$queryRaw`SELECT current_setting('data_directory') AS "dataPath"`;
     assert.equal(realpathSync(dataPath), path.join(root, 'pgdata'));
+    if (mode === 'interrupt') {
+      assert.ok(process.send && /^[a-z0-9]{20,36}$/u.test(interruptedJobId));
+      const processor = new LocalPdfOcrProcessor();
+      processor.processPdf = async () => {
+        process.send('LEASE_CLAIMED');
+        // Pause at the worker's native-processing boundary until the parent simulates a crash.
+        await new Promise((resolve) => process.once('disconnect', resolve));
+        throw new Error('OCR crash simulation did not stop the worker');
+      };
+      await new WorkspaceOcrWorkerService(prisma, processor).processNextForTest(interruptedJobId);
+      throw new Error('OCR crash simulation did not reach the processing boundary');
+    }
     const account = (key) => prisma.usuario.findUniqueOrThrow({
       where: { email: `hosted-${key}@example.invalid` },
       include: { rol: true },

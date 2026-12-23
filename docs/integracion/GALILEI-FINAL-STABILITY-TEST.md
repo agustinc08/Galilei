@@ -1,5 +1,79 @@
 # Galilei — estabilización y certificación TEST
 
+## Sprint final de certificación
+
+La base publicada es `b5ee51c4f584362e6035a30ac5cfb157bc37533e`. Su [corrida de CI](https://github.com/agustinc08/Galilei/actions/runs/51334059426) aprobó cinco trabajos y 48 pruebas de las 14 suites de integración con PostgreSQL 16 y OpenSearch V3. La rama de entrega es `feature/galilei-final-stability-certification`. El único workflow activo es Galilei CI, con permisos de lectura y runners hospedados por GitHub. Los ensayos con servicios TEST se ejecutan en la rama de certificación, con datos sintéticos, puertos loopback y directorios efímeros.
+
+El corte `d4e3589a7c04cba049194c728f89daaa59c669f4` aprobó cinco trabajos. Ejecutó 779 pruebas backend ordinarias, 54 pruebas frontend, 50 pruebas de integración en las 14 suites, seis casos PostgreSQL adicionales y tres navegaciones reales. Revocó una ACL con resultados físicamente presentes en V4. La restauración pequeña registró tres segundos con resolución de un segundo, incluido el reprocesamiento del trabajo OCR pendiente. El backend base compilado y el candidato leyeron el mismo PostgreSQL restaurado, el mismo storage y el mismo V4, y comprobaron permisos, colas e integridad. El esquema Prisma y los archivos de migración coincidieron con la base. [CI del corte comprobado](https://github.com/agustinc08/Galilei/actions/runs/51339002012)
+
+| Hallazgo | Prioridad | Cambio y comprobación |
+| --- | --- | --- |
+| La carrera al ocupar el último cupo OCR podía devolver 429 para un trabajo idéntico ya registrado | P2 | La cola Workspace devuelve el trabajo existente después de tomar el lock y antes de contar cupos. El test reproduce ambas observaciones de la misma solicitud y verifica que se reutilice su identidad. |
+| Crear un espacio o gestionar una carpeta con campos ausentes o mal tipados podía provocar 500 | P2 | DTO de Nest para creación y activación de espacios y creación y cambio de nombre de carpetas. El navegador verifica 400 en el backend real y ejercita la creación válida. |
+| Dos solicitudes de desactivación podían duplicar el historial de auditoría de un espacio | P2 | Actualización condicionada por estado y evento de auditoría en una transacción. El test lanza dos solicitudes y exige un único evento. |
+| El conteo de una búsqueda privada repetía la consulta de candidatos y ACL que ya se usaba para paginar | P2 | PostgreSQL materializa una vez los candidatos autorizados y agrega el total exacto en la misma consulta. Una regresión verifica una página vacía con total exacto. El conteo usa el mismo snapshot que la página. |
+| El runner previo certificaba V3 y podía completar Jest con suites omitidas | P2 | El runner construye V4 con `analysis-icu`, verifica el mapping y paridad con PostgreSQL, y activa un único alias de escritura TEST. El reporter de Jest rechaza casos omitidos o pendientes fuera de una lista explícita de pruebas históricas. |
+
+### Alcance funcional
+
+- La comprobación V4 verifica que el documento restringido siga físicamente indexado después de revocar el permiso. El adaptador exige ACL de PostgreSQL y excluye el resultado del total. Las solicitudes directas de metadatos y descarga por rango pierden acceso. Las suites existentes agregan membresías y ámbitos privados, compartidos y personales.
+- Playwright usa el frontend compilado, Nest, PostgreSQL y V4. El proxy escucha en loopback y mantiene `/api` en el origen de la aplicación. Las sesiones se prueban con cookie HttpOnly, revocación entre dos contextos y expiración real. Los recorridos de administración y consulta se complementan con comprobaciones HTTP por rol.
+- La auditoría de rutas inventarió 33 archivos de controladores y 335 decoradores HTTP. Se revisaron los guards, las rutas públicas, los flujos de archivo y el filtro global de excepciones. La cobertura dinámica incluye estado de sesión, carga y deduplicación autenticada, ACL, almacenamiento, rangos y validaciones de los DTO corregidos. Queda pendiente certificar todas las validaciones y combinaciones de rutas.
+- SQLite histórica contiene el universo de referencia de cuatro pruebas opt-in. El runner TEST habilita seis casos PostgreSQL con sentencias y sumarios sintéticos. La paridad histórica requiere autorización para usar el corpus original. Se conserva la suite separada de SQLite con datos sintéticos y se identifica cada caso histórico por título en el reporter.
+- La restauración genera un dump PostgreSQL y un archivo del storage de la instancia efímera, verifica SHA-256 de ambos y de cada archivo restaurado, y reconstruye V4 en un alias independiente. El ensayo comprueba una FK, el Juzgado con carpeta restringida, los permisos, el OCR terminado y un trabajo pendiente que el worker procesa al restaurar.
+- El ensayo de retención aplica un corte UTC a telemetría sintética dentro de una transacción que se revierte. Comprueba los registros anteriores, iguales y posteriores al corte, y conserva explícitamente las búsquedas guardadas y la auditoría. Los plazos operativos, la política de respaldos y las excepciones de conservación requieren aprobación institucional.
+
+| Datos | Condición para definir la retención operativa |
+| --- | --- |
+| Telemetría de búsqueda | Elegir la antigüedad máxima y la granularidad de agregados. Mostrar un conteo previo por tipo y período, con exclusión de preservaciones vigentes. |
+| Auditoría, búsquedas guardadas y documentos judiciales | Aplicar plazos según finalidad, titular y obligación de conservación. Una regla de telemetría excluye estos registros. |
+| Archivos, extracciones y OCR | Respetar las referencias compartidas por hash, revisiones humanas, trabajos pendientes y documentos sujetos a preservación. Verificar las relaciones y el acceso después de cualquier operación autorizada. |
+| Backups e índices V4 | Alinear la antigüedad con el objetivo de recuperación. Comprobar restauración y paridad del índice antes de retirar generaciones que estén fuera de la ventana aprobada. |
+
+### Rendimiento
+
+El benchmark base mide el adaptador privado de PostgreSQL en serie, con distribución de términos sintéticos y conteos exactos. A 5.000 documentos los p95 del conteo y de la consulta de página fueron 79,7 ms y 121,0 ms. A 500 documentos los planes de `EXISTS`, `JOIN` e `IN` convergieron en `Hash Join` con recorridos secuenciales, entre 0,68 y 0,69 ms. La CTE de autorización experimental registró 0,76 ms. El cambio se concentra en reutilizar el conjunto autorizado para el conteo y la página. Los ensayos preservan primera y última página, filtro de carpeta, cantidad exacta y ausencia de IDs repetidos. La variante de 10.000 se ejecuta en el runner aislado.
+
+| Documentos | p50 base (ms) | p95 base (ms) | p50 del corte (ms) | p95 del corte (ms) | p99 del corte (ms) |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 100 | 11,5 | 14,2 | 7,0 | 9,3 | 9,3 |
+| 500 | 17,5 | 19,5 | 10,0 | 11,9 | 11,9 |
+| 1.000 | 25,3 | 26,2 | 13,4 | 17,4 | 17,8 |
+| 5.000 | 207,7 | 214,4 | 97,8 | 105,2 | 137,6 |
+| 10.000 | — | — | 140,1 | 161,3 | 161,3 |
+
+La reducción observada del p95 a 5.000 fue del 50,9 % entre dos runners de la misma clase. Los totales fueron exactos en los cinco volúmenes. El tiempo de conteo pasó a formar parte de la consulta combinada. Los percentiles altos coinciden en las series de diez muestras por la resolución de ese tamaño de muestra. [Registro de integración y mediciones](https://github.com/agustinc08/Galilei/actions/runs/51339002012/job/158605149173)
+
+Las mediciones de volumen describen este fixture. La certificación institucional requiere una topología TEST representativa y métricas de latencia, errores, CPU, memoria, conexiones y OpenSearch con 10, 25, 50, 100, 250 y 500 usuarios virtuales. La capacidad permanece en `CAPACITY_NOT_CERTIFIED`. La beta abierta requiere aprobación institucional y aceptación de usuarios.
+
+### Gates del corte comprobado
+
+| Gate | Estado | Evidencia y alcance |
+| --- | --- | --- |
+| P1_STATUS | PARTIAL | Revocación y cargas verificadas en TEST. Matriz completa de autorización y retención institucional pendientes. |
+| P2_STATUS | PARTIAL | Correcciones reproducibles con regresión. Alcance HTTP, OCR y dependencias de herramientas pendientes. |
+| REAL_INTEGRATION_TESTS | PASS | 14 suites con 50 pruebas aprobadas. Seis pruebas PostgreSQL adicionales habilitadas con datos sintéticos. |
+| REAL_E2E_TESTS | PASS | Playwright, frontend compilado, API, PostgreSQL, proxy y V4 en loopback. |
+| ACL_CERTIFICATION | PARTIAL | ACL revocada con resultado V4 desactualizado, metadatos, archivo, Sala, Juzgado y ámbito personal comprobados por las suites. Queda la matriz exhaustiva de roles y superficies. |
+| OPENSEARCH_V4_CERTIFICATION | PASS | OpenSearch 2.19.6, plugin ICU, mapping y alias V4, proyección de PostgreSQL y reconstrucción en la restauración. |
+| OCR_MULTIWORKER_CERTIFICATION | PARTIAL | OCR nativo en workers concurrentes, escaneado y mixto, copia dañada, timeout del procesador y revisión humana. Falta cubrir todas las transiciones y la renovación periódica de lease bajo carga. |
+| QUEUE_RECOVERY | PASS | Reclamación concurrente, recuperación de lease vencido y continuidad del trabajo pendiente después de restaurar. |
+| SESSION_SECURITY | PASS | Cookie HttpOnly SameSite Strict, expiración y revocación en sesiones web TEST. |
+| HTTP_VALIDATION | PARTIAL | Validaciones incorporadas y casos reales comprobados. Falta la matriz completa de rutas, entradas y saturación. |
+| RETENTION_CERTIFICATION | PARTIAL | Simulación sintética con rollback. Pendientes plazos operativos y aceptación institucional. |
+| DEPENDENCY_AUDIT | PARTIAL | 0 avisos de producción. 21 altos y cinco moderados en herramientas de desarrollo. |
+| FULL_BACKUP_RESTORE_TEST | PASS | PostgreSQL, hashes, storage, V4, ACL, OCR, cola y relaciones con datos sintéticos. |
+| SAFE_ROLLBACK_TEST | PASS | Validación del backend base y candidato sobre el entorno recuperado, con el mismo esquema y migraciones. |
+| PERFORMANCE_CERTIFICATION | PARTIAL | p50, p95, p99 y conteos a 10.000 documentos en serie. Pendiente topología institucional y usuarios concurrentes. |
+| CAPACITY_500_USERS | CAPACITY_NOT_CERTIFIED | Infraestructura representativa pendiente. |
+| GITHUB_CI | PASS | 5/5 en el corte enlazado. |
+| TEST_STABILITY_STATUS | PARTIAL | Controles funcionales restantes y riesgos de herramientas registrados. |
+| OFFICE_UNTOUCHED | YES | Servicios y datos aislados en runners TEST. |
+| PRODUCTION_UNTOUCHED | YES | Operaciones limitadas al checkout de certificación y sus jobs TEST. |
+| MAIN_UNCHANGED | YES | `83947656420a9d6f6c3cfb12b353eb7f2c293a28`. |
+| DEV_UNCHANGED | YES | `b8cafc47a1fc0129466ad3b4474158477415ccc8`. |
+| WORKTREE_CLEAN | YES | Comprobar con `git status --porcelain` en el checkout dedicado. |
+
 ## Continuación del cierre
 
 Base publicada `2887f45aca6fca4ed86e3fe9283e6cee4813e3db`, CI #56. Los bloques siguientes preservan la evidencia original. Esta continuación cambia los siguientes contratos.
