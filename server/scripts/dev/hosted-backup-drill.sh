@@ -56,11 +56,12 @@ node scripts/dev/hosted-recovery-fixtures.cjs restored
 echo "HOSTED_FULL_RESTORE=PASS elapsed_seconds=$((SECONDS - started))"
 
 base=b5ee51c4f584362e6035a30ac5cfb157bc37533e
-git fetch --no-tags --depth=1 origin "$base"
-git diff --exit-code "$base" HEAD -- prisma/schema.prisma prisma/migrations
+repo="$(git rev-parse --show-toplevel)"
+git -C "$repo" fetch --no-tags --depth=1 origin "$base"
+git -C "$repo" diff --exit-code "$base" HEAD -- server/prisma/schema.prisma server/prisma/migrations
 previous="$drill/previous-app"
 mkdir "$previous"
-git archive --format=tar "$base" | tar -xf - -C "$previous"
+git -C "$repo" archive --format=tar "$base" | tar -xf - -C "$previous"
 pnpm --dir "$previous" install --frozen-lockfile
 pnpm --dir "$previous" --filter back run build
 cp scripts/dev/hosted-recovery-fixtures.cjs "$previous/server/scripts/dev/"

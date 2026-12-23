@@ -436,8 +436,10 @@ describe('CorpusSearchSourceAdapter generic full-text search', () => {
         rows: [{ isReady: true }],
         rowCount: 1,
       } as never)
-      .mockResolvedValueOnce({ rows: [], rowCount: 0 } as never)
-      .mockResolvedValueOnce({ rows: [{ total: '0' }], rowCount: 1 } as never);
+      .mockResolvedValueOnce({
+        rows: [{ id: null, total: '3', totalExact: true, hasMore: false }],
+        rowCount: 1,
+      } as never);
     try {
       const result = await adapter.search(
         parseSearchQuery('workspacefixturetoken'),
@@ -445,7 +447,7 @@ describe('CorpusSearchSourceAdapter generic full-text search', () => {
           visibility: 'INTERNAL',
           dialect: 'modern',
           publicationPolicy: 'published-active-only',
-          page: 1,
+          page: 10,
           pageSize: 20,
           documentScope: {
             kind: 'WORKSPACE',
@@ -456,7 +458,10 @@ describe('CorpusSearchSourceAdapter generic full-text search', () => {
         },
       );
 
-      const [exactCountSql] = query.mock.calls[2] as [string, unknown[]];
+      const [exactCountSql, values] = query.mock.calls[1] as [
+        string,
+        unknown[],
+      ];
       expect(exactCountSql).toContain(
         'WITH "corpusWorkspaceDocuments" AS MATERIALIZED',
       );
@@ -466,17 +471,19 @@ describe('CorpusSearchSourceAdapter generic full-text search', () => {
       expect(exactCountSql).toContain('FROM "WorkspaceOcrPage" workspacePage');
       expect(exactCountSql).toContain('scoped."searchText" ILIKE');
       expect(exactCountSql).not.toContain('FROM "CorpusSearchToken" token');
+      expect(exactCountSql).toContain('"workspaceMatches" AS MATERIALIZED');
       expect(exactCountSql).toContain(
-        'FROM "corpusSearchCandidates" candidates',
+        'FROM "corpusSearchCandidates" c JOIN "CorpusDocument" d ON d."id" = c."id"',
       );
       expect(exactCountSql).toContain(
-        'JOIN "CorpusDocument" d ON d."id" = candidates."id"',
+        'LEFT JOIN "pagedCandidates" selected ON TRUE',
       );
       expect(exactCountSql).not.toContain('WHERE d."searchText" ILIKE');
-      expect(query.mock.calls[2]?.[1]).toContain('%workspacefixturetoken%');
-      expect(result.total).toBe(0);
+      expect(values).toContain('%workspacefixturetoken%');
+      expect(result.results).toEqual([]);
+      expect(result.total).toBe(3);
       expect(result.totalExact).toBe(true);
-      expect(query).toHaveBeenCalledTimes(3);
+      expect(query).toHaveBeenCalledTimes(2);
     } finally {
       await adapter.close();
     }

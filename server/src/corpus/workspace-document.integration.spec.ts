@@ -1820,8 +1820,21 @@ describe('Sprint 15 private workspace PostgreSQL isolation', () => {
         expect.arrayContaining([expect.objectContaining({ accion: 'CREATE' })]),
       );
       await expect(
-        service.setWorkspaceActive(workspaceA.id, adminA, false),
-      ).resolves.toMatchObject({ active: false });
+        Promise.all([
+          service.setWorkspaceActive(workspaceA.id, adminA, false),
+          service.setWorkspaceActive(workspaceA.id, adminA, false),
+        ]),
+      ).resolves.toEqual(
+        Array.from({ length: 2 }, () => ({ id: workspaceA.id, active: false })),
+      );
+      await expect(
+        prisma.accionLog.count({
+          where: {
+            accion: 'WORKSPACE_DEACTIVATE',
+            datosDespues: { path: ['workspaceId'], equals: workspaceA.id },
+          },
+        }),
+      ).resolves.toBe(1);
       await expect(
         service.documentsInWorkspace(workspaceA.id, adminA),
       ).rejects.toMatchObject({ status: 404 });
@@ -1838,13 +1851,18 @@ describe('Sprint 15 private workspace PostgreSQL isolation', () => {
 
       const benchmarkRows: Array<Record<string, unknown>> = [];
       const queryShapeRows: Array<Record<string, unknown>> = [];
-      for (const size of [100, 500, 1000, 5000]) {
+      const volumes = [100, 500, 1_000, 5_000];
+      if (process.env.RUNNER_ENVIRONMENT === 'github-hosted')
+        volumes.push(10_000);
+      let referenceWorkspaceId = '';
+      for (const size of volumes) {
         const workspace = await service.createWorkspace(adminA, {
           code: `S15B${size}${suffix}`,
           name: `Synthetic workspace benchmark ${size}`,
           type: 'DEPENDENCIA',
         });
         workspaceIds.push(workspace.id);
+        if (size === 5_000) referenceWorkspaceId = workspace.id;
         const dependency = await prisma.documentDependency.findUniqueOrThrow({
           where: { code: workspace.code },
           select: { id: true },
@@ -1885,9 +1903,11 @@ describe('Sprint 15 private workspace PostgreSQL isolation', () => {
             (token) => Prisma.sql`(${id}, ${token})`,
           ),
         );
-        await prisma.$executeRaw(
-          Prisma.sql`INSERT INTO "CorpusSearchToken" ("documentId", "token") VALUES ${Prisma.join(tokenRows)}`,
-        );
+        for (let i = 0; i < tokenRows.length; i += 10_000) {
+          await prisma.$executeRaw(
+            Prisma.sql`INSERT INTO "CorpusSearchToken" ("documentId", "token") VALUES ${Prisma.join(tokenRows.slice(i, i + 10_000))}`,
+          );
+        }
         await prisma.$executeRawUnsafe('ANALYZE "CorpusDocument"');
         await prisma.$executeRawUnsafe('ANALYZE "WorkspaceDocument"');
 
@@ -1965,6 +1985,7 @@ describe('Sprint 15 private workspace PostgreSQL isolation', () => {
             runs,
             p50Ms: percentile(total, 0.5),
             p95Ms: percentile(total, 0.95),
+            p99Ms: percentile(total, 0.99),
             reportedTotal,
             totalExact: reportedTotalExact,
             adapterP50Ms: percentile(adapter, 0.5),
@@ -2053,7 +2074,7 @@ describe('Sprint 15 private workspace PostgreSQL isolation', () => {
             },
           };
         };
-        const series = size >= 1000 ? 3 : 1;
+        const series = size >= 1_000 && size <= 5_000 ? 3 : 1;
         console.log(`SPRINT1511_DATASET_READY=${size}`);
         const term = await measure('sprint151needle', size, series);
         const medium = await measure(
@@ -2065,6 +2086,18 @@ describe('Sprint 15 private workspace PostgreSQL isolation', () => {
         const zero = await measure('nonefound', 0, series);
         const phrase = null;
         const countComparison = await sqlMeasure();
+        console.log(
+          `HOSTED_SEARCH_VOLUME=${JSON.stringify({
+            documents: size,
+            p50Ms: term.p50Ms,
+            p95Ms: term.p95Ms,
+            p99Ms: term.p99Ms,
+            countP95Ms: term.countP95Ms,
+            pageSqlP95Ms: term.pageSqlP95Ms,
+            total: term.reportedTotal,
+            exact: term.totalExact,
+          })}`,
+        );
         if (size === 500) {
           const base = `SELECT count(*) FROM "CorpusDocument" AS document
              WHERE document."documentScope" = 'PRIVATE_WORKSPACE'
@@ -2170,7 +2203,7 @@ describe('Sprint 15 private workspace PostgreSQL isolation', () => {
         '../_recovery-work/sprint1511',
       );
       await mkdir(outputRoot, { recursive: true });
-      const largestWorkspaceId = workspaceIds[workspaceIds.length - 1];
+      const largestWorkspaceId = referenceWorkspaceId;
       const largestDocumentIds = documentIds.filter((id) =>
         id.includes('_5000_'),
       );

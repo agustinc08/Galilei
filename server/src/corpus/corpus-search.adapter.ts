@@ -855,9 +855,15 @@ export class CorpusSearchSourceAdapter implements SearchSourceAdapter {
                 : 'corpus-token-phrase-exact-v12'
               : workspaceScopedDocumentsSql
                 ? 'workspace-scoped-token-v12'
-              : 'token-projection-v2'
+                : 'token-projection-v2'
           : 'document-text-fallback-v2';
     const boundedCandidatePage = this.candidateStrategy === 'set-algebra-v2';
+    const workspaceTermTotalExact =
+      boundedCandidatePage &&
+      workspaceScope &&
+      !candidateDocumentIds &&
+      query.root?.type === 'term';
+    const exactTotalInPage = workspaceTermTotalExact || deferredSinglePhrase;
     // Candidate CTEs already apply eligibility, scope/ACL, and date/type
     // filters before producing IDs. Repeating them can force another full
     // Corpus scan before paging.
@@ -991,9 +997,7 @@ export class CorpusSearchSourceAdapter implements SearchSourceAdapter {
     const offset = `$${rowValues.length}`;
     let rows: QueryResult<SearchRow>;
     let total = 0;
-    let queryCount =
-      readinessQueryCount + 1;
-    let workspaceTermTotalExact = false;
+    let queryCount = readinessQueryCount + 1;
     let outOfRangeTotalExact = false;
     let phraseCandidateCount: number | undefined;
     let pageSnippetHydrationMs = 0;
@@ -1043,7 +1047,25 @@ export class CorpusSearchSourceAdapter implements SearchSourceAdapter {
                   ORDER BY selected."ordinal"
                   LIMIT (${limit} + 1) OFFSET ${offset}
                )`
-            : `"candidateWindow" AS MATERIALIZED (
+            : workspaceTermTotalExact
+              ? `"workspaceMatches" AS MATERIALIZED (
+                   SELECT d."id", d."decisionDate", d."updatedAt"
+                     FROM ${candidateCte ? '"corpusSearchCandidates" c JOIN "CorpusDocument" d ON d."id" = c."id"' : '"CorpusDocument" d'}
+                    WHERE ${where}
+                 ),
+                 "pageStats" AS (
+                   SELECT (count(*) > ${offset}::bigint + ${limit}::bigint) AS "hasMore",
+                          count(*)::text AS "total", true AS "totalExact",
+                          NULL::text AS "candidateCount", 0::integer AS "probeCount"
+                     FROM "workspaceMatches"
+                 ),
+                 "pagedCandidates" AS (
+                   SELECT "id", "decisionDate", "updatedAt"
+                     FROM "workspaceMatches"
+                    ORDER BY "decisionDate" DESC NULLS LAST, "updatedAt" DESC, "id"
+                    LIMIT ${limit} OFFSET ${offset}
+                 )`
+              : `"candidateWindow" AS MATERIALIZED (
                  SELECT d."id", d."decisionDate", d."updatedAt"
                    FROM ${candidateCte ? '"corpusSearchCandidates" c JOIN "CorpusDocument" d ON d."id" = c."id"' : '"CorpusDocument" d'}
                   WHERE ${where}
@@ -1082,7 +1104,7 @@ export class CorpusSearchSourceAdapter implements SearchSourceAdapter {
                       pageMatch."pageNumber" AS "matchedPage", pageMatch."text" AS "matchedPageText",
                       pageMatch."textKind" AS "matchedPageTextKind", pageMatch."processingStatus" AS "matchedPageProcessingStatus",
                       pageMatch."matchedPageCount" AS "matchedPageCount"
-                 FROM ${deferredSinglePhrase ? '"pageStats" stats LEFT JOIN "pagedCandidates" selected ON TRUE LEFT JOIN "CorpusDocument" d ON d."id"=selected."id"' : '"pagedCandidates" selected CROSS JOIN "pageStats" stats JOIN "CorpusDocument" d ON d."id"=selected."id"'}
+                 FROM ${exactTotalInPage ? '"pageStats" stats LEFT JOIN "pagedCandidates" selected ON TRUE LEFT JOIN "CorpusDocument" d ON d."id"=selected."id"' : '"pagedCandidates" selected CROSS JOIN "pageStats" stats JOIN "CorpusDocument" d ON d."id"=selected."id"'}
                  LEFT JOIN "CorpusExtraction" e ON e."id"=d."latestExtractionId"
                   ${pageMatchSql}
                  LEFT JOIN LATERAL (SELECT cf.* FROM "CorpusDocumentFile" cf WHERE cf."documentId"=d."id" ORDER BY cf."version" DESC LIMIT 1) f ON TRUE
@@ -1175,43 +1197,13 @@ export class CorpusSearchSourceAdapter implements SearchSourceAdapter {
         total = Number(count.rows[0]?.total ?? 0);
         queryCount = 2;
       }
-      if (
-        !candidateDocumentIds &&
-        workspaceScope &&
-        query.root?.type === 'term' &&
-        boundedCandidatePage
-      ) {
-        const exactValues = [...values];
-        // Single-term candidate generation applies the term semantics against
-        // the token projection. Reuse that exact set for the total instead of
-        // scanning large CorpusDocument.searchText values a second time.
-        const exactCountSource = candidateCte
-          ? `${candidateCte} SELECT COUNT(*)::text AS total
-               FROM "corpusSearchCandidates" candidates
-               JOIN "CorpusDocument" d ON d."id" = candidates."id"
-              WHERE ${where}`
-          : `SELECT COUNT(*)::text AS total FROM "CorpusDocument" d
-              WHERE ${where}`;
-        const exactCountStartedAt = performance.now();
-        try {
-          const exactCount = await this.pool.query<{ total: string }>(
-            exactCountSource,
-            exactValues,
-          );
-          total = Number(exactCount.rows[0]?.total ?? 0);
-          workspaceTermTotalExact = true;
-          countMs += performance.now() - exactCountStartedAt;
-          queryCount += 1;
-        } catch (error) {
-          countMs += performance.now() - exactCountStartedAt;
-          failedQuery = 'COUNT';
-          errorCode = (error as { code?: string })?.code;
-          errorMessage = (error as { message?: string })?.message;
-          throw error;
-        }
-      }
       const pageHasResults = rows.rows.some((row) => row.id !== null);
-      if (boundedCandidatePage && page > 1 && !pageHasResults) {
+      if (
+        boundedCandidatePage &&
+        !exactTotalInPage &&
+        page > 1 &&
+        !pageHasResults
+      ) {
         const exactCountStartedAt = performance.now();
         const exactCountSql = candidateCte
           ? `${candidateCte} SELECT COUNT(*)::text AS total FROM "corpusSearchCandidates" candidates JOIN "CorpusDocument" d ON d."id" = candidates."id" WHERE ${where}`

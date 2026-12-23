@@ -23,6 +23,10 @@ import type { AuthenticatedUser } from '../auth/types/authenticated-user.type';
 import { CorpusDocumentAccessService } from './corpus-document-access.service';
 import { WorkspaceDocumentService } from './workspace-document.service';
 import { SharePersonalDocumentDto } from './document-visibility.dto';
+import {
+  CreatePersonalFolderDto,
+  RenameDocumentFolderDto,
+} from './workspace-administration.dto';
 
 import {
   boundedDocumentUpload,
@@ -57,7 +61,7 @@ export class PersonalDocumentController {
   })
   createFolder(
     @CurrentUser() user: AuthenticatedUser,
-    @Body() body: { name: string; parentId?: string | null },
+    @Body() body: CreatePersonalFolderDto,
   ) {
     return this.documents.createPersonalFolder(user, body);
   }
@@ -66,7 +70,7 @@ export class PersonalDocumentController {
   renameFolder(
     @Param('id') id: string,
     @CurrentUser() user: AuthenticatedUser,
-    @Body() body: { name: string },
+    @Body() body: RenameDocumentFolderDto,
   ) {
     return this.documents.renamePersonalFolder(id, user, body);
   }

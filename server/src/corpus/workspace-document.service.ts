@@ -190,38 +190,36 @@ export class WorkspaceDocumentService {
     if (user.rol.nombre !== 'ADMIN') throw new NotFoundException();
     if (typeof active !== 'boolean')
       throw new BadRequestException('Indicá si el espacio debe estar activo.');
-    const current = await this.prisma.documentWorkspace.findUnique({
-      where: { id: workspaceId },
-      select: {
-        id: true,
-        active: true,
-        dependency: { select: { name: true } },
-      },
+    return this.prisma.$transaction(async (tx) => {
+      const changed = await tx.documentWorkspace.updateMany({
+        where: { id: workspaceId, active: !active },
+        data: { active },
+      });
+      const current = await tx.documentWorkspace.findUnique({
+        where: { id: workspaceId },
+        select: { id: true, dependency: { select: { name: true } } },
+      });
+      if (!current) throw new NotFoundException('Espacio no encontrado.');
+      if (changed.count === 1) {
+        await tx.accionLog.create({
+          data: {
+            usuarioId: user.id,
+            entidad: 'DocumentWorkspace',
+            accion: active ? 'WORKSPACE_ACTIVATE' : 'WORKSPACE_DEACTIVATE',
+            descripcion: active
+              ? 'Activación de espacio documental.'
+              : 'Desactivación de espacio documental.',
+            datosAntes: { workspaceId, active: !active },
+            datosDespues: {
+              workspaceId,
+              active,
+              dependencyName: current.dependency.name,
+            },
+          },
+        });
+      }
+      return { id: current.id, active };
     });
-    if (!current) throw new NotFoundException('Espacio no encontrado.');
-    if (current.active === active) return { id: current.id, active };
-    const updated = await this.prisma.documentWorkspace.update({
-      where: { id: workspaceId },
-      data: { active },
-      select: { id: true, active: true },
-    });
-    await this.prisma.accionLog.create({
-      data: {
-        usuarioId: user.id,
-        entidad: 'DocumentWorkspace',
-        accion: active ? 'WORKSPACE_ACTIVATE' : 'WORKSPACE_DEACTIVATE',
-        descripcion: active
-          ? 'Activación de espacio documental.'
-          : 'Desactivación de espacio documental.',
-        datosAntes: { workspaceId, active: current.active },
-        datosDespues: {
-          workspaceId,
-          active,
-          dependencyName: current.dependency.name,
-        },
-      },
-    });
-    return updated;
   }
 
   async createWorkspace(

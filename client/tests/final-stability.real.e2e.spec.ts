@@ -44,8 +44,18 @@ test('administrator creates a Sala through the real UI and proxy', async ({ page
       response.request().method() === 'POST',
   );
   await page.getByRole('button', { name: 'Crear espacio', exact: true }).click();
-  expect((await creation).status()).toBe(201);
+  const created = await creation;
+  expect(created.status()).toBe(201);
+  const { id } = await created.json() as { id: string };
   await expect(page.getByText('Espacio creado. Ya figurás como administrador de esta dependencia.')).toBeVisible();
+  expect(await page.evaluate(async (workspaceId) => {
+    const response = await fetch(`/api/workspaces/${workspaceId}/folders`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: 123 }),
+    });
+    return response.status;
+  }, id)).toBe(400);
 });
 
 test('reader opens Mis documentos with HttpOnly cookie and logout revokes both sessions', async ({ page, browser, baseURL }) => {

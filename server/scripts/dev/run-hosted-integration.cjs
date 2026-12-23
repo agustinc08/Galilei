@@ -69,7 +69,7 @@ async function main() {
       '--runTestsByPath', byName.get(name),
     ], {
       stdio: 'inherit',
-      timeout: 150_000,
+      timeout: name === 'workspace-document.integration.spec.ts' ? 330_000 : 150_000,
       killSignal: 'SIGKILL',
       env: { ...env, [toggle.split(':')[0]]: '1', OCR_ENABLED: 'true', BJC_OCR_QUEUE_NAME: 'hosted-test' },
     });

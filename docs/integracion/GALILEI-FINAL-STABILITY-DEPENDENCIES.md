@@ -1,16 +1,13 @@
 # Auditoría de dependencias del cierre TEST
 
-Auditoría de producción sin avisos. Esta tabla conserva cada aviso del árbol completo, incluida la cadena de herramientas usada en CI.
+La auditoría de producción registró **0 avisos** con `pnpm audit --prod`. El árbol completo registró **21 altos, 5 moderados, 0 bajos y 0 críticos**, frente a 23 altos, 5 moderados y 1 bajo en la base `b5ee51c`. La rama aplica overrides sobre los consumidores directos de Effect, mysql2 y minimatch de TypeScript ESLint. El gate de CI exige cero avisos de producción de cualquier severidad.
 
 | Aviso | Paquete | Severidad | Versión corregida |
 | --- | --- | --- | --- |
-| [GHSA-7589-6fvf-x4pw](https://github.com/advisories/GHSA-7589-6fvf-x4pw) | effect | high | >=3.22.1 |
 | [GHSA-3g3m-2fjr-6pw4](https://github.com/advisories/GHSA-3g3m-2fjr-6pw4) | glob | moderate | >=14.0.0 |
 | [GHSA-qxr8-q827-836c](https://github.com/advisories/GHSA-qxr8-q827-836c) | glob | moderate | >=14.0.6 |
-| [GHSA-3924-r96c-gp9w](https://github.com/advisories/GHSA-3924-r96c-gp9w) | minimatch | low | >=11.0.10 |
 | [GHSA-c859-jr93-m5j4](https://github.com/advisories/GHSA-c859-jr93-m5j4) | minimatch | moderate | >=11.0.8 |
 | [GHSA-g3hv-75wg-m249](https://github.com/advisories/GHSA-g3hv-75wg-m249) | minimatch | moderate | >=11.0.1 |
-| [GHSA-f763-mv98-7rv9](https://github.com/advisories/GHSA-f763-mv98-7rv9) | mysql2 | high | >=3.25.0 |
 | [GHSA-25mm-r35j-6hgm](https://github.com/advisories/GHSA-25mm-r35j-6hgm) | tar | high | >=8.0.0 |
 | [GHSA-343g-5v7x-x325](https://github.com/advisories/GHSA-343g-5v7x-x325) | tar | high | >=8.0.0 |
 | [GHSA-3wwj-8j6r-q339](https://github.com/advisories/GHSA-3wwj-8j6r-q339) | tar | high | >=8.0.0 |
@@ -36,7 +33,8 @@ Auditoría de producción sin avisos. Esta tabla conserva cada aviso del árbol 
 
 ## Exposición y mitigación
 
-- Prisma 7.10.1 fija las versiones de effect y mysql2. El runtime usa PostgreSQL y no crea conexiones MySQL. Las herramientas se ejecutan con esquemas versionados y datos sintéticos. Revisar Prisma 8 en una migración separada antes de cambiar el adaptador o el cliente.
-- Jest, Istanbul y sus utilidades de recorrido usan glob y minimatch de ramas anteriores. Las pruebas consumen patrones del repositorio en runners efímeros. Actualizar cuando las dependencias directas adopten las ramas corregidas o exista un reemplazo compatible.
-- sqlite3 6.0.1 depende de tar 7. Los avisos listados requieren tar 8. La instalación se verifica bajo las políticas del lockfile. Ejecutar las utilidades SQLite con insumos de procedencia controlada y separar su reemplazo del runtime judicial.
+- `@prisma/config` recibe Effect 3.22.1 y `prisma` recibe mysql2 3.25.0. Los avisos [GHSA-7589-6fvf-x4pw](https://github.com/advisories/GHSA-7589-6fvf-x4pw) y [GHSA-f763-mv98-7rv9](https://github.com/advisories/GHSA-f763-mv98-7rv9) desaparecieron de la auditoría. Prisma, el generador y el adaptador PostgreSQL siguen en 7.10.1.
+- `@typescript-eslint/typescript-estree` recibe minimatch 11.0.10. El aviso [GHSA-3924-r96c-gp9w](https://github.com/advisories/GHSA-3924-r96c-gp9w) desapareció. Los dos moderados restantes afectan otras ramas de minimatch del tooling.
+- Jest 30.5.2 y test-exclude 7.0.2 a través de Istanbul usan glob 13.0.6 y 10.5.0. Para eliminar los avisos quedan pendientes migraciones mayores, con verificación de descubrimiento y exclusiones de tests, cobertura y lint. Los patrones de CI son versionados.
+- sqlite3 6.0.1 y su compilador opcional node-gyp 12.4.0 usan tar 7.5.24. Los 22 avisos residuales de tar requieren tar 8. El salto mayor queda pendiente de certificar para instalaciones nativas y compilación desde fuentes tanto en Windows como en Linux. Las pruebas ordinarias con el binario precompilado de SQLite no ejercitan todas esas rutas.
 - La exportación ZIP de aplicación usa yazl para archivos generados en memoria. La actualización de semver se mantuvo dentro de cada versión mayor solicitada.

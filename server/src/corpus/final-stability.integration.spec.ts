@@ -382,6 +382,9 @@ describe('Final stability · native isolated PostgreSQL', () => {
   hostedUpload(
     'imports and deduplicates 1, 20, 100 and 500 synthetic files over authenticated HTTP',
     async () => {
+      const existing = await prisma.workspaceDocument.count({
+        where: { workspaceId, folderId: null },
+      });
       const api = request(authApp.getHttpServer() as Server);
       const principal = await api
         .post('/auth/login')
@@ -437,7 +440,7 @@ describe('Final stability · native isolated PostgreSQL', () => {
         prisma.workspaceDocument.count({
           where: { workspaceId, folderId: null },
         }),
-      ).resolves.toBe(621);
+      ).resolves.toBe(existing + 621);
     },
   );
 
@@ -685,6 +688,65 @@ describe('Final stability · native isolated PostgreSQL', () => {
         0,
       ),
     ).toBe(5101);
+  });
+
+  it('simulates the telemetry cutoff in an isolated rolled-back transaction', async () => {
+    const cutoff = new Date('2026-09-24T00:00:00.000Z');
+    const telemetry = { usuarioId: id, tipoEvento: 'hosted_retention_test' };
+    const rollback = new Error('Synthetic retention rehearsal complete');
+    await expect(
+      prisma.$transaction(async (tx) => {
+        await tx.eventoConsulta.createMany({
+          data: [
+            { ...telemetry, createdAt: new Date(cutoff.getTime() - 1) },
+            { ...telemetry, createdAt: cutoff },
+            { ...telemetry, createdAt: new Date(cutoff.getTime() + 1) },
+          ],
+        });
+        const search = await tx.busquedaGuardada.create({
+          data: {
+            usuarioId: id,
+            nombre: 'Synthetic saved search',
+            queryJson: { q: 'synthetic' },
+          },
+        });
+        const audit = await tx.accionLog.create({
+          data: {
+            usuarioId: id,
+            entidad: 'TEST',
+            accion: 'RETENTION',
+            createdAt: new Date(0),
+          },
+        });
+        const eligible = { ...telemetry, createdAt: { lt: cutoff } };
+        await expect(
+          tx.eventoConsulta.count({ where: eligible }),
+        ).resolves.toBe(1);
+        await expect(
+          tx.eventoConsulta.deleteMany({ where: eligible }),
+        ).resolves.toEqual({ count: 1 });
+        await expect(
+          tx.eventoConsulta.findMany({
+            where: telemetry,
+            orderBy: { createdAt: 'asc' },
+            select: { createdAt: true },
+          }),
+        ).resolves.toEqual([
+          { createdAt: cutoff },
+          { createdAt: new Date(cutoff.getTime() + 1) },
+        ]);
+        await expect(
+          tx.busquedaGuardada.count({ where: { id: search.id } }),
+        ).resolves.toBe(1);
+        await expect(
+          tx.accionLog.count({ where: { id: audit.id } }),
+        ).resolves.toBe(1);
+        throw rollback;
+      }),
+    ).rejects.toBe(rollback);
+    await expect(
+      prisma.eventoConsulta.count({ where: telemetry }),
+    ).resolves.toBe(0);
   });
 
   it('authenticates with a real JWT and revokes it for every tab after logout', async () => {

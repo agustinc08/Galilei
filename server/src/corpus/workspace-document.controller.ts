@@ -29,6 +29,8 @@ import { WorkspaceDocumentService } from './workspace-document.service';
 import { MakeDocumentPersonalDto } from './document-visibility.dto';
 import {
   CreateWorkspaceDto,
+  CreateWorkspaceFolderDto,
+  RenameDocumentFolderDto,
   SetWorkspaceActiveDto,
 } from './workspace-administration.dto';
 
@@ -108,14 +110,7 @@ export class WorkspaceDocumentController {
   createFolder(
     @Param('workspaceId') workspaceId: string,
     @CurrentUser() user: AuthenticatedUser,
-    @Body()
-    body: {
-      name: string;
-      parentId?: string | null;
-      visibilityScope?: WorkspaceVisibilityScope;
-      userIds?: number[];
-      folderImportId?: string;
-    },
+    @Body() body: CreateWorkspaceFolderDto,
   ) {
     return this.workspaces.createFolder(workspaceId, user, body);
   }
@@ -178,7 +173,7 @@ export class WorkspaceDocumentController {
     @Param('workspaceId') workspaceId: string,
     @Param('folderId') folderId: string,
     @CurrentUser() user: AuthenticatedUser,
-    @Body() body: { name: string },
+    @Body() body: RenameDocumentFolderDto,
   ) {
     return this.workspaces.renameFolder(workspaceId, folderId, user, body);
   }

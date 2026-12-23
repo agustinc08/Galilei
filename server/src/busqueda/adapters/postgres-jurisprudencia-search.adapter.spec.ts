@@ -8,6 +8,9 @@ import type { SearchContext } from './search-source.adapter';
 const enabled =
   process.env.SEARCH_POSTGRES_TEST === '1' && Boolean(process.env.DATABASE_URL);
 const syntheticFixture = process.env.BJC_HOSTED_SEARCH_FIXTURES === 'true';
+const mockPoolUrl = syntheticFixture
+  ? process.env.DATABASE_URL
+  : 'postgresql://bjc_dev:test@127.0.0.1:55432/buscador_juridico_civil_dev';
 const postgresDescribe = enabled ? describe : describe.skip;
 const legacyFixturePath = process.env.SEARCH_SPIKE_SQLITE_PATH;
 const hasLegacyFixture = Boolean(
@@ -18,7 +21,7 @@ const legacyParityIt = hasLegacyFixture ? it : it.skip;
 describe('PostgresJurisprudenciaSearchAdapter phrase candidate SQL', () => {
   it('materializes phrase text candidates before publication filtering and binds the phrase', async () => {
     const adapter = new PostgresJurisprudenciaSearchAdapter(
-      'postgresql://bjc_dev:test@127.0.0.1:55432/buscador_juridico_civil_dev',
+      mockPoolUrl,
       'set-algebra-v2',
     );
     const pool = (
@@ -57,9 +60,7 @@ describe('PostgresJurisprudenciaSearchAdapter phrase candidate SQL', () => {
   });
 
   it('uses direct parameterized AST predicates by default instead of materializing every leaf set', async () => {
-    const adapter = new PostgresJurisprudenciaSearchAdapter(
-      'postgresql://bjc_dev:test@127.0.0.1:55432/buscador_juridico_civil_dev',
-    );
+    const adapter = new PostgresJurisprudenciaSearchAdapter(mockPoolUrl);
     const pool = (
       adapter as unknown as {
         pool: {
@@ -97,9 +98,7 @@ describe('PostgresJurisprudenciaSearchAdapter phrase candidate SQL', () => {
   });
 
   it('computes exact phrase totals and the result page from one materialized match set', async () => {
-    const adapter = new PostgresJurisprudenciaSearchAdapter(
-      'postgresql://bjc_dev:test@127.0.0.1:55432/buscador_juridico_civil_dev',
-    );
+    const adapter = new PostgresJurisprudenciaSearchAdapter(mockPoolUrl);
     const pool = (
       adapter as unknown as {
         pool: {
@@ -187,8 +186,8 @@ postgresDescribe(
             INSERT INTO "Sentencia" ("legacyId", "actor", "textoBusqueda",
               "textoBusquedaNormalizado", "updatedAt")
             VALUES
-              ('hosted-search-contract-1', 'Peña', 'Prescripción daño moral civil', 'prescripcion daño moral civil', now()),
-              ('hosted-search-contract-2', 'Pena', 'Prescripción obligación civil', 'prescripcion obligacion civil', now())
+              ('hosted-search-contract-1', 'Peña', 'Prescripción daño moral civil', ' prescripcion daño moral civil ', now()),
+              ('hosted-search-contract-2', 'Pena', 'Prescripción obligación civil', ' prescripcion obligacion civil ', now())
             RETURNING id, "legacyId", "textoBusqueda", "textoBusquedaNormalizado"
           )
           INSERT INTO "Sumario" ("sentenciaId", "legacyId", texto, "textoBusqueda",
