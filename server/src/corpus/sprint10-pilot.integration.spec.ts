@@ -936,6 +936,7 @@ describe('Sprint 10 authenticated pilot PostgreSQL E2E', () => {
     let found = false;
     const server = app.getHttpServer() as import('node:http').Server;
     while (Date.now() < deadline) {
+      await app.get(OpenSearchRuntimeService).syncWorker.tick();
       const response = await request(server)
         .get('/api/busqueda/avanzada')
         .query(query)

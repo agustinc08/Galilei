@@ -40,6 +40,7 @@ async function main() {
   run('scripts/dev/hosted-test-seed.cjs', []);
   run('scripts/dev/hosted-search-rebuild.cjs', []);
   const cases = {
+    SPRINT10_POSTGRES_TEST: 'sprint10-pilot.integration.spec.ts',
     CORPUS_POSTGRES_TEST: 'corpus.integration.spec.ts',
     CORPUS_PACKAGE_POSTGRES_TEST: 'corpus-package.integration.spec.ts',
     SPRINT7_INSTITUTIONAL_POSTGRES_TEST: 'institutional-ingestion.integration.spec.ts',
@@ -50,7 +51,6 @@ async function main() {
     'SPRINT15_POSTGRES_TEST:delete': 'workspace-document-delete.integration.spec.ts',
     SPRINT9_POSTGRES_TEST: 'corpus-curation.integration.spec.ts',
     SPRINT155_POSTGRES_TEST: 'sprint155-search-golden.integration.spec.ts',
-    SPRINT10_POSTGRES_TEST: 'sprint10-pilot.integration.spec.ts',
     SPRINT_J9_POSTGRES_TEST: 'sentencias.workflow.integration.spec.ts',
     LOCAL_OCR: 'document-local-processors.integration.spec.ts',
     FINAL_STABILITY: 'final-stability.integration.spec.ts',

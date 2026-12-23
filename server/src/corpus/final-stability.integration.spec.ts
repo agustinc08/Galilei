@@ -476,10 +476,12 @@ describe('Final stability · native isolated PostgreSQL', () => {
   });
 
   it('aggregates 5,101 events and omits user text from new telemetry', async () => {
+    const sampleDate = new Date('2025-05-13T10:00:00.000Z');
     await prisma.eventoConsulta.createMany({
       data: Array.from({ length: 5100 }, () => ({
         usuarioId: id,
         tipoEvento: 'search_internal',
+        createdAt: sampleDate,
         metadata: { filtrosUsados: { sala: true }, cantidadResultados: 0 },
       })),
     });
@@ -496,7 +498,15 @@ describe('Final stability · native isolated PostgreSQL', () => {
       filtrosUsados: { q: true },
       cantidadResultados: 0,
     });
-    const query = { tipoEvento: 'search_internal' };
+    await prisma.eventoConsulta.update({
+      where: { id: event.id },
+      data: { createdAt: sampleDate },
+    });
+    const query = {
+      tipoEvento: 'search_internal',
+      fechaDesde: sampleDate,
+      fechaHasta: sampleDate,
+    };
     expect(await events.countEmptySearches(query)).toBe(5101);
     expect(await events.filterUsage(query)).toEqual([
       { filtro: 'sala', total: 5100 },
