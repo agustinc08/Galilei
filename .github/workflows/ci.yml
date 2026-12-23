@@ -150,7 +150,7 @@ jobs:
       - name: Verify the rebuilt native SQLite addon
         run: pnpm --filter back exec node scripts/dev/native-sqlite-smoke.cjs source
       - name: Run backend regressions with source-built SQLite
-        run: pnpm --filter back run test --reporters=default '--reporters=<rootDir>/../scripts/dev/certification-jest-reporter.cjs'
+        run: pnpm --filter back run test --reporters=default --reporters=../scripts/dev/certification-jest-reporter.cjs
       - run: pnpm --filter back run typecheck
       - run: pnpm --filter back run build
       - run: pnpm --filter front run test
