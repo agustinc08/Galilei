@@ -4,6 +4,8 @@
 
 La base publicada es `b5ee51c4f584362e6035a30ac5cfb157bc37533e`. Su [corrida de CI](https://github.com/agustinc08/Galilei/actions/runs/51334059426) aprobó cinco trabajos y 48 pruebas de las 14 suites de integración con PostgreSQL 16 y OpenSearch V3. La rama de entrega es `feature/galilei-final-stability-certification`. El único workflow activo es Galilei CI, con permisos de lectura y runners hospedados por GitHub. Los ensayos con servicios TEST se ejecutan en la rama de certificación, con datos sintéticos, puertos loopback y directorios efímeros.
 
+El SHA de cierre funcional `b7a88e5696f8e5c695af1ab6040fca822d507ce3` aprobó 5/5 trabajos, 50 pruebas en las 14 suites de integración y seis casos PostgreSQL adicionales. Playwright aprobó 4/4 casos en 30,7 s tras aislar la base, el storage y el alias V4 del navegador. Confirmó carga, búsqueda, snippet, descarga y conversión a Mis documentos, además de sesión y permisos HTTP de los seis roles. La restauración del fixture tardó cuatro segundos con resolución de un segundo y se verificó el arranque HTTP anterior y posterior al rollback. [CI del código entregado](https://github.com/agustinc08/Galilei/actions/runs/51342103234)
+
 El corte `d4e3589a7c04cba049194c728f89daaa59c669f4` aprobó cinco trabajos. Ejecutó 779 pruebas backend ordinarias, 54 pruebas frontend, 50 pruebas de integración en las 14 suites, seis casos PostgreSQL adicionales y tres navegaciones reales. Revocó una ACL con resultados físicamente presentes en V4. La restauración pequeña registró tres segundos con resolución de un segundo, incluido el reprocesamiento del trabajo OCR pendiente. El backend base compilado y el candidato leyeron el mismo PostgreSQL restaurado, el mismo storage y el mismo V4, y comprobaron permisos, colas e integridad. El esquema Prisma y los archivos de migración coincidieron con la base. [CI del corte comprobado](https://github.com/agustinc08/Galilei/actions/runs/51339002012)
 
 El corte `291d487dfc75cebdf8a96f7c65a3768feb1af794` confirmó la recuperación tras terminar un proceso OCR con un lease persistido y volver a procesar el PDF con un worker nuevo. También inició por HTTP las dos versiones del backend sobre el entorno restaurado. La primera ampliación de Playwright obtuvo 3/4. El nuevo documento de Sala no apareció en la ventana del test que compartía la cola con el benchmark de volumen. El runner prepara ahora una base, storage y alias V4 exclusivos para el navegador a partir de la carga sintética inicial. [Registro de la ampliación](https://github.com/agustinc08/Galilei/actions/runs/51340196429/job/158609216200)
@@ -38,13 +40,13 @@ El benchmark base mide el adaptador privado de PostgreSQL en serie, con distribu
 
 | Documentos | p50 base (ms) | p95 base (ms) | p50 del corte (ms) | p95 del corte (ms) | p99 del corte (ms) |
 | ---: | ---: | ---: | ---: | ---: | ---: |
-| 100 | 11,5 | 14,2 | 7,0 | 9,3 | 9,3 |
-| 500 | 17,5 | 19,5 | 10,0 | 11,9 | 11,9 |
-| 1.000 | 25,3 | 26,2 | 13,4 | 17,4 | 17,8 |
-| 5.000 | 207,7 | 214,4 | 97,8 | 105,2 | 137,6 |
-| 10.000 | — | — | 140,1 | 161,3 | 161,3 |
+| 100 | 11,5 | 14,2 | 9,3 | 11,7 | 11,7 |
+| 500 | 17,5 | 19,5 | 11,0 | 12,1 | 12,1 |
+| 1.000 | 25,3 | 26,2 | 15,7 | 16,3 | 17,1 |
+| 5.000 | 207,7 | 214,4 | 129,0 | 140,1 | 183,7 |
+| 10.000 | — | — | 184,0 | 204,7 | 204,7 |
 
-La reducción observada del p95 a 5.000 fue del 50,9 % en el primer corte y del 27,8 % en la repetición, con p95 de 154,7 ms. La repetición registró 230,8 ms a 10.000. Los totales fueron exactos en los cinco volúmenes. El tiempo de conteo pasó a formar parte de la consulta combinada. Los percentiles altos coinciden en las series de diez muestras por la resolución de ese tamaño de muestra. [Primera medición](https://github.com/agustinc08/Galilei/actions/runs/51339002012/job/158605149173), [repetición](https://github.com/agustinc08/Galilei/actions/runs/51340196429/job/158609216200)
+La reducción observada del p95 a 5.000 fue del 34,7 % en el cierre funcional. Las dos mediciones anteriores registraron 105,2 y 154,7 ms. A 10.000 documentos las tres mediciones de p95 quedaron entre 161,3 y 230,8 ms. Los totales fueron exactos en los cinco volúmenes. El tiempo de conteo pasó a formar parte de la consulta combinada. Los percentiles altos coinciden en las series de diez muestras por la resolución de ese tamaño de muestra. [Primera medición](https://github.com/agustinc08/Galilei/actions/runs/51339002012/job/158605149173), [repetición](https://github.com/agustinc08/Galilei/actions/runs/51340196429/job/158609216200), [cierre funcional](https://github.com/agustinc08/Galilei/actions/runs/51342103234/job/158615742455)
 
 Las mediciones de volumen describen este fixture. La certificación institucional requiere una topología TEST representativa y métricas de latencia, errores, CPU, memoria, conexiones y OpenSearch con 10, 25, 50, 100, 250 y 500 usuarios virtuales. La capacidad permanece en `CAPACITY_NOT_CERTIFIED`. La beta abierta requiere aprobación institucional y aceptación de usuarios.
 
@@ -55,17 +57,17 @@ Las mediciones de volumen describen este fixture. La certificación instituciona
 | P1_STATUS | PARTIAL | Revocación y cargas verificadas en TEST. Matriz completa de autorización y retención institucional pendientes. |
 | P2_STATUS | PARTIAL | Correcciones reproducibles con regresión. Alcance HTTP, OCR y dependencias de herramientas pendientes. |
 | REAL_INTEGRATION_TESTS | PASS | 14 suites con 50 pruebas aprobadas. Seis pruebas PostgreSQL adicionales habilitadas con datos sintéticos. |
-| REAL_E2E_TESTS | PASS | Playwright, frontend compilado, API, PostgreSQL, proxy y V4 en loopback. |
+| REAL_E2E_TESTS | PASS | 4/4 con Playwright, frontend compilado, API, PostgreSQL, proxy y V4 en loopback. |
 | ACL_CERTIFICATION | PARTIAL | ACL revocada con resultado V4 desactualizado, metadatos, archivo, Sala, Juzgado y ámbito personal comprobados por las suites. Queda la matriz exhaustiva de roles y superficies. |
 | OPENSEARCH_V4_CERTIFICATION | PASS | OpenSearch 2.19.6, plugin ICU, mapping y alias V4, proyección de PostgreSQL y reconstrucción en la restauración. |
 | OCR_MULTIWORKER_CERTIFICATION | PARTIAL | OCR nativo en workers concurrentes, escaneado y mixto, copia dañada, timeout del procesador y revisión humana. Falta cubrir todas las transiciones y la renovación periódica de lease bajo carga. |
-| QUEUE_RECOVERY | PASS | Reclamación concurrente, recuperación de lease vencido y continuidad del trabajo pendiente después de restaurar. |
+| QUEUE_RECOVERY | PASS | Reclamación concurrente, recuperación tras terminar el proceso OCR y continuidad del trabajo pendiente después de restaurar. |
 | SESSION_SECURITY | PASS | Cookie HttpOnly SameSite Strict, expiración y revocación en sesiones web TEST. |
 | HTTP_VALIDATION | PARTIAL | Validaciones incorporadas y casos reales comprobados. Falta la matriz completa de rutas, entradas y saturación. |
 | RETENTION_CERTIFICATION | PARTIAL | Simulación sintética con rollback. Pendientes plazos operativos y aceptación institucional. |
 | DEPENDENCY_AUDIT | PARTIAL | 0 avisos de producción. 21 altos y cinco moderados en herramientas de desarrollo. |
 | FULL_BACKUP_RESTORE_TEST | PASS | PostgreSQL, hashes, storage, V4, ACL, OCR, cola y relaciones con datos sintéticos. |
-| SAFE_ROLLBACK_TEST | PASS | Validación del backend base y candidato sobre el entorno recuperado, con el mismo esquema y migraciones. |
+| SAFE_ROLLBACK_TEST | PASS | Arranque HTTP y pruebas del backend base y candidato sobre el entorno recuperado, con el mismo esquema y migraciones. |
 | PERFORMANCE_CERTIFICATION | PARTIAL | p50, p95, p99 y conteos a 10.000 documentos en serie. Pendiente topología institucional y usuarios concurrentes. |
 | CAPACITY_500_USERS | CAPACITY_NOT_CERTIFIED | Infraestructura representativa pendiente. |
 | GITHUB_CI | PASS | 5/5 en el corte enlazado. |
