@@ -128,6 +128,7 @@ async function bootstrap() {
       'Content-Disposition',
       'Content-Length',
       'Content-Range',
+      'Retry-After',
     ],
   });
 

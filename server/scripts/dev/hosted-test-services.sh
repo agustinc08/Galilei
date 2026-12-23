@@ -1,0 +1,62 @@
+#!/usr/bin/env bash
+set -euo pipefail
+[[ "${GITHUB_ACTIONS:-}" == true && "${RUNNER_ENVIRONMENT:-}" == github-hosted ]]
+root="$(mktemp -d "${RUNNER_TEMP:?}/galilei-test.XXXXXXXX")"
+pg=/usr/lib/postgresql/16/bin
+db_pid_file="$root/pgdata/postmaster.pid"
+search_pid=
+cleanup() {
+  if [[ -n "$search_pid" ]]; then kill "$search_pid" 2>/dev/null || true; fi
+  if [[ -f "$db_pid_file" ]]; then "$pg/pg_ctl" -D "$root/pgdata" -m fast stop >/dev/null || true; fi
+}
+trap cleanup EXIT
+password="$(node -p "require('node:crypto').randomBytes(32).toString('hex')")"
+echo "::add-mask::$password"
+mkdir "$root/storage" "$root/ocr"
+printf '%s\n' "$password" > "$root/pg-password"
+"$pg/initdb" -D "$root/pgdata" -U bjc_dev -A scram-sha-256 --pwfile="$root/pg-password" --encoding=UTF8 >/dev/null
+rm -- "$root/pg-password"
+"$pg/pg_ctl" -D "$root/pgdata" -l "$root/postgres.log" -o "-h 127.0.0.1 -p 55435 -k $root" -w start
+export PGPASSWORD="$password"
+"$pg/createdb" -h 127.0.0.1 -p 55435 -U bjc_dev galilei_page_aware_suite9_fresh
+unset PGPASSWORD
+
+version=2.19.6
+archive="opensearch-$version-linux-x64.tar.gz"
+base="https://artifacts.opensearch.org/releases/bundle/opensearch/$version"
+curl --fail --silent --show-error --retry 3 "$base/$archive" -o "$root/$archive"
+curl --fail --silent --show-error --retry 3 "$base/$archive.sha512" -o "$root/$archive.sha512"
+(cd "$root" && sha512sum -c "$archive.sha512")
+tar -xzf "$root/$archive" -C "$root"
+os="$root/opensearch-$version"
+if [[ ! -d "$os/plugins/analysis-icu" ]]; then "$os/bin/opensearch-plugin" install --batch analysis-icu; fi
+cat >> "$os/config/opensearch.yml" <<EOF
+cluster.name: galilei-hosted-test
+node.name: galilei-hosted-test
+network.host: 127.0.0.1
+http.port: 19239
+transport.port: 19339
+discovery.type: single-node
+plugins.security.disabled: true
+path.data: $root/search-data
+EOF
+OPENSEARCH_JAVA_OPTS='-Xms768m -Xmx768m' "$os/bin/opensearch" > "$root/opensearch.log" 2>&1 &
+search_pid=$!
+if ! curl --retry 30 --retry-delay 2 --retry-connrefused --max-time 8 --fail --silent --show-error http://127.0.0.1:19239/ >/dev/null; then
+  tail -n 35 "$root/opensearch.log"; exit 1
+fi
+sudo apt-get update -qq
+sudo apt-get install -y -qq tesseract-ocr tesseract-ocr-spa poppler-utils libreoffice-writer
+
+export BJC_DEPLOYMENT_ENV=development BJC_SPRINT9_PAGE_AWARE_ALLOW_ISOLATED_DATABASE=true
+export BJC_SPRINT9_PAGE_AWARE_DATABASE=galilei_page_aware_suite9_fresh
+export BJC_QA_ROOT="$root" BJC_CORPUS_STORAGE_PATH="$root/storage" OCR_TEMP_DIR="$root/ocr"
+export OPENSEARCH_NODE=http://127.0.0.1:19239 OPENSEARCH_ALLOW_INSECURE_LOCAL=true
+export OPENSEARCH_INDEX_ALIAS=galilei-ci-active OPENSEARCH_INDEX_PREFIX=galilei-ci
+export OPENSEARCH_SEARCH_SCHEMA_VERSION=3
+export BJC_DEV_DB_GUARD_ENV_FILE="$PWD/_recovery-work/galilei-page-aware-ocr-research-suite9/qa.env"
+mkdir -p "$(dirname "$BJC_DEV_DB_GUARD_ENV_FILE")"
+(umask 077; printf 'DATABASE_URL=postgresql://bjc_dev:%s@127.0.0.1:55435/galilei_page_aware_suite9_fresh\n' "$password" > "$BJC_DEV_DB_GUARD_ENV_FILE")
+unset password
+cd server
+node scripts/with-dev-db-guard.cjs final-stability-hosted

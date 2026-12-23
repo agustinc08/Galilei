@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "@/lib/router-compat";
 import { api, ApiError } from "@/lib/api";
+import { documentUploadRetryDelay, normalizeDocumentUploadPolicy, waitForDocumentUploadRetry } from "@/lib/document-upload-policy";
 import { corpusDocumentStatusLabel } from "@/lib/corpus-document-status";
 import { downloadUploadIssues } from "@/lib/upload-issues-report";
 import { useAuth } from "@/hooks/use-auth";
@@ -1045,6 +1046,9 @@ export default function PrivateSpacesPage() {
       ),
     );
 
+    const policy = normalizeDocumentUploadPolicy(
+      await api.get("/workspaces/upload-policy").catch(() => null),
+    );
     const folderIds = new Map<string, string>();
     for (const folder of folders) {
       folderIds.set(
@@ -1081,6 +1085,10 @@ export default function PrivateSpacesPage() {
         nextIndex += 1;
         if (index >= rows.length) return;
         const row = rows[index];
+        if (row.file.size > Math.min(policy.maxFileBytes, policy.maxBatchBytes)) {
+          updateOutcome(row.id, { status: "Error", message: "El archivo supera el tamaño permitido por el servidor." });
+          continue;
+        }
         updateOutcome(row.id, { status: "Preparando carpeta…" });
 
         try {
@@ -1113,7 +1121,8 @@ export default function PrivateSpacesPage() {
           form.append("files", row.file, row.file.name);
           form.append("folderImportId", folderImportId);
           const endpoint = `/workspaces/${workspaceId}/documents/upload${destinationFolderId ? `?folderId=${encodeURIComponent(destinationFolderId)}` : ""}`;
-          const response = await api.post<{
+          const send = () => {
+          return api.post<{
             results: Array<{
               status: string;
               duplicate: boolean;
@@ -1121,6 +1130,24 @@ export default function PrivateSpacesPage() {
               message?: string;
             }>;
           }>(endpoint, form);
+          };
+          let response;
+          for (let attempt = 0; ; attempt += 1) {
+            try {
+              response = await send();
+              break;
+            } catch (cause) {
+              const delay = cause instanceof ApiError ? documentUploadRetryDelay(cause.status, cause.retryAfter) : null;
+              if (attempt >= 2 || delay === null) throw cause;
+              updateOutcome(row.id, { status: "En espera", message: "El servidor pidió esperar antes de reintentar." });
+              if (!(await waitForDocumentUploadRetry(delay, () => folderImportCancelRef.current))) break;
+              updateOutcome(row.id, { status: "Subiendo y procesando…" });
+            }
+          }
+          if (!response) {
+            updateOutcome(row.id, { status: "No enviado", message: "Se canceló durante la espera para reintentar." });
+            continue;
+          }
           const result = response.results[0];
           if (!result || result.status === "ERROR") {
             updateOutcome(row.id, {
@@ -1162,7 +1189,7 @@ export default function PrivateSpacesPage() {
 
     try {
       await Promise.all(
-        Array.from({ length: Math.min(3, rows.length) }, () => worker()),
+        Array.from({ length: Math.min(policy.concurrency, rows.length) }, () => worker()),
       );
       if (folderImportCancelRef.current) {
         for (const row of rows) {

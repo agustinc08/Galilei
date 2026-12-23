@@ -67,6 +67,7 @@ async function mountWorkspace(page, { role, type }) {
     }
     if (pathname === '/api/auth/me') return json(route, user);
     if (pathname === '/api/workspaces/mine') return json(route, [workspace]);
+    if (pathname === '/api/workspaces/upload-policy') return json(route, { concurrency: 2, maxBatchBytes: 40 * 1024 * 1024, maxFileBytes: 20 * 1024 * 1024 });
     if (pathname === '/api/workspaces/admin/list') return json(route, []);
     if (pathname === `/api/workspaces/${workspaceId}/folders` && method === 'GET') {
       return json(route, folders);
@@ -242,7 +243,7 @@ test('Juzgado Editor can confirm a folder upload without bypassing membership-ba
   await expect(page.getByText('Seleccionar carpeta', { exact: true })).toBeVisible();
 });
 
-test('synthetic volume cases keep depth and limit folder uploads to three concurrent files @folder-upload @workspace', async ({ page }) => {
+test('synthetic volume cases keep depth and respect the server concurrency policy @folder-upload @workspace', async ({ page }) => {
   const state = await mountWorkspace(page, { role: 'EDITOR', type: 'JUZGADO' });
 
   for (const [fileCount, rootCount, depth] of [[20, 3, 3], [100, 10, 6]]) {
@@ -263,7 +264,7 @@ test('synthetic volume cases keep depth and limit folder uploads to three concur
     await page.getByRole('button', { name: 'Subir carpeta' }).click();
     await expect(page.getByText(new RegExp(`${fileCount} archivo\\(s\\) incorporado\\(s\\); 0 duplicado\\(s\\) omitido\\(s\\); 0 con error`, 'u'))).toBeVisible({ timeout: 30_000 });
     expect(state.uploads.length).toBe(fileCount === 20 ? 20 : 120);
-    expect(state.getMaxActive()).toBeLessThanOrEqual(3);
+    expect(state.getMaxActive()).toBe(2);
     expect(state.createdFolders.length).toBe(fileCount === 20 ? 9 : 69);
   }
   expect(state.summaries).toHaveLength(2);

@@ -195,6 +195,7 @@ const actions = {
   'prisma-migrate-deploy': 'pnpm.cmd exec prisma migrate deploy',
   'final-stability-postgres-tests':
     'node --experimental-vm-modules ./node_modules/jest/bin/jest.js --runInBand --testTimeout=120000 --testPathPatterns=final-stability.integration.spec.ts --testPathIgnorePatterns=NEVER_MATCH_FINAL_STABILITY',
+  'final-stability-hosted': 'node scripts/dev/run-hosted-integration.cjs',
   'collation-v4-db-audit': 'node scripts/dev/collation-v4-db-audit.cjs',
   'collation-v4-db-certification':
     'node scripts/dev/collation-v4-db-certification.cjs',
@@ -675,7 +676,7 @@ if (!commandLine) {
   process.exit(2);
 }
 if (
-  action === 'final-stability-postgres-tests' &&
+  ['final-stability-postgres-tests', 'final-stability-hosted'].includes(action) &&
   (!allowSuite9PageAwareQa ||
     suite9PageAwareDatabase !== 'galilei_page_aware_suite9_fresh' ||
     !configuredEnvFile ||
@@ -1173,8 +1174,10 @@ console.log(
 );
 
 const child = spawn(
-  process.env.ComSpec || 'cmd.exe',
-  ['/d', '/s', '/c', commandLine],
+  action === 'final-stability-hosted' ? process.execPath : process.env.ComSpec || 'cmd.exe',
+  action === 'final-stability-hosted'
+    ? ['scripts/dev/run-hosted-integration.cjs']
+    : ['/d', '/s', '/c', commandLine],
   {
     cwd: path.resolve(__dirname, '..'),
     env: childEnv,

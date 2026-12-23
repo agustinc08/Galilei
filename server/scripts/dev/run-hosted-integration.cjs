@@ -1,0 +1,78 @@
+'use strict';
+const { execFileSync, spawnSync } = require('node:child_process');
+const { realpathSync, readdirSync } = require('node:fs');
+const path = require('node:path');
+const { Client } = require('pg');
+
+async function main() {
+  const env = process.env;
+  if (env.GITHUB_ACTIONS !== 'true' || env.RUNNER_ENVIRONMENT !== 'github-hosted' ||
+      env.BJC_DEPLOYMENT_ENV !== 'development' ||
+      env.OPENSEARCH_NODE !== 'http://127.0.0.1:19239' ||
+      env.OPENSEARCH_INDEX_ALIAS !== 'galilei-ci-active' ||
+      env.OPENSEARCH_INDEX_PREFIX !== 'galilei-ci') {
+    throw new Error('Hosted TEST identity mismatch');
+  }
+  const root = realpathSync(env.BJC_QA_ROOT);
+  if (!root.startsWith(realpathSync(env.RUNNER_TEMP) + path.sep) ||
+      realpathSync(env.BJC_CORPUS_STORAGE_PATH) !== path.join(root, 'storage')) {
+    throw new Error('Hosted TEST storage identity mismatch');
+  }
+  const db = new Client({ connectionString: env.DATABASE_URL });
+  await db.connect();
+  try {
+    const { rows: [identity] } = await db.query(
+      "select current_database() as db, current_user as role, current_setting('data_directory') as data, inet_server_port() as port",
+    );
+    if (identity.db !== 'galilei_page_aware_suite9_fresh' || identity.role !== 'bjc_dev' ||
+        identity.port !== 55435 || realpathSync(identity.data) !== path.join(root, 'pgdata')) {
+      throw new Error('Hosted TEST PostgreSQL identity mismatch');
+    }
+  } finally {
+    await db.end();
+  }
+  const search = await fetch(env.OPENSEARCH_NODE, { signal: AbortSignal.timeout(5000) });
+  if (!search.ok || (await search.json()).cluster_name !== 'galilei-hosted-test') {
+    throw new Error('Hosted TEST OpenSearch identity mismatch');
+  }
+  const run = (file, args) => execFileSync(process.execPath, [file, ...args], { stdio: 'inherit', env });
+  run('node_modules/prisma/build/index.js', ['migrate', 'deploy']);
+  run('scripts/dev/hosted-test-seed.cjs', []);
+  run('scripts/dev/hosted-search-rebuild.cjs', []);
+  const cases = {
+    CORPUS_POSTGRES_TEST: 'corpus.integration.spec.ts',
+    CORPUS_PACKAGE_POSTGRES_TEST: 'corpus-package.integration.spec.ts',
+    SPRINT7_INSTITUTIONAL_POSTGRES_TEST: 'institutional-ingestion.integration.spec.ts',
+    SPRINT152_SOURCE_TEST: 'document-source.integration.spec.ts',
+    BJC_SPRINT9_PAGE_AWARE_POSTGRES_TEST: 'ocr-human-review.integration.spec.ts',
+    SPRINT1561_POSTGRES_TEST: 'sprint1561-personal-acl.integration.spec.ts',
+    'SPRINT15_POSTGRES_TEST:workspace': 'workspace-document.integration.spec.ts',
+    'SPRINT15_POSTGRES_TEST:delete': 'workspace-document-delete.integration.spec.ts',
+    SPRINT9_POSTGRES_TEST: 'corpus-curation.integration.spec.ts',
+    SPRINT155_POSTGRES_TEST: 'sprint155-search-golden.integration.spec.ts',
+    SPRINT10_POSTGRES_TEST: 'sprint10-pilot.integration.spec.ts',
+    SPRINT_J9_POSTGRES_TEST: 'sentencias.workflow.integration.spec.ts',
+    LOCAL_OCR: 'document-local-processors.integration.spec.ts',
+    FINAL_STABILITY: 'final-stability.integration.spec.ts',
+  };
+  const byName = new Map(readdirSync('src', { recursive: true })
+    .filter((file) => file.endsWith('.integration.spec.ts')).map((file) => [path.basename(file), path.join('src', file)]));
+  if (byName.size !== Object.keys(cases).length) throw new Error('Integration inventory changed');
+  let failures = 0;
+  for (const [toggle, name] of Object.entries(cases)) {
+    if (!byName.has(name)) throw new Error('Integration suite missing');
+    const result = spawnSync(process.execPath, [
+      '--experimental-vm-modules', 'node_modules/jest/bin/jest.js', '--runInBand',
+      '--testTimeout=300000', '--testPathIgnorePatterns=NEVER_MATCH_HOSTED',
+      '--runTestsByPath', byName.get(name),
+    ], { stdio: 'inherit', env: { ...env, [toggle.split(':')[0]]: '1', OCR_ENABLED: 'true', BJC_OCR_QUEUE_NAME: 'hosted-test' } });
+    console.log('HOSTED_SUITE %s %s', name, result.status === 0 ? 'PASS_PROCESS' : 'FAIL');
+    if (result.status !== 0) failures += 1;
+  }
+  process.exitCode = failures ? 1 : 0;
+}
+
+main().catch((error) => {
+  console.error('Hosted integration failed:', error.message);
+  process.exitCode = 1;
+});

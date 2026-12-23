@@ -4,11 +4,13 @@ import { buildApiUrl } from './env';
 export class ApiError extends Error {
   status: number;
   details?: unknown;
+  retryAfter?: string;
 
-  constructor(message: string, status: number, details?: unknown) {
+  constructor(message: string, status: number, details?: unknown, retryAfter?: string) {
     super(message);
     this.status = status;
     this.details = details;
+    this.retryAfter = retryAfter;
   }
 }
 
@@ -74,7 +76,7 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
       (typeof payload === 'string' && payload) ||
       'Ocurrió un error inesperado';
 
-    throw new ApiError(message, response.status, payload);
+    throw new ApiError(message, response.status, payload, response.headers.get('Retry-After') ?? undefined);
   }
 
   return payload as T;

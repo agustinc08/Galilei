@@ -16,17 +16,27 @@ const mib = 1024 * 1024;
 const maxBufferedBytes =
   positiveSetting('BJC_DOCUMENT_UPLOAD_BATCH_MIB', 40, 100) * mib;
 const maxActive = positiveSetting('BJC_DOCUMENT_UPLOAD_CONCURRENCY', 2, 4);
+export const documentUploadPolicy = {
+  concurrency: maxActive,
+  maxBatchBytes: maxBufferedBytes,
+  maxFileBytes: Math.min(20 * mib, maxBufferedBytes),
+};
 const requests = new WeakMap<Request, { bytes: number }>();
 let active = 0;
 
 @Injectable()
 export class DocumentUploadCapacityInterceptor implements NestInterceptor {
   intercept(context: ExecutionContext, next: CallHandler) {
-    const request = context.switchToHttp().getRequest<Request>();
-    if (active >= maxActive)
+    const http = context.switchToHttp();
+    const request = http.getRequest<Request>();
+    if (active >= maxActive) {
+      http
+        .getResponse<import('express').Response>()
+        .setHeader('Retry-After', '1');
       throw new ServiceUnavailableException(
         'Hay varias cargas en curso. Volvé a intentar.',
       );
+    }
     active += 1;
     requests.set(request, { bytes: 0 });
     return next.handle().pipe(
@@ -87,7 +97,7 @@ export const boundedDocumentUpload = {
   storage,
   defParamCharset: 'utf8',
   limits: {
-    fileSize: 20 * mib,
+    fileSize: documentUploadPolicy.maxFileBytes,
     files: 20,
     fields: 8,
     parts: 29,

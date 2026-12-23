@@ -31,6 +31,7 @@ import { MakeDocumentPersonalDto } from './document-visibility.dto';
 
 import {
   boundedDocumentUpload,
+  documentUploadPolicy,
   DocumentUploadCapacityInterceptor,
 } from './bounded-document-upload';
 
@@ -57,6 +58,11 @@ export class WorkspaceDocumentController {
   })
   mine(@CurrentUser() user: AuthenticatedUser) {
     return this.workspaces.mine(user);
+  }
+
+  @Get('upload-policy')
+  uploadPolicy() {
+    return documentUploadPolicy;
   }
 
   @Get('admin/list')
