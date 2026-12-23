@@ -206,6 +206,7 @@ describe('Final stability · native isolated PostgreSQL', () => {
         });
         await prisma.corpusDocument.delete({ where: { id: document.id } });
         await index.indexKey(`CORPUS:${document.id}`);
+        await sql.close();
         await repository.close();
         await client.close();
       }

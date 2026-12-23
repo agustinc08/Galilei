@@ -2,7 +2,7 @@
 
 ## Candidato de estabilización TEST
 
-La rama `feature/galilei-final-stability-certification` reúne cambios de ACL, sesiones, documentos, privacidad y almacenamiento. La certificación sigue **PARTIAL**. La evidencia y los gates pendientes están en [el informe TEST](GALILEI-FINAL-STABILITY-TEST.md).
+La rama `feature/galilei-final-stability-certification` incorpora sesiones web con cookie HttpOnly, coordinación de cargas, descargas por rango y un gate con PostgreSQL, OpenSearch y OCR en runners efímeros. La evidencia y los gates pendientes están en [el informe TEST](GALILEI-FINAL-STABILITY-TEST.md).
 
 ## SYTEC10 — cuentas temporales beta (2026-10-28)
 

@@ -527,10 +527,15 @@ describe('Sprint 10 authenticated pilot PostgreSQL E2E', () => {
       ).toContain(documentId);
       expect(batchAudit?.createdAt).toBeInstanceOf(Date);
       if (batchAudit) actionLogIds.push(batchAudit.id);
+      await request(httpServer())
+        .get('/api/busqueda/avanzada')
+        .query({ q: marker, digestoCollectionId: collectionId })
+        .set(auth('reader'))
+        .expect(403);
       const indexedSearch = await waitForIndexedResult(
         { q: marker, digestoCollectionId: collectionId },
         documentId,
-        'reader',
+        'jurisprudencia',
       );
       const indexedSearchBody = responseBody<SearchResponse>(
         indexedSearch.body,
@@ -853,13 +858,19 @@ describe('Sprint 10 authenticated pilot PostgreSQL E2E', () => {
           activo: true,
           rolId: true,
           email: true,
+          sessionVersion: true,
           rol: { select: { nombre: true } },
         },
       });
       const jwt = app.get(JwtService);
       try {
         const expired = await jwt.signAsync(
-          { sub: userId, email: original.email, rol: original.rol.nombre },
+          {
+            sub: userId,
+            email: original.email,
+            rol: original.rol.nombre,
+            sessionVersion: original.sessionVersion,
+          },
           { expiresIn: '-1s' },
         );
         await request(httpServer())
@@ -878,6 +889,15 @@ describe('Sprint 10 authenticated pilot PostgreSQL E2E', () => {
         await request(httpServer())
           .get('/api/auth/me')
           .set(auth('reader'))
+          .expect(401);
+        const freshLogin = await request(httpServer())
+          .post('/api/auth/login')
+          .send(credentials.accounts.reader)
+          .expect(201);
+        const fresh = responseBody<LoginResponse>(freshLogin.body).accessToken;
+        await request(httpServer())
+          .get('/api/auth/me')
+          .auth(fresh, { type: 'bearer' })
           .expect(200)
           .expect(({ body }) => {
             expect(responseBody<AuthMeResponse>(body).rol.nombre).toBe(
@@ -891,7 +911,7 @@ describe('Sprint 10 authenticated pilot PostgreSQL E2E', () => {
         });
         await request(httpServer())
           .get('/api/auth/me')
-          .set(auth('reader'))
+          .auth(fresh, { type: 'bearer' })
           .expect(401);
       } finally {
         await prisma.usuario.update({

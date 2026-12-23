@@ -1,5 +1,26 @@
 # Galilei — estabilización y certificación TEST
 
+## Continuación del cierre
+
+Base publicada `2887f45aca6fca4ed86e3fe9283e6cee4813e3db`, CI #56. Los bloques siguientes preservan la evidencia original. Esta continuación cambia los siguientes contratos.
+
+- La importación de carpetas consulta la concurrencia y el presupuesto de bytes del servidor. Las respuestas 429 y 503 con `Retry-After` permiten hasta dos reintentos acotados. Cancelar detiene el envío de nuevos archivos y la espera para reintentar. Las solicitudes ya admitidas pueden terminar y sus resultados se preservan.
+- La sesión web usa una cookie HttpOnly y SameSite Strict. El navegador web y su API deben compartir origen, también cuando hay proxy. HTTPS activa la marca Secure, obligatoria en runtime de producción. La comprobación de Fetch Metadata protege las operaciones mutantes autenticadas por cookie. Los consumidores de la API conservan Bearer. El usuario que tenga una sesión web anterior debe volver a ingresar. Cerrar sesión mantiene la semántica de revocar todas las sesiones. Cierre sólo de un dispositivo requeriría identificadores revocables por sesión y un contrato adicional.
+- Corpus público y privado usa streaming por rangos. Los fallos con archivo nombrado por SHA-256 verifican ese hash. Los fallos heredados sin hash en su ruta conservan el streaming sin verificación de hash hasta que exista un inventario autorizado. Storage conserva publicación sin sobrescritura. Un filesystem que rechaza enlaces duros produce error controlado y conserva los destinos existentes.
+- El panel de estadísticas explica que los textos de consultas y sugerencias quedan fuera por privacidad. Los totales y filtros siguen disponibles.
+- La auditoría de producción devuelve cero avisos. Los avisos del árbol completo y su exposición se conservan en [la auditoría individual](GALILEI-FINAL-STABILITY-DEPENDENCIES.md).
+- El gate hospedado utiliza PostgreSQL 16 con credenciales sintéticas, OpenSearch 2.19.6, almacenamiento efímero y procesadores OCR nativos. Ejecuta los 14 archivos en procesos separados y registra omisiones. La topología de OpenSearch activada por esta suite es V3. No equivale a certificar el índice V4 institucional.
+
+La capacidad de 500 usuarios concurrentes permanece independiente de una importación de 500 archivos sintéticos. La matriz de rendimiento institucional, los contratos HTTP fuera de las rutas auditadas, la retención operativa y la certificación exhaustiva de concurrencia OCR siguen siendo controles separados.
+
+### Evidencia hospedada
+
+El [ensayo del SHA 07eb678](https://github.com/agustinc08/Galilei/actions/runs/51331668828) confirmó importaciones de 1, 20, 100 y 500 TXT sintéticos por HTTP autenticado con deduplicación, revocación sobre un resultado real de OpenSearch, sesión por cookie con rechazo de operaciones cruzadas, OCR local con Tesseract y un ciclo de restauración PostgreSQL y storage con reconstrucción y comparación del índice V3. El lote de 621 archivos y sus verificaciones de duplicados tardó 7,3 s con archivos de aproximadamente 4 KiB en un runner efímero. La restauración pequeña registró 1 s con resolución de un segundo.
+
+Ese ensayo expuso dos expectativas obsoletas del piloto HTTP, que ahora verifica la denegación del lector en búsqueda avanzada y exige renovar el token después de un cambio de rol. También se cerró el pool que dejaba Jest abierto al terminar la suite de estabilidad. La verificación del commit publicado corresponde a su propia ejecución de CI.
+
+## Evidencia del corte anterior
+
 Estado **PARTIAL**. Base `a75a8c6596d1055599eadb1cf6e55db6930eb3e3` en `feature/open-beta-privacy-search-p1-20261211`. Rama de entrega `feature/galilei-final-stability-certification`. La ejecución base #55 falló en la validación del servidor.
 
 | Hallazgo | Implementación, evidencia y pendientes |
