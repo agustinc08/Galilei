@@ -63,6 +63,8 @@ export async function enqueueWorkspaceOcrJob(
     },
     select: { id: true, status: true, errorCode: true },
   });
+  if (afterLock && !canRetry(afterLock))
+    return { ...afterLock, created: false, retried: false };
   const queueName = process.env.BJC_OCR_QUEUE_NAME?.trim() || 'default';
   const activeCount = await tx.workspaceOcrJob.count({
     where: { queueName, status: { in: ['PENDING', 'RUNNING'] } },
@@ -70,8 +72,6 @@ export async function enqueueWorkspaceOcrJob(
   if (activeCount >= readPendingLimit()) return null;
 
   if (afterLock) {
-    if (!canRetry(afterLock))
-      return { ...afterLock, created: false, retried: false };
     const retried = await tx.workspaceOcrJob.updateMany({
       where: { id: afterLock.id, status: { in: ['FAILED', 'CANCELLED'] } },
       data: {

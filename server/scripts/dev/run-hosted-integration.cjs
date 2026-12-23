@@ -64,6 +64,7 @@ async function main() {
     const result = spawnSync(process.execPath, [
       '--experimental-vm-modules', 'node_modules/jest/bin/jest.js', '--runInBand',
       '--testTimeout=300000', '--testPathIgnorePatterns=NEVER_MATCH_HOSTED',
+      '--reporters=default', '--reporters=./scripts/dev/certification-jest-reporter.cjs',
       '--runTestsByPath', byName.get(name),
     ], {
       stdio: 'inherit',
@@ -77,6 +78,11 @@ async function main() {
   }
   try {
     execFileSync('bash', ['scripts/dev/hosted-backup-drill.sh'], { stdio: 'inherit', env });
+  } catch {
+    failures += 1;
+  }
+  try {
+    execFileSync('bash', ['scripts/dev/hosted-browser.sh'], { stdio: 'inherit', env });
   } catch {
     failures += 1;
   }

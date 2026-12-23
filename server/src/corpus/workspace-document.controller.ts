@@ -17,7 +17,6 @@ import { FilesInterceptor } from '@nestjs/platform-express';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import type { Response } from 'express';
 import {
-  WorkspaceDependencyType,
   WorkspaceRole,
   WorkspaceVisibilityScope,
 } from '../generated/prisma/client';
@@ -28,6 +27,10 @@ import type { AuthenticatedUser } from '../auth/types/authenticated-user.type';
 import { CorpusDocumentAccessService } from './corpus-document-access.service';
 import { WorkspaceDocumentService } from './workspace-document.service';
 import { MakeDocumentPersonalDto } from './document-visibility.dto';
+import {
+  CreateWorkspaceDto,
+  SetWorkspaceActiveDto,
+} from './workspace-administration.dto';
 
 import {
   boundedDocumentUpload,
@@ -76,7 +79,7 @@ export class WorkspaceDocumentController {
   setActive(
     @Param('workspaceId') workspaceId: string,
     @CurrentUser() user: AuthenticatedUser,
-    @Body() body: { active: boolean },
+    @Body() body: SetWorkspaceActiveDto,
   ) {
     return this.workspaces.setWorkspaceActive(workspaceId, user, body.active);
   }
@@ -88,7 +91,7 @@ export class WorkspaceDocumentController {
   })
   create(
     @CurrentUser() user: AuthenticatedUser,
-    @Body() body: { code: string; name: string; type: WorkspaceDependencyType },
+    @Body() body: CreateWorkspaceDto,
   ) {
     return this.workspaces.createWorkspace(user, body);
   }

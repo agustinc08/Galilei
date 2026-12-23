@@ -60,7 +60,7 @@ export BJC_SPRINT9_PAGE_AWARE_DATABASE=galilei_page_aware_suite9_fresh
 export BJC_QA_ROOT="$root" BJC_CORPUS_STORAGE_PATH="$root/storage" OCR_TEMP_DIR="$root/ocr"
 export OPENSEARCH_NODE=http://127.0.0.1:19239 OPENSEARCH_ALLOW_INSECURE_LOCAL=true
 export OPENSEARCH_INDEX_ALIAS=galilei-ci-active OPENSEARCH_INDEX_PREFIX=galilei-ci
-export OPENSEARCH_SEARCH_SCHEMA_VERSION=3 SEARCH_ENGINE=opensearch
+export OPENSEARCH_SEARCH_SCHEMA_VERSION=4 SEARCH_ENGINE=opensearch BJC_SEARCH_TOPOLOGY=fresh-v4
 export BJC_DEV_DB_GUARD_ENV_FILE="$PWD/_recovery-work/galilei-page-aware-ocr-research-suite9/qa.env"
 mkdir -p "$(dirname "$BJC_DEV_DB_GUARD_ENV_FILE")/evidence"
 (umask 077; printf 'DATABASE_URL=postgresql://bjc_dev:%s@127.0.0.1:55435/galilei_page_aware_suite9_fresh\n' "$password" > "$BJC_DEV_DB_GUARD_ENV_FILE")

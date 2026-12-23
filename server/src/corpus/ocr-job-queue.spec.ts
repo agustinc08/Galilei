@@ -1,4 +1,5 @@
 import { enqueueLocalOcrJob } from './ocr-job-queue';
+import { enqueueWorkspaceOcrJob } from './workspace-ocr-job-queue';
 import type { LocalPdfOcrProcessor } from './document-local-processors';
 import type { Prisma } from '../generated/prisma/client';
 
@@ -100,6 +101,30 @@ describe('durable local OCR job enqueue', () => {
     });
     expect(db.lock).toHaveBeenCalledTimes(1);
     expect(db.create).not.toHaveBeenCalled();
+  });
+
+  it('returns an existing Workspace job when a concurrent enqueue takes the last slot', async () => {
+    const existing = { id: 'concurrent', status: 'PENDING', errorCode: null };
+    const workspaceOcrJob = {
+      findUnique: jest
+        .fn()
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce(existing),
+      count: jest.fn().mockResolvedValue(100),
+      create: jest.fn(),
+    };
+    const db = transaction({ workspaceOcrJob });
+    await expect(
+      enqueueWorkspaceOcrJob(db.tx, processor(), {
+        ...input,
+        workspaceId: 'workspace-1',
+        latestExtractionId: 'extraction-1',
+        requestedByUserId: 1,
+      }),
+    ).resolves.toEqual({ ...existing, created: false, retried: false });
+    expect(db.lock).toHaveBeenCalledTimes(1);
+    expect(workspaceOcrJob.count).not.toHaveBeenCalled();
+    expect(workspaceOcrJob.create).not.toHaveBeenCalled();
   });
 
   it('enqueues a new OCR job when the source file SHA changes', async () => {

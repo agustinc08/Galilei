@@ -17,6 +17,7 @@ import { CorpusDocumentAccessService } from './corpus-document-access.service';
 import { WorkspaceDocumentController } from './workspace-document.controller';
 import { Client } from '@opensearch-project/opensearch';
 import { OpenSearchIndexService } from '../busqueda/opensearch/opensearch-index.service';
+import { SEARCH_INDEX_SCHEMA_VERSION_V4 } from '../busqueda/opensearch/opensearch-mapping';
 import { OpenSearchDocumentRepository } from '../busqueda/opensearch/opensearch-document.repository';
 import { OpenSearchSearchSourceAdapter } from '../busqueda/opensearch/opensearch-search-source.adapter';
 import { CorpusSearchSourceAdapter } from './corpus-search.adapter';
@@ -148,7 +149,11 @@ describe('Final stability · native isolated PostgreSQL', () => {
         repository,
         'galilei-ci-active',
         'galilei-ci',
-        3,
+        SEARCH_INDEX_SCHEMA_VERSION_V4,
+        false,
+        'galilei-ci-active',
+        false,
+        true,
       );
       const sql = new CorpusSearchSourceAdapter();
       const search = new OpenSearchSearchSourceAdapter(
@@ -156,6 +161,8 @@ describe('Final stability · native isolated PostgreSQL', () => {
         'galilei-ci-active',
         'CORPUS',
         (query, context, ids) => sql.search(query, context, ids),
+        undefined,
+        SEARCH_INDEX_SCHEMA_VERSION_V4,
       );
       const term = 'galileifinalcertificationfixture';
       const document = await prisma.corpusDocument.create({
@@ -177,6 +184,12 @@ describe('Final stability · native isolated PostgreSQL', () => {
       try {
         await index.indexKey(`CORPUS:${document.id}`);
         await client.indices.refresh({ index: 'galilei-ci-active' });
+        const indexed = await client.get({
+          index: 'galilei-ci-active',
+          id: document.id,
+        });
+        expect(indexed.body.found).toBe(true);
+        expect(indexed.body._index).toMatch(/-v004-/u);
         const context = {
           visibility: 'ADMIN' as const,
           dialect: 'modern' as const,
@@ -200,6 +213,14 @@ describe('Final stability · native isolated PostgreSQL', () => {
         const revoked = await search.search(parsed, context);
         expect(revoked.total).toBe(0);
         expect(revoked.results).toEqual([]);
+        expect(
+          (
+            await client.get({
+              index: 'galilei-ci-active',
+              id: document.id,
+            })
+          ).body.found,
+        ).toBe(true);
       } finally {
         await prisma.workspaceFolderGrant.deleteMany({
           where: { id: grant.id },

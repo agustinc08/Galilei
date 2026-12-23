@@ -29,7 +29,7 @@ INSERT INTO hosted_backup_fixture VALUES ('hosted-backup-fixture', :'sha');
 INSERT INTO "CorpusDocumentFile" (id, "documentId", "storageKey", "originalFilename", "mimeType", "sizeBytes", sha256)
 VALUES ('hosted-backup-file', 'hosted-backup-fixture', left(:'sha', 2) || '/' || :'sha' || '.txt', 'fixture.txt', 'text/plain', :'bytes'::bigint, :'sha');
 SQL
-node scripts/dev/hosted-search-rebuild.cjs
+node scripts/dev/hosted-search-rebuild.cjs backup-fixtures
 started=$SECONDS
 "$pg/pg_dump" "${args[@]}" -Fc --no-owner --no-acl -f "$drill/database.dump" "$src"
 (cd "$drill" && sha256sum database.dump > database.sha256; sha256sum -c database.sha256)
