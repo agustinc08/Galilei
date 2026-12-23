@@ -7,6 +7,7 @@ const { PrismaService } = require('../../dist/src/prisma/prisma.service');
 const { CorpusDocumentAccessService } = require('../../dist/src/corpus/corpus-document-access.service');
 const { WorkspaceDocumentService } = require('../../dist/src/corpus/workspace-document.service');
 const { WorkspaceOcrWorkerService } = require('../../dist/src/corpus/workspace-ocr-worker.service');
+const { CorpusOcrWorkerService } = require('../../dist/src/corpus/corpus-ocr-worker.service');
 const { LocalPdfOcrProcessor } = require('../../dist/src/corpus/document-local-processors');
 const { LocalDocumentStorageAdapter } = require('../../dist/src/corpus/document-storage.adapter');
 const { OpenSearchRuntimeService } = require('../../dist/src/busqueda/opensearch/opensearch-runtime.service');
@@ -23,8 +24,9 @@ function sha(bytes) {
 
 async function main() {
   const [mode, interruptedJobId] = process.argv.slice(2);
-  assert.ok(['seed', 'restored', 'rollback', 'interrupt'].includes(mode));
-  const originalCluster = mode === 'seed' || mode === 'interrupt';
+  assert.ok(['seed', 'restored', 'rollback', 'interrupt', 'interrupt-corpus'].includes(mode));
+  const interrupt = mode === 'interrupt' || mode === 'interrupt-corpus';
+  const originalCluster = mode === 'seed' || interrupt;
   const env = process.env;
   const target = new URL(env.DATABASE_URL);
   assert.equal(env.GITHUB_ACTIONS, 'true');
@@ -54,7 +56,7 @@ async function main() {
   try {
     const [{ dataPath }] = await prisma.$queryRaw`SELECT current_setting('data_directory') AS "dataPath"`;
     assert.equal(realpathSync(dataPath), path.join(originalCluster ? root : drillPath, 'pgdata'));
-    if (mode === 'interrupt') {
+    if (interrupt) {
       assert.ok(process.send && /^[a-z0-9]{20,36}$/u.test(interruptedJobId));
       const processor = new LocalPdfOcrProcessor();
       processor.processPdf = async () => {
@@ -63,7 +65,8 @@ async function main() {
         await new Promise((resolve) => process.once('disconnect', resolve));
         throw new Error('OCR crash simulation did not stop the worker');
       };
-      await new WorkspaceOcrWorkerService(prisma, processor).processNextForTest(interruptedJobId);
+      const Worker = mode === 'interrupt-corpus' ? CorpusOcrWorkerService : WorkspaceOcrWorkerService;
+      await new Worker(prisma, processor).processNextForTest(interruptedJobId);
       throw new Error('OCR crash simulation did not reach the processing boundary');
     }
     const account = (key) => prisma.usuario.findUniqueOrThrow({

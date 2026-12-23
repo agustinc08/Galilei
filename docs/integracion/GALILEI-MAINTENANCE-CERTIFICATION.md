@@ -39,6 +39,12 @@ El inventario OpenAPI existente incorpora las operaciones ejecutadas que Playwri
 
 Se incorpora administración de usuarios en Chromium móvil con preferencia oscura, foco de diálogo y retorno por Escape, restablecimiento, revocación y deshabilitación vía API real. Alcance restante incluye las pantallas y perfiles todavía ausentes de esta matriz.
 
+### Parche 3 — Corpus OCR
+
+La brecha era de verificación del worker Corpus. La suite aislada conserva el ensayo Workspace y encola fixtures Corpus con el encolador real. Comprueba el heartbeat con el reloj de PostgreSQL, la competencia, la interrupción de un proceso hijo, la recuperación por otra instancia y la integridad de una revisión humana. La finalización tardía se prueba reteniendo el procesamiento nativo terminado hasta que se haya vencido y recuperado el lease. La misma suite comprueba timeout nativo con presupuesto sólo del trabajo sintético, reintento, cancelación por reemplazo de extracción y SHA-256 del archivo original.
+
+El respaldo y rollback usan como referencia anterior el SHA aprobado `1f06a5305174ae680c18caf7fb6b84478c03ee7c`. Los tiempos de lease y heartbeat de la aplicación quedan registrados tal como se usan en producción.
+
 | Prioridad | Hallazgo | Corrección y regresión |
 | --- | --- | --- |
 | P0 | La revisión acotada carece de hallazgos confirmados | La cobertura que falta está indicada en la tabla de gates. |

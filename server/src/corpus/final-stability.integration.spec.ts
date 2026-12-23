@@ -42,6 +42,8 @@ import { CorpusSearchSourceAdapter } from './corpus-search.adapter';
 import { LocalDocumentStorageAdapter } from './document-storage.adapter';
 import { LocalPdfOcrProcessor } from './document-local-processors';
 import { WorkspaceOcrWorkerService } from './workspace-ocr-worker.service';
+import { CorpusOcrWorkerService } from './corpus-ocr-worker.service';
+import { enqueueLocalOcrJob } from './ocr-job-queue';
 import {
   lockLiveOcrAttempt,
   OCR_HEARTBEAT_INTERVAL_MS,
@@ -517,6 +519,310 @@ describe('Final stability · native isolated PostgreSQL', () => {
       }
     },
   );
+  hostedUpload(
+    'certifies native Corpus OCR, heartbeat, expired attempts, timeout and human revision preservation',
+    async () => {
+      const nativeProcessor = new LocalPdfOcrProcessor();
+      const storage = new LocalDocumentStorageAdapter();
+      const makeJob = async (
+        label: string,
+        filename: string,
+        pageCount: number,
+        scannedPages: number[],
+      ) => {
+        const bytes = await readFile(
+          new URL(`./fixtures/${filename}`, import.meta.url),
+        );
+        const stored = await storage.put(filename, bytes);
+        const doc = await prisma.corpusDocument.create({
+          data: {
+            title: `Corpus OCR sintético ${label}`,
+            status: 'OCR_PROCESSING',
+            files: {
+              create: {
+                originalFilename: filename,
+                mimeType: 'application/pdf',
+                storageKey: stored.storageKey,
+                sha256: stored.sha256,
+                sizeBytes: BigInt(stored.sizeBytes),
+              },
+            },
+          },
+          include: { files: true },
+        });
+        documentIds.push(doc.id);
+        const file = doc.files[0];
+        const extraction = await prisma.corpusExtraction.create({
+          data: {
+            documentId: doc.id,
+            fileId: file.id,
+            extractor: 'fixture',
+            extractorVersion: '1',
+            status: 'OCR_REQUIRED',
+            pages: {
+              create: Array.from({ length: pageCount }, (_, index) => ({
+                pageNumber: index + 1,
+                text: scannedPages.includes(index + 1)
+                  ? ''
+                  : `Texto nativo sintético de la página ${index + 1}`,
+                processingStatus: scannedPages.includes(index + 1)
+                  ? 'OCR_REQUIRED'
+                  : 'TEXT_NATIVE',
+              })),
+            },
+          },
+        });
+        await prisma.corpusDocument.update({
+          where: { id: doc.id },
+          data: { latestExtractionId: extraction.id },
+        });
+        const input = {
+          documentId: doc.id,
+          fileId: file.id,
+          fileSha256: stored.sha256,
+          pageNumbers: scannedPages,
+        };
+        const queued = await prisma.$transaction((tx) =>
+          enqueueLocalOcrJob(tx, nativeProcessor, input),
+        );
+        if (!queued?.created)
+          throw new Error('Corpus OCR fixture was not queued.');
+        return { id: queued.id, doc, file, extraction, stored, input };
+      };
+      const long = await makeJob('lease', 'sprint154a1-hybrid.pdf', 4, [2, 4]);
+      const interrupted = await makeJob(
+        'interrupt',
+        'sprint154a1-image-only.pdf',
+        1,
+        [1],
+      );
+      const timeout = await makeJob(
+        'timeout',
+        'sprint154a1-image-only.pdf',
+        1,
+        [1],
+      );
+      const cancelled = await makeJob(
+        'cancelled',
+        'sprint154a1-image-only.pdf',
+        1,
+        [1],
+      );
+      const review = await prisma.ocrHumanReview.create({
+        data: {
+          documentId: long.doc.id,
+          fileId: long.file.id,
+          createdById: administrator.id,
+          status: 'IN_REVIEW',
+          revisions: {
+            create: {
+              actorId: administrator.id,
+              action: 'EDIT_TEXT',
+              textSnapshot: 'Corrección humana sintética conservada',
+            },
+          },
+        },
+        include: { revisions: true },
+      });
+      const workers = [0, 1].map(
+        () => new CorpusOcrWorkerService(prisma, nativeProcessor),
+      );
+      try {
+        const victim = fork(
+          'scripts/dev/hosted-recovery-fixtures.cjs',
+          ['interrupt-corpus', interrupted.id],
+          {
+            stdio: ['ignore', 'ignore', 'inherit', 'ipc'],
+          },
+        );
+        const exited = once(victim, 'exit');
+        try {
+          await expect(
+            once(victim, 'message', { signal: AbortSignal.timeout(15_000) }),
+          ).resolves.toEqual(['LEASE_CLAIMED']);
+        } finally {
+          victim.kill('SIGKILL');
+          await expect(exited).resolves.toEqual([null, 'SIGKILL']);
+        }
+        const interruptedAttempt = await prisma.corpusOcrJob.findUniqueOrThrow({
+          where: { id: interrupted.id },
+        });
+        expect(interruptedAttempt).toMatchObject({
+          status: 'RUNNING',
+          attemptCount: 1,
+        });
+        await prisma.$executeRaw`UPDATE "CorpusOcrJob" SET "leaseExpiresAt" = clock_timestamp() - INTERVAL '1 second' WHERE "id" = ${interrupted.id}`;
+        await expect(workers[0].recoverStaleJobs()).resolves.toMatchObject({
+          requeued: 1,
+        });
+
+        const blocked = new LocalPdfOcrProcessor();
+        let release!: () => void;
+        let notifyRendered!: () => void;
+        const gate = new Promise<void>((resolve) => {
+          release = resolve;
+        });
+        const rendered = new Promise<void>((resolve) => {
+          notifyRendered = resolve;
+        });
+        blocked.processPdf = async (...args) => {
+          const result = await nativeProcessor.processPdf(...args);
+          notifyRendered();
+          await gate;
+          return result;
+        };
+        const oldWorker = new CorpusOcrWorkerService(prisma, blocked);
+        const oldAttempt = oldWorker.processNextForTest(long.id);
+        try {
+          await Promise.race([
+            rendered,
+            delay(15_000, undefined, { ref: false }).then(() => {
+              throw new Error('Corpus OCR did not render the hybrid fixture.');
+            }),
+          ]);
+          const first = await prisma.corpusOcrJob.findUniqueOrThrow({
+            where: { id: long.id },
+          });
+          expect(first).toMatchObject({ status: 'RUNNING', attemptCount: 1 });
+          if (!first.leaseExpiresAt)
+            throw new Error('Initial Corpus lease missing.');
+          await expect(workers[0].processNextForTest(long.id)).resolves.toBe(
+            false,
+          );
+          const deadline = Date.now() + OCR_HEARTBEAT_INTERVAL_MS + 10_000;
+          let current = first;
+          while (
+            Date.now() < deadline &&
+            current.leaseExpiresAt?.getTime() === first.leaseExpiresAt.getTime()
+          ) {
+            await delay(200);
+            current = await prisma.corpusOcrJob.findUniqueOrThrow({
+              where: { id: long.id },
+            });
+          }
+          expect(current.leaseExpiresAt?.getTime()).toBeGreaterThan(
+            first.leaseExpiresAt.getTime(),
+          );
+          expect(current.attemptCount).toBe(1);
+          await prisma.$executeRaw`UPDATE "CorpusOcrJob" SET "leaseExpiresAt" = clock_timestamp() - INTERVAL '1 second' WHERE "id" = ${long.id}`;
+          await expect(renewOcrLease(prisma, 'corpus', current)).resolves.toBe(
+            0,
+          );
+          await expect(workers[0].recoverStaleJobs()).resolves.toMatchObject({
+            requeued: 1,
+          });
+          const contenders = await Promise.all(
+            workers.map((worker) => worker.processNextForTest(long.id)),
+          );
+          expect(contenders.filter(Boolean)).toHaveLength(1);
+        } finally {
+          release();
+          await oldAttempt;
+        }
+        await expect(
+          workers[1].processNextForTest(interrupted.id),
+        ).resolves.toBe(true);
+
+        await prisma.corpusOcrJob.update({
+          where: { id: timeout.id },
+          data: { timeoutMs: 1 },
+        });
+        await expect(workers[0].processNextForTest(timeout.id)).resolves.toBe(
+          true,
+        );
+        await expect(
+          prisma.corpusOcrJob.findUniqueOrThrow({ where: { id: timeout.id } }),
+        ).resolves.toMatchObject({
+          status: 'PENDING',
+          attemptCount: 1,
+          errorCode: 'OCR_TIMEOUT',
+        });
+        await prisma.corpusOcrJob.update({
+          where: { id: timeout.id },
+          data: { timeoutMs: nativeProcessor.config.timeoutMs },
+        });
+        await expect(workers[1].processNextForTest(timeout.id)).resolves.toBe(
+          true,
+        );
+
+        await prisma.corpusDocument.update({
+          where: { id: cancelled.doc.id },
+          data: { latestExtractionId: null },
+        });
+        await expect(workers[0].processNextForTest(cancelled.id)).resolves.toBe(
+          true,
+        );
+        await expect(
+          prisma.corpusOcrJob.findUniqueOrThrow({
+            where: { id: cancelled.id },
+          }),
+        ).resolves.toMatchObject({
+          status: 'CANCELLED',
+          errorCode: 'SOURCE_REPLACED',
+          attemptCount: 1,
+        });
+        await expect(
+          prisma.corpusExtraction.count({
+            where: { documentId: cancelled.doc.id },
+          }),
+        ).resolves.toBe(1);
+
+        for (const fixture of [long, interrupted, timeout]) {
+          const result = await prisma.corpusOcrJob.findUniqueOrThrow({
+            where: { id: fixture.id },
+          });
+          expect(result).toMatchObject({
+            status: 'COMPLETE',
+            attemptCount: 2,
+            leaseExpiresAt: null,
+            fileSha256: fixture.stored.sha256,
+          });
+          const extraction = await prisma.corpusExtraction.findFirstOrThrow({
+            where: { documentId: fixture.doc.id, status: 'OCR_COMPLETE' },
+            include: { pages: { orderBy: { pageNumber: 'asc' } } },
+          });
+          expect(result.provenance).toMatchObject({
+            resultExtractionId: extraction.id,
+          });
+          expect(extraction.pages.length).toBe(fixture === long ? 4 : 1);
+          expect(extraction.text.normalize('NFC').toLowerCase()).toContain(
+            fixture === long ? 'daño moral' : 'ocrtesttokenxyz',
+          );
+          if (fixture === long) {
+            expect(extraction.pages[0].text).toBe(
+              'Texto nativo sintético de la página 1',
+            );
+            expect(extraction.pages[3].text).toContain('9876');
+          }
+          await expect(
+            prisma.corpusExtraction.count({
+              where: { documentId: fixture.doc.id },
+            }),
+          ).resolves.toBe(2);
+          const original = await storage.get(fixture.stored.storageKey);
+          expect(createHash('sha256').update(original).digest('hex')).toBe(
+            fixture.stored.sha256,
+          );
+        }
+        await expect(
+          prisma.ocrHumanReview.findUniqueOrThrow({
+            where: { id: review.id },
+            include: { revisions: true },
+          }),
+        ).resolves.toEqual(review);
+        await expect(workers[0].recoverStaleJobs()).resolves.toEqual({
+          requeued: 0,
+          failed: 0,
+        });
+        console.log(
+          'HOSTED_CORPUS_OCR=PASS heartbeat recovery stale-write native-timeout native-retry cancellation human-revision',
+        );
+      } finally {
+        await prisma.ocrHumanReview.delete({ where: { id: review.id } });
+      }
+    },
+  );
+
   hostedUpload(
     'imports and deduplicates 1, 20, 100 and 500 synthetic files over authenticated HTTP',
     async () => {
