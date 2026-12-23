@@ -1,4 +1,5 @@
 import { expect, test, type APIRequestContext, type APIResponse, type Page } from '@playwright/test';
+import { randomUUID } from 'node:crypto';
 import { loadE2eCredentials } from './qa-credentials';
 
 const { accounts } = loadE2eCredentials();
@@ -7,8 +8,8 @@ const cookieName = 'galilei_session';
 async function apiSession(request: APIRequestContext, account: string) {
   const response = await request.post('/api/auth/login', { data: accounts[account] });
   expect(response.status()).toBe(201);
-  const body = await response.json() as { accessToken: string; user: { id: number } };
-  return { id: body.user.id, headers: { Authorization: `Bearer ${body.accessToken}` } };
+  const body = await response.json() as { accessToken: string; user: { id: number; rol: { id: number } } };
+  return { id: body.user.id, roleId: body.user.rol.id, headers: { Authorization: `Bearer ${body.accessToken}` } };
 }
 
 async function recordContract(
@@ -289,6 +290,93 @@ test('an owner can move a personal document into a Sala once and a viewer receiv
     expect(response.status()).toBe(200);
     return (await response.json() as { total: number }).total;
   }, { timeout: 8000 }).toBe(1);
+});
+
+test('upload, byte ranges and the bounded download quota preserve the document contract', async ({ request }) => {
+  const { headers } = await apiSession(request, 'digesto');
+  const uploadRoute = '/api/personal/documents/upload';
+  const upload = (buffer: Buffer) => request.post(uploadRoute, { headers, multipart: {
+    files: { name: 'limites-sinteticos.txt', mimeType: 'text/plain', buffer },
+  } });
+  const tooLarge = await upload(Buffer.alloc(1024 * 1024 + 1, 'a'));
+  await recordContract('HTTP-upload-size', 'POST', uploadRoute, 'DIGESTO', 'owner', tooLarge, [413]);
+  const content = 'Documento sintético para comprobar rangos';
+  const bytes = Buffer.from(content);
+  const created = await upload(bytes);
+  await recordContract('HTTP-upload-recovery', 'POST', uploadRoute, 'DIGESTO', 'owner', created, [201]);
+  const { results: [{ documentId }] } = await created.json() as { results: Array<{ documentId: string }> };
+  const file = `/api/personal/documents/${documentId}/file`;
+  const route = '/api/personal/documents/{id}/file';
+  const rangeError = await request.get(file, { headers: { ...headers, Range: 'bytes=999-1000' } });
+  await recordContract('HTTP-download-range-invalid', 'GET', route, 'DIGESTO', 'owner', rangeError, [416]);
+  expect(rangeError.headers()['content-range']).toBe(`bytes */${bytes.length}`);
+  const range = await request.get(file, { headers: { ...headers, Range: 'bytes=0-3' } });
+  await recordContract('HTTP-download-range', 'GET', route, 'DIGESTO', 'owner', range, [206]);
+  expect(await range.body()).toEqual(bytes.subarray(0, 4));
+  for (let i = 0; i < 6; i += 1) {
+    const download = await request.get(file, { headers });
+    expect(download.status()).toBe(200);
+    expect(await download.text()).toBe(content);
+  }
+  const limited = await request.get(file, { headers });
+  await recordContract('HTTP-download-quota', 'GET', route, 'DIGESTO', 'owner', limited, [429]);
+  expect(Number(limited.headers()['retry-after'])).toBeGreaterThan(0);
+});
+
+test('mobile user administration resets the password and deactivates a synthetic account', async ({ page, request }) => {
+  const [admin, reader] = await Promise.all([apiSession(request, 'admin'), apiSession(request, 'reader')]);
+  const account = { email: 'galilei-visual-users@example.invalid', password: randomUUID() };
+  const invalid = await request.post('/api/usuarios', { headers: admin.headers, data: { email: null, inesperado: true } });
+  await recordContract('HTTP-user-required-fields', 'POST', '/api/usuarios', 'ADMIN', 'global', invalid, [400]);
+  const created = await request.post('/api/usuarios', { headers: admin.headers, data: {
+    ...account, nombre: 'Cuenta visual QA', rolId: reader.roleId,
+  } });
+  expect(created.status()).toBe(201);
+  const { data: { id } } = await created.json() as { data: { id: number } };
+
+  await page.emulateMedia({ colorScheme: 'dark', reducedMotion: 'reduce' });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await login(page, accounts.admin, true);
+  await page.goto('/admin/usuarios');
+  await expect(page.getByRole('heading', { name: 'Administración de usuarios' })).toBeVisible();
+  await page.getByLabel('Buscar usuarios').fill(account.email);
+  const row = page.getByRole('row').filter({ hasText: account.email });
+  const details = row.getByRole('button', { name: 'Ver detalle' });
+  await details.focus();
+  await page.keyboard.press('Enter');
+  const dialog = page.getByRole('dialog', { name: 'Cuenta visual QA' });
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole('button', { name: 'Cerrar detalle' })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await expect(details).toBeFocused();
+  await details.click();
+
+  const subject = await request.post('/api/auth/login', { data: account });
+  expect(subject.status()).toBe(201);
+  const { accessToken } = await subject.json() as { accessToken: string };
+  const session = { Authorization: `Bearer ${accessToken}` };
+  const replacement = randomUUID();
+  const password = dialog.getByLabel('Nueva contraseña (enmascarada)');
+  await password.fill(replacement);
+  const reset = page.waitForResponse((response) =>
+    response.request().method() === 'POST' && new URL(response.url()).pathname === `/api/usuarios/${id}/reset-password`,
+  );
+  await dialog.getByRole('button', { name: 'Restablecer', exact: true }).click();
+  expect((await reset).status()).toBe(201);
+  await expect(password).toHaveValue('');
+  expect((await request.get('/api/auth/me', { headers: session })).status()).toBe(401);
+  await expect(dialog.getByText('USER_PASSWORD_RESET', { exact: true })).toBeVisible();
+
+  page.once('dialog', (confirmation) => confirmation.accept());
+  const deactivation = page.waitForResponse((response) =>
+    response.request().method() === 'DELETE' && new URL(response.url()).pathname === `/api/usuarios/${id}`,
+  );
+  await dialog.getByRole('button', { name: 'Desactivar cuenta' }).click();
+  expect((await deactivation).status()).toBe(200);
+  await expect(dialog.getByRole('button', { name: 'Activar cuenta' })).toBeVisible();
+  const failedLogin = await request.post('/api/auth/login', { data: { email: account.email, password: replacement } });
+  await recordContract('HTTP-inactive-account-login', 'POST', '/api/auth/login', 'LECTOR', 'account inactive', failedLogin, [401]);
 });
 
 test('a Juzgado viewer loses inherited access to the same document URL after revocation', async ({ page, request }) => {

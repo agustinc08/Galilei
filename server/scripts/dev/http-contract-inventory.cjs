@@ -6,11 +6,35 @@ const ts = require('typescript');
 const project = path.resolve(__dirname, '../..');
 const source = path.join(project, 'src');
 const http = new Set(['Get', 'Post', 'Put', 'Patch', 'Delete', 'Options', 'Head', 'All']);
-const args = process.argv.slice(2);
-if (args.length !== 0 && (args.length !== 2 || args[0] !== '--openapi')) {
-  throw new Error('Uso: node scripts/dev/http-contract-inventory.cjs [--openapi archivo.json]');
+const inputs = new Map();
+for (let index = 2; index < process.argv.length; index += 2) {
+  const flag = process.argv[index];
+  const filename = process.argv[index + 1];
+  if (!['--openapi', '--playwright'].includes(flag) || !filename || inputs.has(flag)) {
+    throw new Error('Uso: node scripts/dev/http-contract-inventory.cjs [--openapi archivo.json] [--playwright report.json]');
+  }
+  inputs.set(flag, JSON.parse(readFileSync(filename, 'utf8')));
 }
-const openApi = args.length ? JSON.parse(readFileSync(args[1], 'utf8')) : null;
+const openApi = inputs.get('--openapi');
+
+function collectCases(suites) {
+  const cases = suites.flatMap((suite) => [
+    ...collectCases(suite.suites ?? []),
+    ...(suite.specs ?? []).flatMap((spec) => spec.tests.flatMap((test) =>
+      test.results.filter((result) => result.status === 'passed').flatMap((result) =>
+        result.attachments.filter((item) => item.name === 'http-contract').map((item) => {
+          const json = Buffer.from(item.body, 'base64').toString('utf8');
+          return { ...JSON.parse(json), test: spec.title };
+        }),
+      ),
+    )),
+  ]);
+  return cases;
+}
+
+const report = inputs.get('--playwright');
+const cases = report ? collectCases(report.suites) : [];
+if (report && cases.length === 0) throw new Error('El reporte no contiene casos HTTP aprobados.');
 
 function decorators(node) {
   return new Map((ts.getDecorators(node) ?? []).flatMap(({ expression }) => {
@@ -71,6 +95,19 @@ function routeInventory() {
     }
   }
   routes.sort((a, b) => a.url.localeCompare(b.url) || a.method.localeCompare(b.method));
+  const byOperation = new Map(routes.map((route) => [`${route.method} ${route.url}`, route]));
+  if (report) {
+    const ids = new Set();
+    for (const route of routes) route.executedCases = [];
+    for (const observed of cases) {
+      const route = byOperation.get(`${observed.method} ${observed.route}`);
+      if (!route || ids.has(observed.id) || !observed.expected.includes(observed.observed)) {
+        throw new Error(`Evidencia HTTP inválida: ${observed.id}`);
+      }
+      route.executedCases.push(observed);
+      ids.add(observed.id);
+    }
+  }
   return { controllerFiles: controllers.length, routes };
 }
 

@@ -24,6 +24,21 @@ La revisión estática del traslado de documentos personales encontró que las c
 
 Los casos registran el código observado junto a cada `http-contract` en el reporte de Playwright. La matriz previa de Juzgado, revocación, sesión y protección de administradores sigue activa. La cobertura de recursos archivados y de todas las operaciones protegidas continúa por comprobar.
 
+### Parche 2 — HTTP y navegador
+
+El inventario OpenAPI existente incorpora las operaciones ejecutadas que Playwright identifica por método y plantilla. El reporte rechaza identificadores duplicados, operaciones inexistentes o resultados fuera del contrato esperado. Los endpoints sin casos asociados siguen visibles. La ausencia de un caso asociado indica falta de evidencia en el inventario, incluso si otra suite ejercita esa ruta.
+
+| Caso | Contrato | Comprobación |
+| --- | --- | --- |
+| `HTTP-upload-size` y `HTTP-upload-recovery` | 413 y 201 | Límite de un MiB en el proceso efímero de navegador, seguido de una carga válida |
+| `HTTP-download-range-invalid` y `HTTP-download-range` | 416 y 206 | Tamaño total en `Content-Range` y bytes exactos para un rango válido |
+| `HTTP-download-quota` | 429 | Cuota TEST de ocho solicitudes y `Retry-After` |
+| `HTTP-user-required-fields` y `HTTP-inactive-account-login` | 400 y 401 | Payload ordinario inválido y acceso a una cuenta sintética desactivada |
+| `health-http.spec.ts` | 503, 200 y 500 | Fallos controlados vía dependencias de prueba sobre controladores HTTP reales y filtro de excepciones |
+| 204 | Sin caso aplicable identificado | Los controladores revisados devuelven su representación o confirmación. Se conserva el contrato vigente. |
+
+Se incorpora administración de usuarios en Chromium móvil con preferencia oscura, foco de diálogo y retorno por Escape, restablecimiento, revocación y deshabilitación vía API real. Alcance restante incluye las pantallas y perfiles todavía ausentes de esta matriz.
+
 | Prioridad | Hallazgo | Corrección y regresión |
 | --- | --- | --- |
 | P0 | La revisión acotada carece de hallazgos confirmados | La cobertura que falta está indicada en la tabla de gates. |

@@ -11,6 +11,7 @@ export BJC_CORPUS_STORAGE_PATH="$root/browser-storage"
 export BJC_E2E_RUNTIME_ROOT="$root" BJC_E2E_CREDENTIALS_PATH="$SPRINT10_CREDENTIALS_PATH"
 export PORT=4618 BJC_API_BIND_HOST=127.0.0.1 FRONTEND_URL=http://127.0.0.1:4619
 export JWT_EXPIRES_IN=20s
+export BJC_DOCUMENT_UPLOAD_BATCH_MIB=1 API_RATE_LIMIT_DOWNLOAD_MAX=8
 node scripts/dev/hosted-search-rebuild.cjs browser
 node dist/src/main.js > "$root/browser-api.log" 2>&1 &
 api_pid=$!
@@ -20,17 +21,19 @@ if ! curl --retry 30 --retry-delay 1 --retry-connrefused --max-time 5 --fail --s
   exit 1
 fi
 curl --fail --silent --show-error http://127.0.0.1:4618/api/docs-json > "$root/openapi.json"
-node scripts/dev/http-contract-inventory.cjs --openapi "$root/openapi.json" > "$root/http-inventory.json"
+pnpm --filter front exec playwright test --config playwright.certification.config.ts
+node scripts/dev/http-contract-inventory.cjs --openapi "$root/openapi.json" \
+  --playwright "$root/e2e-artifacts/report.json" > "$root/http-inventory.json"
 cp -- "$root/http-inventory.json" "${RUNNER_TEMP:?}/galilei-http-contract-inventory.json"
 node -e '
   const { controllerFiles, routes } = require(process.argv[1]);
   console.log("HOSTED_HTTP_INVENTORY", JSON.stringify({
     controllerFiles, declaredOperations: routes.length,
     documentedRuntimeOperations: routes.filter((route) => route.inRuntimeOpenApi).length,
+    observedOperations: routes.filter((route) => route.executedCases.length).length,
   }));
 ' "$root/http-inventory.json"
-pnpm --filter front exec playwright test --config playwright.certification.config.ts
 node -e '
   const { stats } = require(process.argv[1]);
-  if (stats.expected !== 7 || stats.skipped || stats.unexpected || stats.flaky) process.exit(1);
+  if (stats.expected !== 9 || stats.skipped || stats.unexpected || stats.flaky) process.exit(1);
 ' "$root/e2e-artifacts/report.json"
