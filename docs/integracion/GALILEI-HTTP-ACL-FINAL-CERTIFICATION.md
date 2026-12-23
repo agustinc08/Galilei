@@ -19,6 +19,8 @@ La exportación de evidencia ocurre antes del gate para que las brechas puedan r
 
 La ejecución diagnóstica de `40a198e` llegó a las once pruebas de navegador. Diez pasaron. La solicitud de validación de Institutos hecha desde el cliente HTTP de Playwright llevaba cookie y carecía del origen que envía el navegador. El guard devolvió el 403 esperado para ese contexto. La prueba de formulario en Chromium conserva la sesión por cookie. Las entradas inválidas se comprueban por el canal API autenticado con bearer para llegar al DTO. El mismo corte aprobó OCR, restauración y rollback. [Log diagnóstico](https://github.com/agustinc08/Galilei/actions/runs/51377581803/job/158738539683)
 
+En `cdca5e5`, las doce pruebas compartían una IP de loopback y las últimas dos agotaron el cupo compartido de 30 accesos por minuto. El proceso API creado para Chromium usa un presupuesto TEST de 60 accesos por minuto para ese conjunto sintético. Se mantienen el límite de descargas comprobado con 429, la expiración de sesión y la configuración de la aplicación fuera del runner. Ese corte publicó 87 operaciones con evidencia HTTP real y 26 protegidas con alguna decisión ACL observada. [Ejecución diagnóstica](https://github.com/agustinc08/Galilei/actions/runs/51380011253/job/158747205053), [inventario diagnóstico](https://github.com/agustinc08/Galilei/actions/runs/51380011253/artifacts/17683163607)
+
 ## Alcance pendiente
 
 ### Hallazgos P2 reproducidos

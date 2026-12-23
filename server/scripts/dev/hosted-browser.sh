@@ -11,6 +11,8 @@ export BJC_CORPUS_STORAGE_PATH="$root/browser-storage"
 export BJC_E2E_RUNTIME_ROOT="$root" BJC_E2E_CREDENTIALS_PATH="$SPRINT10_CREDENTIALS_PATH"
 export PORT=4618 BJC_API_BIND_HOST=127.0.0.1 FRONTEND_URL=http://127.0.0.1:4619
 export JWT_EXPIRES_IN=20s
+# All synthetic browser sessions share the runner's loopback address.
+export API_RATE_LIMIT_AUTH_MAX=60
 export BJC_DOCUMENT_UPLOAD_BATCH_MIB=1 API_RATE_LIMIT_DOWNLOAD_MAX=8
 node scripts/dev/hosted-search-rebuild.cjs browser
 node dist/src/main.js > "$root/browser-api.log" 2>&1 &
