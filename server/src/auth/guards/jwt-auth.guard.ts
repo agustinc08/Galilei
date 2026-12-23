@@ -1,9 +1,11 @@
 import { ExecutionContext, Injectable } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { AuthGuard } from '@nestjs/passport';
+import { ExtractJwt } from 'passport-jwt';
 import { IS_PUBLIC_KEY } from '../constants';
 import type { Request } from 'express';
 import { assertBrowserOrigin, browserSessionToken } from '../browser-session';
+const readBearerToken = ExtractJwt.fromAuthHeaderAsBearerToken();
 
 @Injectable()
 export class JwtAuthGuard extends AuthGuard('jwt') {
@@ -22,7 +24,7 @@ export class JwtAuthGuard extends AuthGuard('jwt') {
     }
     const request = context.switchToHttp().getRequest<Request>();
     if (
-      !request.headers.authorization &&
+      !readBearerToken(request) &&
       browserSessionToken(request) &&
       !['GET', 'HEAD', 'OPTIONS'].includes(request.method)
     )

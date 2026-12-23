@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+set -euo pipefail
+[[ "${GITHUB_ACTIONS:-}" == true && "${RUNNER_ENVIRONMENT:-}" == github-hosted ]]
+[[ "${OPENSEARCH_NODE:?}" == 'http://127.0.0.1:19239' ]]
+[[ "${DATABASE_URL:?}" =~ ^postgresql://bjc_dev:([0-9a-f]+)@127\.0\.0\.1:55435/galilei_page_aware_suite9_fresh$ ]]
+export PGPASSWORD="${BASH_REMATCH[1]}"
+restore_url="${DATABASE_URL%/*}/galilei_page_aware_suite9_from39"
+root="$(realpath "${BJC_QA_ROOT:?}")"
+[[ "$root" == "$(realpath "${RUNNER_TEMP:?}")"/galilei-test.* ]]
+pg=/usr/lib/postgresql/16/bin
+src=galilei_page_aware_suite9_fresh
+dst=galilei_page_aware_suite9_from39
+args=(-h 127.0.0.1 -p 55435 -U bjc_dev)
+sql() { "$pg/psql" "${args[@]}" -X -v ON_ERROR_STOP=1 -At -d "$@"; }
+[[ "$(sql "$src" -c "SELECT current_setting('data_directory')")" == "$root/pgdata" ]]
+drill="$(mktemp -d "$root/drill.XXXXXXXX")"
+original="$root/storage/backup-fixture.txt"
+printf 'Galilei synthetic recovery fixture\n' > "$original"
+sha="$(sha256sum "$original" | cut -d ' ' -f1)"
+storage_key="${sha:0:2}/$sha.txt"
+mkdir -p "$root/storage/${sha:0:2}"
+mv -- "$original" "$root/storage/$storage_key"
+original="$root/storage/$storage_key"
+sql "$src" -v "sha=$sha" -v "bytes=$(wc -c < "$original")" <<'SQL'
+INSERT INTO "CorpusDocument" (id, title, "searchText", visibility, status, "updatedAt")
+VALUES ('hosted-backup-fixture', 'Synthetic recovery fixture', 'synthetic recovery fixture', 'PUBLIC', 'INDEXED', CURRENT_TIMESTAMP);
+CREATE TABLE hosted_backup_fixture (id text PRIMARY KEY REFERENCES "CorpusDocument"(id), checksum text NOT NULL);
+INSERT INTO hosted_backup_fixture VALUES ('hosted-backup-fixture', :'sha');
+INSERT INTO "CorpusDocumentFile" (id, "documentId", "storageKey", "originalFilename", "mimeType", "sizeBytes", sha256)
+VALUES ('hosted-backup-file', 'hosted-backup-fixture', left(:'sha', 2) || '/' || :'sha' || '.txt', 'fixture.txt', 'text/plain', :'bytes'::bigint, :'sha');
+SQL
+node scripts/dev/hosted-search-rebuild.cjs
+started=$SECONDS
+"$pg/pg_dump" "${args[@]}" -Fc --no-owner --no-acl -f "$drill/database.dump" "$src"
+(cd "$drill" && sha256sum database.dump > database.sha256; sha256sum -c database.sha256)
+mkdir -p "$drill/restored-storage/${sha:0:2}"
+cp "$original" "$drill/restored-storage/$storage_key"
+"$pg/createdb" "${args[@]}" "$dst"
+"$pg/pg_restore" "${args[@]}" --exit-on-error --no-owner --no-acl -d "$dst" "$drill/database.dump"
+[[ "$(sql "$dst" -c 'SELECT f.sha256 FROM hosted_backup_fixture h JOIN "CorpusDocumentFile" f ON f."documentId"=h.id AND f.sha256=h.checksum')" == "$(sha256sum "$drill/restored-storage/$storage_key" | cut -d ' ' -f1)" ]]
+if sql "$dst" -c "INSERT INTO hosted_backup_fixture VALUES ('missing','invalid')" >/dev/null 2>&1; then
+  echo 'Restored foreign key was not enforced'; exit 1
+fi
+DATABASE_URL="$restore_url" BJC_CORPUS_STORAGE_PATH="$drill/restored-storage" node scripts/dev/hosted-search-rebuild.cjs restored
+before="$(curl -fsS "$OPENSEARCH_NODE/galilei-ci-active/_doc/hosted-backup-fixture" | jq -c '._source | {title,visibility,canonicalSearchText}')"
+after="$(curl -fsS "$OPENSEARCH_NODE/galilei-ci-restore-active/_doc/hosted-backup-fixture" | jq -c '._source | {title,visibility,canonicalSearchText}')"
+[[ -n "$before" && "$before" == "$after" ]]
+echo "HOSTED_FULL_RESTORE=PASS elapsed_seconds=$((SECONDS - started))"

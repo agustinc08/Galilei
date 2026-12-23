@@ -21,7 +21,7 @@ import {
   ApiTags,
 } from '@nestjs/swagger';
 import type { Request, Response } from 'express';
-import { open } from 'node:fs/promises';
+import { open, type FileHandle } from 'node:fs/promises';
 import { basename } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { ROLES } from '../auth/constants';
@@ -38,7 +38,7 @@ import {
 
 const verifiedStorage = new LocalDocumentStorageAdapter();
 async function sendPdfFile(req: Request, res: Response, absolutePath: string) {
-  let handle;
+  let handle: FileHandle | undefined;
   let size: number;
   const contentHash = /^([a-f0-9]{64})\.pdf$/u.exec(
     basename(absolutePath),

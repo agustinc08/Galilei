@@ -65,9 +65,20 @@ async function main() {
       '--experimental-vm-modules', 'node_modules/jest/bin/jest.js', '--runInBand',
       '--testTimeout=300000', '--testPathIgnorePatterns=NEVER_MATCH_HOSTED',
       '--runTestsByPath', byName.get(name),
-    ], { stdio: 'inherit', env: { ...env, [toggle.split(':')[0]]: '1', OCR_ENABLED: 'true', BJC_OCR_QUEUE_NAME: 'hosted-test' } });
+    ], {
+      stdio: 'inherit',
+      timeout: 150_000,
+      killSignal: 'SIGKILL',
+      env: { ...env, [toggle.split(':')[0]]: '1', OCR_ENABLED: 'true', BJC_OCR_QUEUE_NAME: 'hosted-test' },
+    });
+    if (result.error) console.error('HOSTED_SUITE_PROCESS_ERROR %s %s', name, result.error.code ?? result.error.message);
     console.log('HOSTED_SUITE %s %s', name, result.status === 0 ? 'PASS_PROCESS' : 'FAIL');
     if (result.status !== 0) failures += 1;
+  }
+  try {
+    execFileSync('bash', ['scripts/dev/hosted-backup-drill.sh'], { stdio: 'inherit', env });
+  } catch {
+    failures += 1;
   }
   process.exitCode = failures ? 1 : 0;
 }

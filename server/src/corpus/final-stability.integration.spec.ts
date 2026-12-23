@@ -290,6 +290,11 @@ describe('Final stability · native isolated PostgreSQL', () => {
       .post('/auth/logout')
       .set('Sec-Fetch-Site', 'same-site')
       .expect(403);
+    await browser
+      .post('/auth/logout')
+      .set('Authorization', 'Basic ignored')
+      .set('Sec-Fetch-Site', 'same-site')
+      .expect(403);
     await browser.get('/auth/me').expect(200);
     await browser
       .post('/auth/logout')

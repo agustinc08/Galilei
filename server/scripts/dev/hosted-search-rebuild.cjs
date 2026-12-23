@@ -10,8 +10,11 @@ async function rebuild() {
   }
   const client = new Client({ node: process.env.OPENSEARCH_NODE });
   const repository = new OpenSearchDocumentRepository();
+  const restored = process.argv[2] === 'restored';
   try {
-    const result = await new OpenSearchIndexService(client, repository, 'galilei-ci-active', 'galilei-ci', 3).rebuild();
+    const alias = restored ? 'galilei-ci-restore-active' : 'galilei-ci-active';
+    const prefix = restored ? 'galilei-ci-restore' : 'galilei-ci';
+    const result = await new OpenSearchIndexService(client, repository, alias, prefix, 3).rebuild();
     console.log('HOSTED_INDEX_REBUILD=PASS', result);
   } finally {
     await repository.close();
