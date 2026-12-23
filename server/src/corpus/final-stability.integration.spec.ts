@@ -1,7 +1,8 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { fork } from 'node:child_process';
 import { once } from 'node:events';
-import { readFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rmdir, unlink, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import {
   BadRequestException,
@@ -723,13 +724,36 @@ describe('Final stability · native isolated PostgreSQL', () => {
           workers[1].processNextForTest(interrupted.id),
         ).resolves.toBe(true);
 
-        await prisma.corpusOcrJob.update({
-          where: { id: timeout.id },
-          data: { timeoutMs: 1 },
-        });
-        await expect(workers[0].processNextForTest(timeout.id)).resolves.toBe(
-          true,
+        const faultDir = await mkdtemp(
+          join(nativeProcessor.config.tempDir, 'corpus-ocr-fault-'),
         );
+        const rendererPath = join(faultDir, 'pdftoppm-stalled');
+        await writeFile(
+          rendererPath,
+          '#!/bin/sh\nif [ "$1" = "-v" ]; then exec pdftoppm -v; fi\nexec sleep 5\n',
+          { flag: 'wx', mode: 0o700 },
+        );
+        try {
+          await prisma.corpusOcrJob.update({
+            where: { id: timeout.id },
+            data: { timeoutMs: 1000 },
+          });
+          const stalledProcessor = new LocalPdfOcrProcessor({
+            ...nativeProcessor.config,
+            rendererPath,
+          });
+          expect(stalledProcessor.identity()).toBe(nativeProcessor.identity());
+          const stalledWorker = new CorpusOcrWorkerService(
+            prisma,
+            stalledProcessor,
+          );
+          await expect(
+            stalledWorker.processNextForTest(timeout.id),
+          ).resolves.toBe(true);
+        } finally {
+          await unlink(rendererPath);
+          await rmdir(faultDir);
+        }
         await expect(
           prisma.corpusOcrJob.findUniqueOrThrow({ where: { id: timeout.id } }),
         ).resolves.toMatchObject({
