@@ -4,8 +4,9 @@
 
 - Repositorio `agustinc08/Galilei`. Publicación limitada a `feature/galilei-final-stability-certification` desde el clon de certificación `~/Desktop/Galilei-certificacion`.
 - Base de partida `2a5c8545adaef8dc8620f2d1aefb99ce266a0f46`. Tenía 28 commits propios respecto de `dev`, sin commits de `dev` pendientes de incorporar. La comparación con `dev` abarcaba 85 archivos. [CI de partida](https://github.com/agustinc08/Galilei/actions/runs/51345226827)
+- SHA funcional definitivo `f1807690932b4ee69c7de7da3cadc81acb211e44`. Cinco trabajos aprobados, con worktree limpio y coincidencia del SHA local y remoto. [CI del SHA funcional](https://github.com/agustinc08/Galilei/actions/runs/51358374960)
 - Referencias protegidas `main` en `83947656420a9d6f6c3cfb12b353eb7f2c293a28` y `dev` en `b8cafc47a1fc0129466ad3b4474158477415ccc8`.
-- `Galilei CI` es el único workflow activo. Los cinco trabajos usan runners hospedados por GitHub y permiso `contents: read`. El trabajo real exige un push a esta rama. PostgreSQL, OpenSearch, API y proxy escuchan en loopback, con credenciales descartables y rutas bajo el directorio temporal del runner. El workflow publica únicamente el inventario de rutas y usa datos sintéticos.
+- `Galilei CI` es el único workflow activo. Los cinco trabajos usan runners hospedados por GitHub y permiso `contents: read`. El trabajo real exige un push a esta rama. PostgreSQL, OpenSearch, API y proxy escuchan en loopback, con credenciales descartables y rutas bajo el directorio temporal del runner. El workflow conserva el inventario de rutas y capturas con datos sintéticos.
 
 La referencia de recuperación es el SHA de partida. La candidata funcional, la corrida y las pruebas de este corte se registran en [estabilización TEST](GALILEI-FINAL-STABILITY-TEST.md). Para identificar la revisión de entrega que contiene este informe, usar `git log -1 --format=%H -- docs/integracion/GALILEI-MAINTENANCE-CERTIFICATION.md` en esta rama y consultar la corrida asociada a ese SHA. La decisión de uso institucional está documentada en [preparación institucional](GALILEI-INSTITUTIONAL-READINESS.md).
 
@@ -93,7 +94,7 @@ Las diez omisiones del trabajo backend incluyen seis casos que se ejecutan en el
 | `FRONTEND_TESTS` | `PASS` | 64 pruebas de Node y 29 Playwright de investigación, con TypeScript, ESLint y build. |
 | `REAL_INTEGRATION_TESTS` | `PASS` | 52 pruebas en 14 suites, más nueve del adaptador PostgreSQL, en el TEST de PostgreSQL 16, OpenSearch V4 y OCR nativo. |
 | `REAL_E2E_TESTS` | `PASS` | Cinco recorridos con frontend compilado, Chromium, backend, cookies, PostgreSQL, storage y V4. |
-| `VISUAL_TESTS` | `PARTIAL` | Once resoluciones para rutas públicas, muestras de navegación y dependencias en varias resoluciones, y visor real móvil. Falta el relevamiento de todas las pantallas y roles. |
+| `VISUAL_TESTS` | `PARTIAL` | 57/57 de la ampliación visual con API simulada, once resoluciones en rutas públicas, navegación y dependencias, y visor real móvil. Falta el relevamiento de todas las pantallas y roles con servicios reales. [Evidencia visual](https://github.com/agustinc08/Galilei/actions/runs/51358374960/artifacts/17672842982) |
 | `ACL_CERTIFICATION` | `PARTIAL` | Seis roles globales en una matriz acotada, escenarios independientes por membresía y revocación. Quedan combinaciones de permiso por recurso y operación. |
 | `HTTP_VALIDATION` | `PARTIAL` | Inventario estático cruzado con OpenAPI y pruebas reales de validación, sesión, rol, rangos y límites. Falta matriz completa por ruta y clase de error. |
 | `SESSION_SECURITY` | `PASS_TEST_SCOPE` | Cookie del mismo origen, expiración y revocación de sesión en los perfiles ensayados. |
@@ -107,11 +108,11 @@ Las diez omisiones del trabajo backend incluyen seis casos que se ejecutan en el
 | `RESIDUAL_RISK_STATUS` | `PENDING_ACCEPTANCE` | Herramientas nativas de SQLite. [Auditoría de dependencias](GALILEI-FINAL-STABILITY-DEPENDENCIES.md) |
 | `SYNTHETIC_SEARCH_CERTIFICATION` | `PASS_TEST_SCOPE` | PostgreSQL y SQLite con fixtures y V4 con paridad de fuentes. |
 | `HISTORICAL_CORPUS_PARITY` | `PENDING_EXTERNAL` | Cuatro casos exigen corpus histórico autorizado. |
-| `FULL_BACKUP_RESTORE_TEST` | `PASS_TEST_SCOPE` | Dump, storage, hashes, FK, ACL, cola, OCR y alias V4 en TEST. PostgreSQL restaurado en clúster independiente en cinco segundos para este fixture. |
+| `FULL_BACKUP_RESTORE_TEST` | `PASS_TEST_SCOPE` | Dump, storage, hashes, FK, ACL, cola, OCR y alias V4 en TEST. PostgreSQL restaurado en clúster independiente en cuatro segundos para este fixture. |
 | `SAFE_ROLLBACK_TEST` | `PASS_TEST_SCOPE` | Candidata y referencia compiladas contra los datos restaurados. Validación de esquema, API, login y Mis documentos desde Chromium. |
 | `PERFORMANCE_CERTIFICATION` | `PARTIAL` | Percentiles, conteos, planes y métricas del cliente en el benchmark sintético. Falta telemetría integrada por servicio y concurrencia representativa. |
 | `CAPACITY_500_USERS` | `CAPACITY_NOT_CERTIFIED` | Falta entorno dedicado y representativo. |
-| `GITHUB_CI` | `VERIFICAR_SHA_DE_ENTREGA` | Los trabajos se verifican por SHA. El último código funcional medido en `84c8254` pasó los cuatro trabajos no visuales y obtuvo 56/57 en la suite visual ampliada. La corrección del último caso se verifica en la corrida de entrega. [Corridas de la rama](https://github.com/agustinc08/Galilei/actions/workflows/ci.yml?query=branch%3Afeature%2Fgalilei-final-stability-certification) |
+| `GITHUB_CI` | `PASS` | Cinco trabajos en `f180769`. La revisión que publica este informe tiene su propia corrida vinculada al commit documental. [CI del SHA funcional](https://github.com/agustinc08/Galilei/actions/runs/51358374960), [corridas de la rama](https://github.com/agustinc08/Galilei/actions/workflows/ci.yml?query=branch%3Afeature%2Fgalilei-final-stability-certification) |
 | `DOCUMENTATION_STATUS` | `COMPLETE_FOR_HANDOFF` | Informe TEST, auditoría de dependencias, runbook y criterios institucionales enlazados. |
 | `MAINTENANCE_READINESS` | `CONDITIONAL` | Candidata publicable en la rama autorizada. Los gates técnicos parciales requieren más evidencia para `READY`. |
 | `TEST_STABILITY_STATUS` | `PARTIAL` | Las regresiones ensayadas y sus límites se registran por separado. |
@@ -122,6 +123,6 @@ Las diez omisiones del trabajo backend incluyen seis casos que se ejecutan en el
 | `MAIN_UNCHANGED` | `YES` | SHA protegido registrado al inicio. Verificación remota en el cierre. |
 | `DEV_UNCHANGED` | `YES` | SHA protegido registrado al inicio. Verificación remota en el cierre. |
 | `NO_DEPLOYMENT_EXECUTED` | `YES` | Workflow de validación, sin jobs de despliegue. |
-| `WORKTREE_CLEAN` | `SEE_CLOSING_CHECK` | Verificación con `git status --porcelain` después de publicar. |
+| `WORKTREE_CLEAN` | `YES` | `git status --porcelain` vacío al verificar el SHA funcional. |
 
 La siguiente ronda técnica debe completar las matrices ACL, HTTP y visual, y certificar el cambio de dependencias nativas. Los ensayos y la recuperación se reproducen con [el runbook](GALILEI-MAINTENANCE.md).

@@ -2,6 +2,18 @@
 
 ## Cierre de mantenimiento
 
+El SHA funcional definitivo `f1807690932b4ee69c7de7da3cadc81acb211e44` aprobó los cinco trabajos. Pasaron 779 pruebas backend ordinarias, 64 pruebas frontend, 52 integraciones en 14 suites, nueve casos del adaptador PostgreSQL, cinco Playwright reales y 110 casos con API simulada, incluidos los 57 de la matriz visual ampliada. El navegador confirmó el canvas visible y con contenido en la secuencia OCR de páginas 1, 2, 1, 7 y 1 tras recargar. La restauración del fixture tomó cuatro segundos y ambos builds recuperados aprobaron su comprobación de sesión y uso. [CI definitivo](https://github.com/agustinc08/Galilei/actions/runs/51358374960), [inventario HTTP](https://github.com/agustinc08/Galilei/actions/runs/51358374960/artifacts/17673957450), [evidencia visual](https://github.com/agustinc08/Galilei/actions/runs/51358374960/artifacts/17672842982)
+
+| Documentos | Muestras | p95 de partida (ms) | p50 definitivo (ms) | p95 definitivo (ms) | p99 definitivo (ms) |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 100 | 10 | 8,0 | 6,9 | 10,7 | 10,7 |
+| 500 | 10 | 8,9 | 8,5 | 9,7 | 9,7 |
+| 1.000 | 30 | 11,5 | 11,5 | 13,1 | 13,7 |
+| 5.000 | 30 | 32,6 | 40,5 | 43,0 | 43,4 |
+| 10.000 | 10 | 95,1 | 93,1 | 94,7 | 94,7 |
+
+Los totales fueron exactos para los cinco tamaños. El pool de búsqueda tenía una o dos conexiones ociosas y cero en espera al tomar las muestras. CPU y RSS describen el proceso Node de prueba. Las mediciones entre corridas variaron y la topología y la carga institucional permanecen fuera de este ensayo. [Rendimiento en el SHA definitivo](https://github.com/agustinc08/Galilei/actions/runs/51358374960/job/158671934106)
+
 El sprint de mantenimiento parte de `2a5c8545adaef8dc8620f2d1aefb99ce266a0f46`. Corrige permisos concurrentes de membresía y escrituras tardías de OCR, añade un escenario real de revocación en Juzgado, genera el inventario HTTP de Nest y ensaya restauración en un segundo clúster PostgreSQL con la referencia y la candidata. La simulación de retención cubre corte UTC, exclusiones y rollback sin política de borrado activa. [CI de partida](https://github.com/agustinc08/Galilei/actions/runs/51345226827), [certificación y gates](GALILEI-MAINTENANCE-CERTIFICATION.md)
 
 La corrida intermedia de `5be6d46f1e5b38c868f1135364da172ec043d620` aprobó PostgreSQL, V4 y OCR reales. El trabajo de validación backend detectó que un wrapper de prueba perdía el tipo del procesador por usar `bind`. El wrapper se corrigió y la validación backend aprobó en `9fb847eb6eccab8a2e1ba2dadb99a3843f486df8`. Con el lockfile actualizado, la corrida local Windows con tareas simultáneas agotó el tiempo del setup SQLite de 614 inserciones autocommit. La suite dirigida aprobó 10/10. El fixture ahora confirma la carga en una sola transacción y conservó sus diez casos. [Corrida intermedia](https://github.com/agustinc08/Galilei/actions/runs/51348389149), [corrida posterior](https://github.com/agustinc08/Galilei/actions/runs/51350164856)
