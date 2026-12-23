@@ -17,6 +17,8 @@ Playwright conserva los recorridos previos, registra decisiones de los seis role
 
 La exportación de evidencia ocurre antes del gate para que las brechas puedan revisarse incluso cuando el job falle por cobertura. [Corridas de la rama](https://github.com/agustinc08/Galilei/actions/workflows/ci.yml?query=branch%3Afeature%2Fgalilei-final-stability-certification)
 
+La ejecución diagnóstica de `40a198e` llegó a las once pruebas de navegador. Diez pasaron. La solicitud de validación de Institutos hecha desde el cliente HTTP de Playwright llevaba cookie y carecía del origen que envía el navegador. El guard devolvió el 403 esperado para ese contexto. La prueba de formulario en Chromium conserva la sesión por cookie. Las entradas inválidas se comprueban por el canal API autenticado con bearer para llegar al DTO. El mismo corte aprobó OCR, restauración y rollback. [Log diagnóstico](https://github.com/agustinc08/Galilei/actions/runs/51377581803/job/158738539683)
+
 ## Alcance pendiente
 
 ### Hallazgos P2 reproducidos

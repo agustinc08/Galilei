@@ -465,7 +465,7 @@ test('a Juzgado viewer loses inherited access to the same document URL after rev
   await expect(page.getByLabel('Texto extraído del documento')).toHaveCount(0);
 });
 
-test('operator proposes a legal institute, filters the catalog and sees it after reload', async ({ page }) => {
+test('operator proposes a legal institute, filters the catalog and sees it after reload', async ({ page, request }) => {
   const route = '/api/institutos-juridicos';
   const name = 'Voz sintética de certificación ' + randomUUID();
   await page.setViewportSize({ width: 390, height: 844 });
@@ -491,7 +491,10 @@ test('operator proposes a legal institute, filters the catalog and sees it after
   const detail = await page.request.get(`${route}/${id}`);
   await recordContract('ACL-institute-operator-detail', 'GET', `${route}/{id}`, 'OPERADOR', 'rol editorial', detail, [200]);
   expect(await detail.json()).toMatchObject({ data: { id, nombre: name, activo: false } });
-  const invalid = await page.request.post(route, { data: { nombre: null, campoInesperado: true } });
+  const operator = await apiSession(request, 'operator');
+  const invalid = await request.post(route, {
+    headers: operator.headers, data: { nombre: null, campoInesperado: true },
+  });
   await recordContract('HTTP-institute-required-fields', 'POST', route, 'OPERADOR', 'rol editorial', invalid, [400]);
 });
 
@@ -572,15 +575,16 @@ test('Digesto creates a catalog collection from its mobile form and validates th
   const detail = await page.request.get(`${route}/${id}`);
   await recordContract('ACL-digesto-collection-detail', 'GET', `${route}/{id}`, 'DIGESTO', 'editor de catálogos', detail, [200]);
   expect(await detail.json()).toMatchObject({ id, name, total: 0, documents: [] });
+  const digesto = await apiSession(request, 'digesto');
   for (const resource of ['collections', 'topics', 'tags']) {
     const operation = `${base}/${resource}`;
     await recordContract(`HTTP-digesto-invalid-${resource}`, 'POST', operation, 'DIGESTO', 'editor de catálogos',
-      await page.request.post(operation, { data: { name: null } }), [400]);
+      await request.post(operation, { headers: digesto.headers, data: { name: null } }), [400]);
   }
   for (const resource of ['topics', 'tags']) {
     const operation = `${base}/${resource}`;
     const label = `${resource} ${name}`;
-    const item = await page.request.post(operation, { data: { name: label } });
+    const item = await request.post(operation, { headers: digesto.headers, data: { name: label } });
     await recordContract(`ACL-digesto-create-${resource}`, 'POST', operation, 'DIGESTO', 'editor de catálogos', item, [201]);
     const listed = await page.request.get(operation);
     await recordContract(`ACL-digesto-list-${resource}`, 'GET', operation, 'DIGESTO', 'editor de catálogos', listed, [200]);
