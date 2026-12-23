@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Body,
   Controller,
   Delete,
@@ -16,22 +17,23 @@ import {
 import { FilesInterceptor } from '@nestjs/platform-express';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import type { Response } from 'express';
-import {
-  WorkspaceRole,
-  WorkspaceVisibilityScope,
-} from '../generated/prisma/client';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { Roles } from '../auth/decorators/roles.decorator';
 import { ROLES } from '../auth/constants';
 import type { AuthenticatedUser } from '../auth/types/authenticated-user.type';
 import { CorpusDocumentAccessService } from './corpus-document-access.service';
 import { WorkspaceDocumentService } from './workspace-document.service';
-import { MakeDocumentPersonalDto } from './document-visibility.dto';
+import {
+  MakeDocumentPersonalDto,
+  MoveWorkspaceDocumentDto,
+} from './document-visibility.dto';
 import {
   CreateWorkspaceDto,
   CreateWorkspaceFolderDto,
+  ManageWorkspaceMemberDto,
   RenameDocumentFolderDto,
   SetWorkspaceActiveDto,
+  SetWorkspaceFolderAccessDto,
 } from './workspace-administration.dto';
 
 import {
@@ -144,12 +146,7 @@ export class WorkspaceDocumentController {
     @Param('workspaceId') workspaceId: string,
     @Param('folderId') folderId: string,
     @CurrentUser() user: AuthenticatedUser,
-    @Body()
-    body: {
-      userIds?: number[];
-      visibilityScope?: WorkspaceVisibilityScope;
-      confirmAccessChange?: boolean;
-    },
+    @Body() body: SetWorkspaceFolderAccessDto,
   ) {
     return this.workspaces.setRestrictedFolderMembers(
       workspaceId,
@@ -224,8 +221,7 @@ export class WorkspaceDocumentController {
     @Param('workspaceId') workspaceId: string,
     @Param('id') id: string,
     @CurrentUser() user: AuthenticatedUser,
-    @Body()
-    body: { folderId?: string | null; confirmVisibilityChange?: boolean },
+    @Body() body: MoveWorkspaceDocumentDto,
   ) {
     return this.workspaces.moveDocument(
       workspaceId,
@@ -467,7 +463,7 @@ export class WorkspaceDocumentController {
   upsertMember(
     @Param('workspaceId') workspaceId: string,
     @CurrentUser() user: AuthenticatedUser,
-    @Body() body: { userId: number; role: WorkspaceRole; active?: boolean },
+    @Body() body: ManageWorkspaceMemberDto,
   ) {
     return this.workspaces.manageMember(workspaceId, user, body);
   }
@@ -490,6 +486,18 @@ export class WorkspaceDocumentController {
 }
 
 function positiveInt(value: string | undefined, fallback: number) {
+  if (value === undefined) return fallback;
   const parsed = Number(value);
-  return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : fallback;
+  if (
+    typeof value !== 'string' ||
+    !/^\d+$/u.test(value) ||
+    !Number.isSafeInteger(parsed) ||
+    parsed < 1 ||
+    parsed > 1_000_000
+  ) {
+    throw new BadRequestException(
+      'La paginación requiere un número entero positivo válido.',
+    );
+  }
+  return parsed;
 }

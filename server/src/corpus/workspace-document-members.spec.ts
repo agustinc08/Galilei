@@ -17,22 +17,15 @@ function makeService(
   const targetRole = options.targetRole ?? WorkspaceRole.VIEWER;
   const targetActive = options.targetActive ?? true;
   const transaction = {
-    workspaceMembership: {
-      upsert: jest.fn().mockResolvedValue({
-        id: 'membership-2',
-        userId: 2,
-        role: targetRole,
-        active: true,
-      }),
-    },
-    workspaceFolderGrant: { deleteMany: jest.fn() },
-  };
-  const prisma = {
+    $queryRaw: jest.fn().mockResolvedValue([{ id: 'workspace-1' }]),
     documentWorkspace: {
       findFirst: jest.fn().mockResolvedValue({
         id: 'workspace-1',
         dependency: { name: 'Sala QA' },
       }),
+      findFirstOrThrow: jest
+        .fn()
+        .mockResolvedValue({ dependency: { name: 'Sala QA' } }),
     },
     workspaceMembership: {
       findFirst: jest.fn().mockResolvedValue({ role: actorRole }),
@@ -44,16 +37,26 @@ function makeService(
             : { role: targetRole, active: targetActive },
         ),
       count: jest.fn().mockResolvedValue(options.activeAdmins ?? 2),
+      upsert: jest.fn().mockResolvedValue({
+        id: 'membership-2',
+        userId: 2,
+        role: targetRole,
+        active: true,
+      }),
     },
+    workspaceFolderGrant: { deleteMany: jest.fn() },
     usuario: {
       findFirst: jest
         .fn()
         .mockResolvedValue({ id: 2, nombre: 'Miembro', apellido: 'QA' }),
     },
+    accionLog: { create: jest.fn().mockResolvedValue({ id: 1 }) },
+  };
+  const prisma = {
+    ...transaction,
     $transaction: jest.fn((callback: (tx: typeof transaction) => unknown) =>
       callback(transaction),
     ),
-    accionLog: { create: jest.fn().mockResolvedValue({ id: 1 }) },
   };
   const service = new WorkspaceDocumentService(
     prisma as never,
@@ -90,7 +93,7 @@ describe('WorkspaceDocumentService dependency member management', () => {
         'El espacio debe conservar al menos un administrador activo.',
       ),
     );
-    expect(prisma.$transaction).not.toHaveBeenCalled();
+    expect(prisma.workspaceMembership.upsert).not.toHaveBeenCalled();
     expect(prisma.accionLog.create).not.toHaveBeenCalled();
   });
 

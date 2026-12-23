@@ -17,9 +17,15 @@ import {
   type DocumentStorageAdapter,
 } from './document-storage.adapter';
 import { PrismaService } from '../prisma/prisma.service';
+import {
+  lockLiveOcrAttempt,
+  OCR_HEARTBEAT_INTERVAL_MS,
+  OCR_LEASE_DURATION_MS,
+  ownedOcrAttempt,
+  renewOcrLease,
+} from './ocr-attempt-lease';
 
 const POLL_INTERVAL_MS = 1_000;
-const LEASE_DURATION_MS = 120_000;
 const STALE_RECOVERY_INTERVAL_MS = 30_000;
 const MAX_ERROR_DETAIL = 4_096;
 
@@ -70,7 +76,10 @@ export class WorkspaceOcrWorkerService
     this.timer = setInterval(() => void this.runOne(), POLL_INTERVAL_MS);
     this.timer.unref?.();
     this.recoveryTimer = setInterval(
-      () => void this.recoverStaleJobs(),
+      () =>
+        void this.recoverStaleJobs().catch(() =>
+          this.logger.warn('Workspace OCR recovery failed.'),
+        ),
       STALE_RECOVERY_INTERVAL_MS,
     );
     this.recoveryTimer.unref?.();
@@ -147,21 +156,11 @@ export class WorkspaceOcrWorkerService
     try {
       const job = await this.claimNext(jobId);
       if (!job) return false;
-      const heartbeat = setInterval(
-        () => {
-          void this.prisma.workspaceOcrJob
-            .updateMany({
-              where: ownedOcrAttempt(job),
-              data: {
-                leaseExpiresAt: new Date(Date.now() + LEASE_DURATION_MS),
-              },
-            })
-            .catch(() =>
-              this.logger.warn('Workspace OCR lease heartbeat failed.'),
-            );
-        },
-        Math.max(1_000, Math.floor(LEASE_DURATION_MS / 3)),
-      );
+      const heartbeat = setInterval(() => {
+        void renewOcrLease(this.prisma, 'workspace', job).catch(() =>
+          this.logger.warn('Workspace OCR lease heartbeat failed.'),
+        );
+      }, OCR_HEARTBEAT_INTERVAL_MS);
       heartbeat.unref?.();
       try {
         await this.processJob(job);
@@ -200,7 +199,7 @@ export class WorkspaceOcrWorkerService
              "attemptCount" = job."attemptCount" + 1,
              "startedAt" = CURRENT_TIMESTAMP(3),
              "completedAt" = NULL,
-             "leaseExpiresAt" = CURRENT_TIMESTAMP + INTERVAL '120 seconds',
+             "leaseExpiresAt" = clock_timestamp() + ${OCR_LEASE_DURATION_MS}::integer * INTERVAL '1 millisecond',
              "errorCode" = NULL,
              "errorDetail" = NULL,
              "updatedAt" = CURRENT_TIMESTAMP
@@ -289,6 +288,7 @@ export class WorkspaceOcrWorkerService
       });
       if (!current) throw new LocalDocumentProcessingError('SOURCE_REPLACED');
 
+      if (!(await lockLiveOcrAttempt(tx, 'workspace', job))) return;
       await tx.workspaceOcrPage.deleteMany({
         where: {
           workspaceId: job.workspaceId,
@@ -338,15 +338,18 @@ export class WorkspaceOcrWorkerService
   }
 
   private async cancelStaleJob(job: WorkspaceOcrJobWithSource, reason: string) {
-    await this.prisma.workspaceOcrJob.updateMany({
-      where: ownedOcrAttempt(job),
-      data: {
-        status: 'CANCELLED',
-        completedAt: new Date(),
-        leaseExpiresAt: null,
-        errorCode: reason,
-        errorDetail: 'The Workspace source changed while OCR was running.',
-      },
+    await this.prisma.$transaction(async (tx) => {
+      if (!(await lockLiveOcrAttempt(tx, 'workspace', job))) return;
+      await tx.workspaceOcrJob.updateMany({
+        where: ownedOcrAttempt(job),
+        data: {
+          status: 'CANCELLED',
+          completedAt: new Date(),
+          leaseExpiresAt: null,
+          errorCode: reason,
+          errorDetail: 'The Workspace source changed while OCR was running.',
+        },
+      });
     });
   }
 
@@ -369,18 +372,23 @@ export class WorkspaceOcrWorkerService
         ].includes(error.code)
       ) && job.attemptCount < job.maxAttempts;
     const safeDetail = errorCode.slice(0, MAX_ERROR_DETAIL);
-    const updated = await this.prisma.workspaceOcrJob.updateMany({
-      where: ownedOcrAttempt(job),
-      data: {
-        status: retry ? 'PENDING' : 'FAILED',
-        completedAt: retry ? null : new Date(),
-        leaseExpiresAt: null,
-        errorCode,
-        errorDetail: safeDetail,
-      },
+    const changed = await this.prisma.$transaction(async (tx) => {
+      if (!(await lockLiveOcrAttempt(tx, 'workspace', job))) return false;
+      const updated = await tx.workspaceOcrJob.updateMany({
+        where: ownedOcrAttempt(job),
+        data: {
+          status: retry ? 'PENDING' : 'FAILED',
+          completedAt: retry ? null : new Date(),
+          leaseExpiresAt: null,
+          errorCode,
+          errorDetail: safeDetail,
+        },
+      });
+      if (!retry && updated.count === 1)
+        await this.writeAuditInTransaction(tx, job, 'FAILED');
+      return updated.count === 1;
     });
-    if (!retry && updated.count === 1) await this.writeAudit(job.id, 'FAILED');
-    if (!retry)
+    if (!retry && changed)
       this.logger.warn(`Workspace OCR job ${job.id} failed: ${errorCode}`);
   }
 
@@ -430,19 +438,6 @@ export class WorkspaceOcrWorkerService
       },
     });
   }
-}
-
-function ownedOcrAttempt(job: {
-  id: string;
-  startedAt: Date | null;
-  attemptCount: number;
-}) {
-  return {
-    id: job.id,
-    status: 'RUNNING' as const,
-    startedAt: job.startedAt,
-    attemptCount: job.attemptCount,
-  };
 }
 
 function parsePageNumbers(value: Prisma.JsonValue) {

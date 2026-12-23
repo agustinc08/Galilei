@@ -3576,87 +3576,98 @@ export class WorkspaceDocumentService {
       !Object.values(WorkspaceRole).includes(input.role)
     )
       throw new BadRequestException('Membresía inválida.');
-    const targetUser = await this.prisma.usuario.findFirst({
-      where: { id: input.userId, activo: true },
-      select: { id: true, nombre: true, apellido: true },
-    });
-    if (!targetUser) throw new NotFoundException('Usuario no encontrado.');
-    const existing = await this.prisma.workspaceMembership.findUnique({
-      where: { workspaceId_userId: { workspaceId, userId: input.userId } },
-      select: { role: true, active: true },
-    });
-    const removesAdmin =
-      existing?.active &&
-      existing.role === WorkspaceRole.ADMIN &&
-      ((input.active ?? true) === false || input.role !== WorkspaceRole.ADMIN);
-    if (removesAdmin) {
-      const activeAdmins = await this.prisma.workspaceMembership.count({
-        where: { workspaceId, active: true, role: WorkspaceRole.ADMIN },
+    return this.prisma.$transaction(async (tx) => {
+      // Coordinate decisions about the last admin on the same workspace row.
+      await tx.$queryRaw`SELECT "id" FROM "DocumentWorkspace" WHERE "id" = ${workspaceId} FOR UPDATE`;
+      await this.requireWorkspaceManagementAdmin(workspaceId, user, tx);
+      const targetUser = await tx.usuario.findFirst({
+        where: { id: input.userId, activo: true },
+        select: { nombre: true, apellido: true },
       });
-      if (activeAdmins <= 1)
-        throw new BadRequestException(
-          'El espacio debe conservar al menos un administrador activo.',
-        );
-    }
-    const workspace = await this.prisma.documentWorkspace.findFirst({
-      where: { id: workspaceId, active: true },
-      select: { dependency: { select: { name: true } } },
-    });
-    if (!workspace) throw new NotFoundException('Espacio no encontrado.');
-    const result = await this.prisma.$transaction(async (tx) => {
-      const updated = await tx.workspaceMembership.upsert({
+      if (!targetUser) throw new NotFoundException('Usuario no encontrado.');
+      const existing = await tx.workspaceMembership.findUnique({
+        where: { workspaceId_userId: { workspaceId, userId: input.userId } },
+        select: { role: true, active: true },
+      });
+      const active = input.active ?? true;
+      const removesAdmin =
+        existing?.active &&
+        existing.role === WorkspaceRole.ADMIN &&
+        (!active || input.role !== WorkspaceRole.ADMIN);
+      if (removesAdmin) {
+        const activeAdmins = await tx.workspaceMembership.count({
+          where: { workspaceId, active: true, role: WorkspaceRole.ADMIN },
+        });
+        if (activeAdmins <= 1)
+          throw new BadRequestException(
+            'El espacio debe conservar al menos un administrador activo.',
+          );
+      }
+      const workspace = await tx.documentWorkspace.findFirstOrThrow({
+        where: { id: workspaceId, active: true },
+        select: { dependency: { select: { name: true } } },
+      });
+      const result = await tx.workspaceMembership.upsert({
         where: { workspaceId_userId: { workspaceId, userId: input.userId } },
         create: {
           workspaceId,
           userId: input.userId,
           role: input.role,
-          active: input.active ?? true,
+          active,
         },
-        update: { role: input.role, active: input.active ?? true },
+        update: { role: input.role, active },
       });
-      if (updated.active === false)
+      if (!result.active)
         await tx.workspaceFolderGrant.deleteMany({
-          where: { membershipId: updated.id },
+          where: { membershipId: result.id },
         });
-      return updated;
+      const fullName = [targetUser.nombre, targetUser.apellido]
+        .filter(Boolean)
+        .join(' ');
+      const dependencyName = workspace.dependency.name;
+      const roleName = (role: WorkspaceRole) =>
+        ({
+          [WorkspaceRole.ADMIN]: 'Administrador',
+          [WorkspaceRole.EDITOR]: 'Editor',
+          [WorkspaceRole.VIEWER]: 'Consulta',
+        })[role];
+      const description = !existing
+        ? `${fullName} fue agregado como ${roleName(result.role)} a ${dependencyName}.`
+        : !existing.active && result.active
+          ? `${fullName} recuperó acceso a ${dependencyName} como ${roleName(result.role)}.`
+          : !result.active
+            ? `${fullName} perdió acceso a ${dependencyName}.`
+            : existing.role !== result.role
+              ? `${fullName} pasó de ${roleName(existing.role)} a ${roleName(result.role)} en ${dependencyName}.`
+              : `Se actualizó el permiso de ${fullName} en ${dependencyName}.`;
+      await this.audit(
+        user.id,
+        workspaceId,
+        'MEMBER_UPSERT',
+        {
+          memberUserId: input.userId,
+          role: result.role,
+          active: result.active,
+        },
+        {
+          descripcion: description,
+          datosAntes: existing
+            ? {
+                workspaceId,
+                memberUserId: input.userId,
+                role: existing.role,
+                active: existing.active,
+              }
+            : undefined,
+        },
+        tx,
+      );
+      return {
+        userId: result.userId,
+        role: result.role,
+        active: result.active,
+      };
     });
-    const fullName = [targetUser.nombre, targetUser.apellido]
-      .filter(Boolean)
-      .join(' ');
-    const dependencyName = workspace.dependency.name;
-    const roleName = (role: WorkspaceRole) =>
-      ({
-        [WorkspaceRole.ADMIN]: 'Administrador',
-        [WorkspaceRole.EDITOR]: 'Editor',
-        [WorkspaceRole.VIEWER]: 'Consulta',
-      })[role];
-    const description = !existing
-      ? `${fullName} fue agregado como ${roleName(result.role)} a ${dependencyName}.`
-      : !existing.active && result.active
-        ? `${fullName} recuperó acceso a ${dependencyName} como ${roleName(result.role)}.`
-        : !result.active
-          ? `${fullName} perdió acceso a ${dependencyName}.`
-          : existing.role !== result.role
-            ? `${fullName} pasó de ${roleName(existing.role)} a ${roleName(result.role)} en ${dependencyName}.`
-            : `Se actualizó el permiso de ${fullName} en ${dependencyName}.`;
-    await this.audit(
-      user.id,
-      workspaceId,
-      'MEMBER_UPSERT',
-      { memberUserId: input.userId, role: result.role, active: result.active },
-      {
-        descripcion: description,
-        datosAntes: existing
-          ? {
-              workspaceId,
-              memberUserId: input.userId,
-              role: existing.role,
-              active: existing.active,
-            }
-          : undefined,
-      },
-    );
-    return { userId: result.userId, role: result.role, active: result.active };
   }
 
   private async ingestOne(
@@ -4022,16 +4033,18 @@ export class WorkspaceDocumentService {
   private async requireWorkspaceManagementAdmin(
     workspaceId: string,
     user: AuthenticatedUser,
+    db: Pick<PrismaService, 'documentWorkspace' | 'workspaceMembership'> = this
+      .prisma,
   ) {
     if (user.rol.nombre === 'ADMIN') {
-      const workspace = await this.prisma.documentWorkspace.findFirst({
+      const workspace = await db.documentWorkspace.findFirst({
         where: { id: workspaceId, active: true },
         select: { id: true },
       });
       if (!workspace) throw new NotFoundException('Espacio no encontrado.');
       return { role: WorkspaceRole.ADMIN };
     }
-    const membership = await this.requireMembership(workspaceId, user);
+    const membership = await this.requireMembership(workspaceId, user, db);
     this.requireRole(membership.role, [WorkspaceRole.ADMIN]);
     return membership;
   }
@@ -4048,8 +4061,9 @@ export class WorkspaceDocumentService {
       descripcion?: string;
       datosAntes?: Prisma.InputJsonObject;
     } = {},
+    db: Pick<PrismaService, 'accionLog'> = this.prisma,
   ) {
-    return this.prisma.accionLog.create({
+    return db.accionLog.create({
       data: {
         usuarioId,
         entidad: 'DocumentWorkspace',

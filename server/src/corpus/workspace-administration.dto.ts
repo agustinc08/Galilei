@@ -5,9 +5,13 @@ import {
   IsInt,
   IsOptional,
   IsString,
+  Max,
+  Min,
+  ValidateIf,
 } from 'class-validator';
 import {
   WorkspaceDependencyType,
+  WorkspaceRole,
   WorkspaceVisibilityScope,
 } from '../generated/prisma/client';
 
@@ -51,4 +55,35 @@ export class CreateWorkspaceFolderDto extends CreatePersonalFolderDto {
   @IsOptional()
   @IsString()
   folderImportId?: string;
+}
+
+export class ManageWorkspaceMemberDto {
+  @IsInt()
+  @Min(1)
+  @Max(2_147_483_647)
+  userId!: number;
+
+  @IsEnum(WorkspaceRole)
+  role!: WorkspaceRole;
+
+  @ValidateIf((_, value: unknown) => value !== undefined)
+  @IsBoolean()
+  active?: boolean;
+}
+
+export class SetWorkspaceFolderAccessDto {
+  @ValidateIf((_, value: unknown) => value !== undefined)
+  @IsArray()
+  @IsInt({ each: true })
+  @Min(1, { each: true })
+  @Max(2_147_483_647, { each: true })
+  userIds?: number[];
+
+  @ValidateIf((_, value: unknown) => value !== undefined)
+  @IsEnum(WorkspaceVisibilityScope)
+  visibilityScope?: WorkspaceVisibilityScope;
+
+  @ValidateIf((_, value: unknown) => value !== undefined)
+  @IsBoolean()
+  confirmAccessChange?: boolean;
 }

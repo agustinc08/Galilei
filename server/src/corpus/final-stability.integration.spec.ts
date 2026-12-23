@@ -2,7 +2,8 @@ import { createHash, randomUUID } from 'node:crypto';
 import { fork } from 'node:child_process';
 import { once } from 'node:events';
 import { readFile } from 'node:fs/promises';
-import type { INestApplication } from '@nestjs/common';
+import { setTimeout as delay } from 'node:timers/promises';
+import { type INestApplication, ValidationPipe } from '@nestjs/common';
 import { JwtModule } from '@nestjs/jwt';
 import { ConfigService } from '@nestjs/config';
 import { Test } from '@nestjs/testing';
@@ -12,6 +13,7 @@ import { APP_GUARD } from '@nestjs/core';
 import { AuthController } from '../auth/auth.controller';
 import { AuthService } from '../auth/auth.service';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
+import { RolesGuard } from '../auth/guards/roles.guard';
 import { JwtStrategy } from '../auth/strategies/jwt.strategy';
 import { PrismaService } from '../prisma/prisma.service';
 import { EventosConsultaService } from '../estadisticas/eventos-consulta.service';
@@ -27,6 +29,7 @@ import { CorpusSearchSourceAdapter } from './corpus-search.adapter';
 import { LocalDocumentStorageAdapter } from './document-storage.adapter';
 import { LocalPdfOcrProcessor } from './document-local-processors';
 import { WorkspaceOcrWorkerService } from './workspace-ocr-worker.service';
+import { OCR_HEARTBEAT_INTERVAL_MS, renewOcrLease } from './ocr-attempt-lease';
 import { parseSearchQuery } from '../busqueda/utils/search-parser';
 import type { AuthenticatedUser } from '../auth/types/authenticated-user.type';
 
@@ -81,9 +84,17 @@ describe('Final stability · native isolated PostgreSQL', () => {
           inject: [PrismaService, CorpusDocumentAccessService],
         },
         { provide: APP_GUARD, useClass: JwtAuthGuard },
+        { provide: APP_GUARD, useClass: RolesGuard },
       ],
     }).compile();
     authApp = module.createNestApplication();
+    authApp.useGlobalPipes(
+      new ValidationPipe({
+        whitelist: true,
+        transform: true,
+        forbidNonWhitelisted: true,
+      }),
+    );
     await authApp.init();
     const role = await prisma.rol.upsert({
       where: { nombre: 'LECTOR' },
@@ -361,19 +372,94 @@ describe('Final stability · native isolated PostgreSQL', () => {
       expect(expired).toMatchObject({ status: 'RUNNING', attemptCount: 1 });
       if (!expired.leaseExpiresAt)
         throw new Error('OCR lease was not persisted');
-      const workers = [0, 1, 2].map(
+      const workers = [0, 1, 2, 3].map(
         () => new WorkspaceOcrWorkerService(prisma, new LocalPdfOcrProcessor()),
       );
       const recovery = await workers[1].recoverStaleJobs(
         new Date(expired.leaseExpiresAt.getTime() + 1),
       );
       expect(recovery).toMatchObject({ requeued: 1 });
-      const attempts = await Promise.all(
-        workers.map((worker, number) =>
-          worker.processNextForTest(jobs[number % 2].id),
-        ),
+      const processor = new LocalPdfOcrProcessor();
+      const nativeOcr = processor.processPdf.bind(processor);
+      let markEntered!: () => void;
+      const entered = new Promise<void>((resolve) => {
+        markEntered = resolve;
+      });
+      let resumeOcr!: () => void;
+      const continueOcr = new Promise<void>((resolve) => {
+        resumeOcr = resolve;
+      });
+      processor.processPdf = async (...args) => {
+        markEntered();
+        await continueOcr;
+        return nativeOcr(...args);
+      };
+      const firstAttempt = new WorkspaceOcrWorkerService(
+        prisma,
+        processor,
+      ).processNextForTest(jobs[0].id);
+      const competing = Promise.all(
+        workers
+          .slice(0, 2)
+          .map((worker) => worker.processNextForTest(jobs[1].id)),
       );
-      expect(attempts.filter(Boolean)).toHaveLength(2);
+      try {
+        await Promise.race([
+          entered,
+          delay(15_000, undefined, { ref: false }).then(() => {
+            throw new Error('Worker failed to claim the scanned PDF.');
+          }),
+        ]);
+        const initial = await prisma.workspaceOcrJob.findUniqueOrThrow({
+          where: { id: jobs[0].id },
+        });
+        expect(initial.status).toBe('RUNNING');
+        if (!initial.leaseExpiresAt)
+          throw new Error('Missing initial OCR lease');
+        const deadline = Date.now() + OCR_HEARTBEAT_INTERVAL_MS + 10_000;
+        let renewed = initial;
+        while (
+          Date.now() < deadline &&
+          renewed.leaseExpiresAt?.getTime() === initial.leaseExpiresAt.getTime()
+        ) {
+          await delay(250);
+          renewed = await prisma.workspaceOcrJob.findUniqueOrThrow({
+            where: { id: jobs[0].id },
+          });
+        }
+        expect(renewed.leaseExpiresAt!.getTime()).toBeGreaterThan(
+          initial.leaseExpiresAt.getTime(),
+        );
+        expect(renewed.attemptCount).toBe(1);
+        expect((await competing).filter(Boolean)).toHaveLength(1);
+        await prisma.workspaceOcrJob.update({
+          where: { id: jobs[0].id },
+          data: { leaseExpiresAt: new Date(0) },
+        });
+        await expect(renewOcrLease(prisma, 'workspace', renewed)).resolves.toBe(
+          0,
+        );
+      } finally {
+        resumeOcr();
+        await Promise.all([firstAttempt, competing]);
+      }
+      await expect(
+        prisma.workspaceOcrJob.findUniqueOrThrow({
+          where: { id: jobs[0].id },
+          include: { pages: true },
+        }),
+      ).resolves.toMatchObject({
+        status: 'RUNNING',
+        attemptCount: 1,
+        pages: [],
+      });
+      await expect(workers[2].recoverStaleJobs()).resolves.toMatchObject({
+        requeued: 1,
+      });
+      const attempts = await Promise.all(
+        workers.slice(2).map((worker) => worker.processNextForTest(jobs[0].id)),
+      );
+      expect(attempts.filter(Boolean)).toHaveLength(1);
       for (const [position, job] of jobs.entries()) {
         const result = await prisma.workspaceOcrJob.findUniqueOrThrow({
           where: { id: job.id },
@@ -381,7 +467,7 @@ describe('Final stability · native isolated PostgreSQL', () => {
         });
         expect(result).toMatchObject({
           status: 'COMPLETE',
-          attemptCount: position + 1,
+          attemptCount: 2,
         });
         expect(result.pages.map(({ pageNumber }) => pageNumber)).toEqual(
           specs[position].pages,
@@ -601,6 +687,82 @@ describe('Final stability · native isolated PostgreSQL', () => {
     expect(
       await prisma.workspaceDocument.findUnique({ where: { id: link.id } }),
     ).toMatchObject({ workspaceId: null, ownerUserId: editor.id });
+  });
+
+  it('validates workspace HTTP contracts and preserves the last administrator under concurrent edits', async () => {
+    const api = request(authApp.getHttpServer() as Server);
+    const login = await api
+      .post('/auth/login')
+      .send({ email: administrator.email, password })
+      .expect(201);
+    const token = (login.body as { accessToken: string }).accessToken;
+    const base = `/workspaces/${workspaceId}`;
+    const change = (userId: number) =>
+      api
+        .post(`${base}/members`)
+        .auth(token, { type: 'bearer' })
+        .send({ userId, role: 'VIEWER', active: false });
+    for (const body of [
+      {},
+      { userId: String(editor.id), role: 'VIEWER' },
+      { userId: editor.id, role: 'VIEWER', active: 'false' },
+      { userId: editor.id, role: 'VIEWER', active: null },
+      { userId: editor.id, role: 'NOT_A_ROLE' },
+      { userId: editor.id, role: 'VIEWER', unexpected: true },
+    ]) {
+      await api
+        .post(`${base}/members`)
+        .auth(token, { type: 'bearer' })
+        .send(body)
+        .expect(400);
+    }
+    await api
+      .patch(`${base}/folders/${folderId}/access`)
+      .auth(token, { type: 'bearer' })
+      .send({ userIds: editor.id })
+      .expect(400);
+    await api
+      .get(`${base}/documents?page=0`)
+      .auth(token, { type: 'bearer' })
+      .expect(400);
+    await api
+      .get(`${base}/documents?page=1.5`)
+      .auth(token, { type: 'bearer' })
+      .expect(400);
+    await api.get(`${base}/documents?page=1&pageSize=25`).expect(401);
+
+    const adminMembership = await prisma.workspaceMembership.create({
+      data: { workspaceId, userId: administrator.id, role: 'ADMIN' },
+    });
+    try {
+      await prisma.workspaceMembership.update({
+        where: { id: memberId },
+        data: { role: 'ADMIN' },
+      });
+      const results = await Promise.all([
+        change(editor.id),
+        change(administrator.id),
+      ]);
+      expect(results.map(({ status }) => status).sort()).toEqual([201, 400]);
+      await expect(
+        prisma.workspaceMembership.count({
+          where: { workspaceId, active: true, role: 'ADMIN' },
+        }),
+      ).resolves.toBe(1);
+      await expect(
+        prisma.accionLog.count({
+          where: { usuarioId: administrator.id, accion: 'MEMBER_UPSERT' },
+        }),
+      ).resolves.toBe(1);
+    } finally {
+      await prisma.workspaceMembership.update({
+        where: { id: memberId },
+        data: { role: 'EDITOR', active: true },
+      });
+      await prisma.workspaceMembership.delete({
+        where: { id: adminMembership.id },
+      });
+    }
   });
 
   it('paginates a personal folder without overlaps above 500, with no access for a different user', async () => {
