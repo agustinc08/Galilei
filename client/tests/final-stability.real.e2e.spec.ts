@@ -4,7 +4,7 @@ import { loadE2eCredentials } from './qa-credentials';
 const { accounts } = loadE2eCredentials();
 const cookieName = 'galilei_session';
 
-async function login(page: Page, account: typeof accounts[string]) {
+async function login(page: Page, account: typeof accounts[string], mobile = false) {
   await page.goto('/login');
   await page.getByLabel('Correo electrónico').fill(account.email);
   await page.getByLabel('Contraseña').fill(account.password);
@@ -16,7 +16,12 @@ async function login(page: Page, account: typeof accounts[string]) {
   const response = await responsePromise;
   expect(response.status()).toBe(201);
   expect(await response.json()).not.toHaveProperty('accessToken');
+  if (mobile) await page.getByRole('button', { name: 'Abrir navegación' }).click();
   await expect(page.getByRole('button', { name: 'Cerrar sesión' })).toBeVisible();
+  if (mobile) {
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('button', { name: 'Abrir navegación' })).toBeVisible();
+  }
 }
 
 test('administrator creates a Sala, searches a real upload and moves it to Mis documentos', async ({ page }) => {
@@ -222,7 +227,7 @@ test('a Juzgado viewer loses inherited access to the same document URL after rev
   const viewer = `/spaces/${workspace.id}/documents/${documentId}`;
   expect((await request.get(metadata, { headers: reviewer.headers })).status()).toBe(404);
   await page.setViewportSize({ width: 390, height: 844 });
-  await login(page, accounts.reader);
+  await login(page, accounts.reader, true);
   await page.goto(viewer);
   await expect(page.getByLabel('Texto extraído del documento')).toContainText(term);
   expect((await page.request.get(`${metadata}/file`, { headers: { Range: 'bytes=0-5' } })).status()).toBe(206);

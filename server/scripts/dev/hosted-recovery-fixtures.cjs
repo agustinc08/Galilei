@@ -30,7 +30,7 @@ async function main() {
   assert.equal(env.GITHUB_ACTIONS, 'true');
   assert.equal(env.RUNNER_ENVIRONMENT, 'github-hosted');
   assert.equal(target.hostname, '127.0.0.1');
-  assert.equal(target.port, originalCluster ? '55435' : '55436');
+  assert.equal(target.port, '55435');
   assert.equal(target.username, 'bjc_dev');
   assert.equal(target.pathname, originalCluster
     ? '/galilei_page_aware_suite9_fresh'

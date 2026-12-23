@@ -2,7 +2,7 @@
 
 ## Candidato de estabilización TEST
 
-La rama `feature/galilei-final-stability-certification` incorpora sesiones web con cookie HttpOnly, coordinación de cargas, descargas por rango y un gate con PostgreSQL, OpenSearch V4 y OCR en runners efímeros. La estabilidad funcional, la capacidad institucional y la autorización de beta tienen criterios propios. Consultar [el informe TEST](GALILEI-FINAL-STABILITY-TEST.md).
+La rama `feature/galilei-final-stability-certification` incorpora sesiones web con cookie HttpOnly, coordinación de cargas, descargas por rango y un gate con PostgreSQL, OpenSearch V4 y OCR en runners efímeros. El cierre técnico corrige concurrencia de membresías y leases OCR, añade inventario de contratos HTTP y amplía los ensayos de revocación y recuperación. El paso a mantenimiento queda condicionado por la cobertura de ACL, HTTP y pantallas. La capacidad institucional y la beta tienen puertas propias. [Certificación técnica](GALILEI-MAINTENANCE-CERTIFICATION.md), [evidencia TEST](GALILEI-FINAL-STABILITY-TEST.md)
 
 ## SYTEC10 — cuentas temporales beta (2026-10-28)
 

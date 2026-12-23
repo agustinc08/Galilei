@@ -58,6 +58,20 @@ jobs:
         env:
           UX_QA_GREP: '@workspace-ocr|@folder-upload|@personal-preview'
         run: pnpm --filter front run qa:ux:workspace-ocr
+      - name: Public and authenticated layout regressions (synthetic API)
+        env:
+          UX_QA_GREP: '@public|@responsive|@viewer|@workspace-list|@sidebar|@ocr-review|@product-polish'
+          UX_QA_REPORT_DIR: ${{ runner.temp }}/galilei-visual-qa
+        run: pnpm --filter front run qa:ux:responsive
+      - name: Save synthetic visual QA evidence
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: galilei-visual-qa
+          path: |
+            ${{ runner.temp }}/galilei-visual-qa/*.json
+            ${{ runner.temp }}/galilei-visual-qa/*.md
+            ${{ runner.temp }}/galilei-visual-qa/screenshots/*.png
 
   server:
     name: Server validation

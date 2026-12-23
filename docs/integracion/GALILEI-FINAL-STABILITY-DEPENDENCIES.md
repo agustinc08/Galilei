@@ -1,6 +1,8 @@
 # Auditoría de dependencias del cierre TEST
 
-La auditoría de producción registró **0 avisos** con `pnpm audit --prod`. El árbol completo registró **21 altos, 5 moderados, 0 bajos y 0 críticos**, frente a 23 altos, 5 moderados y 1 bajo en la base `b5ee51c`. La rama aplica overrides sobre los consumidores directos de Effect, mysql2 y minimatch de TypeScript ESLint. El gate de CI exige cero avisos de producción de cualquier severidad.
+La auditoría de la candidata de mantenimiento registró **0 avisos de producción** con `pnpm audit --prod`. El árbol completo registró **21 altos, 1 moderado, 0 bajos y 0 críticos**, todos en `tar`. El corte de partida `2a5c854` registraba 21 altos y 5 moderados. El anterior `b5ee51c` registraba 23 altos, 5 moderados y 1 bajo. El gate de CI exige cero avisos de producción de cualquier severidad.
+
+## Avisos corregidos en mantenimiento
 
 | Aviso | Paquete | Severidad | Versión corregida |
 | --- | --- | --- | --- |
@@ -8,6 +10,11 @@ La auditoría de producción registró **0 avisos** con `pnpm audit --prod`. El 
 | [GHSA-qxr8-q827-836c](https://github.com/advisories/GHSA-qxr8-q827-836c) | glob | moderate | >=14.0.6 |
 | [GHSA-c859-jr93-m5j4](https://github.com/advisories/GHSA-c859-jr93-m5j4) | minimatch | moderate | >=11.0.8 |
 | [GHSA-g3hv-75wg-m249](https://github.com/advisories/GHSA-g3hv-75wg-m249) | minimatch | moderate | >=11.0.1 |
+
+## Riesgo residual de desarrollo
+
+| Aviso | Paquete | Severidad | Versión corregida |
+| --- | --- | --- | --- |
 | [GHSA-25mm-r35j-6hgm](https://github.com/advisories/GHSA-25mm-r35j-6hgm) | tar | high | >=8.0.0 |
 | [GHSA-343g-5v7x-x325](https://github.com/advisories/GHSA-343g-5v7x-x325) | tar | high | >=8.0.0 |
 | [GHSA-3wwj-8j6r-q339](https://github.com/advisories/GHSA-3wwj-8j6r-q339) | tar | high | >=8.0.0 |
@@ -34,7 +41,8 @@ La auditoría de producción registró **0 avisos** con `pnpm audit --prod`. El 
 ## Exposición y mitigación
 
 - `@prisma/config` recibe Effect 3.22.1 y `prisma` recibe mysql2 3.25.0. Los avisos [GHSA-7589-6fvf-x4pw](https://github.com/advisories/GHSA-7589-6fvf-x4pw) y [GHSA-f763-mv98-7rv9](https://github.com/advisories/GHSA-f763-mv98-7rv9) desaparecieron de la auditoría. Prisma, el generador y el adaptador PostgreSQL siguen en 7.10.1.
-- `@typescript-eslint/typescript-estree` recibe minimatch 11.0.10. El aviso [GHSA-3924-r96c-gp9w](https://github.com/advisories/GHSA-3924-r96c-gp9w) desapareció. Los dos moderados restantes afectan otras ramas de minimatch del tooling.
-- Jest 30.5.2 y test-exclude 7.0.2 a través de Istanbul usan glob 13.0.6 y 10.5.0. Para eliminar los avisos quedan pendientes migraciones mayores, con verificación de descubrimiento y exclusiones de tests, cobertura y lint. Los patrones de CI son versionados.
-- sqlite3 6.0.1 y su compilador opcional node-gyp 12.4.0 usan tar 7.5.24. Los 22 avisos residuales de tar requieren tar 8. El salto mayor queda pendiente de certificar para instalaciones nativas y compilación desde fuentes tanto en Windows como en Linux. Las pruebas ordinarias con el binario precompilado de SQLite no ejercitan todas esas rutas.
+- `@typescript-eslint/typescript-estree` ya recibía `minimatch` 11.0.10 y había eliminado [GHSA-3924-r96c-gp9w](https://github.com/advisories/GHSA-3924-r96c-gp9w). El corte de mantenimiento lleva a 11.0.10 también las referencias 9.0.9 y 10.2.6 del tooling.
+- Las referencias `glob` 13.0.6 y 10.5.0 que usaban Jest e Istanbul quedan acotadas a 14.0.6. Las pruebas y los comandos de lint conservan sus patrones versionados. Se verificó la instalación en Windows y se mantiene el lockfile congelado en el workflow Linux.
+- `sqlite3` 6.0.1 y su compilador opcional `node-gyp` 12.4.0 resuelven `tar` 7.5.24 por sus rangos declarados. Los 22 avisos requieren `tar` 8 y uno requiere al menos 8.0.2. Se conservó la ruta existente para los adaptadores y fixtures de SQLite. El salto mayor requiere certificar extracción e instalación nativa, incluyendo la compilación desde fuentes en Windows y Linux. El binario precompilado que ejecuta la suite ordinaria de SQLite cubre sólo una ruta de instalación.
+- Hasta completar esa certificación, usar el lockfile y material de origen controlado para instalaciones y builds. Mantener CI aislado, con credenciales efímeras y permisos de lectura. La aceptación del tooling residual queda pendiente de revisión. Los 22 avisos están fuera del árbol que mide `pnpm audit --prod`.
 - La exportación ZIP de aplicación usa yazl para archivos generados en memoria. La actualización de semver se mantuvo dentro de cada versión mayor solicitada.

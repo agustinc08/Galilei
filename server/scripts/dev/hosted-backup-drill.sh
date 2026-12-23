@@ -10,10 +10,8 @@ pg=/usr/lib/postgresql/16/bin
 src=galilei_page_aware_suite9_fresh
 dst=galilei_page_aware_suite9_from39
 args=(-h 127.0.0.1 -p 55435 -U bjc_dev)
-restore_args=(-h 127.0.0.1 -p 55436 -U bjc_dev)
-restore_url="postgresql://bjc_dev:${PGPASSWORD}@127.0.0.1:55436/$dst"
+restore_url="${DATABASE_URL%/*}/$dst"
 sql() { "$pg/psql" "${args[@]}" -X -v ON_ERROR_STOP=1 -At -d "$@"; }
-restored_sql() { "$pg/psql" "${restore_args[@]}" -X -v ON_ERROR_STOP=1 -At -d "$@"; }
 [[ "$(sql "$src" -c "SELECT current_setting('data_directory')")" == "$root/pgdata" ]]
 drill="$(mktemp -d "$root/drill.XXXXXXXX")"
 cleanup_restore() {
@@ -51,12 +49,14 @@ tar -C "$drill/restored-storage" -xf "$drill/storage.tar"
 (umask 077; printf '%s\n' "$PGPASSWORD" > "$drill/pg-password")
 "$pg/initdb" -D "$drill/pgdata" -U bjc_dev -A scram-sha-256 --pwfile="$drill/pg-password" --encoding=UTF8 >/dev/null
 rm -- "$drill/pg-password"
-"$pg/pg_ctl" -D "$drill/pgdata" -l "$drill/postgres.log" -o "-h 127.0.0.1 -p 55436 -k $drill" -w start
-[[ "$(restored_sql postgres -c "SELECT current_setting('data_directory')")" == "$drill/pgdata" ]]
-"$pg/createdb" "${restore_args[@]}" "$dst"
-"$pg/pg_restore" "${restore_args[@]}" --exit-on-error --no-owner --no-acl -d "$dst" "$drill/database.dump"
-[[ "$(restored_sql "$dst" -c 'SELECT f.sha256 FROM hosted_backup_fixture h JOIN "CorpusDocumentFile" f ON f."documentId"=h.id AND f.sha256=h.checksum')" == "$(sha256sum "$drill/restored-storage/$storage_key" | cut -d ' ' -f1)" ]]
-if restored_sql "$dst" -c "INSERT INTO hosted_backup_fixture VALUES ('missing','invalid')" >/dev/null 2>&1; then
+# Reuse the port allowed by both builds after stopping the checked source cluster.
+"$pg/pg_ctl" -D "$root/pgdata" -m fast -w stop
+"$pg/pg_ctl" -D "$drill/pgdata" -l "$drill/postgres.log" -o "-h 127.0.0.1 -p 55435 -k $drill" -w start
+[[ "$(sql postgres -c "SELECT current_setting('data_directory')")" == "$drill/pgdata" ]]
+"$pg/createdb" "${args[@]}" "$dst"
+"$pg/pg_restore" "${args[@]}" --exit-on-error --no-owner --no-acl -d "$dst" "$drill/database.dump"
+[[ "$(sql "$dst" -c 'SELECT f.sha256 FROM hosted_backup_fixture h JOIN "CorpusDocumentFile" f ON f."documentId"=h.id AND f.sha256=h.checksum')" == "$(sha256sum "$drill/restored-storage/$storage_key" | cut -d ' ' -f1)" ]]
+if sql "$dst" -c "INSERT INTO hosted_backup_fixture VALUES ('missing','invalid')" >/dev/null 2>&1; then
   echo 'Restored foreign key was not enforced'; exit 1
 fi
 DATABASE_URL="$restore_url" BJC_CORPUS_STORAGE_PATH="$drill/restored-storage" node scripts/dev/hosted-search-rebuild.cjs restored

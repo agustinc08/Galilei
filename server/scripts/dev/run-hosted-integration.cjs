@@ -99,11 +99,6 @@ async function main() {
     failures += 1;
   }
   try {
-    execFileSync('bash', ['scripts/dev/hosted-backup-drill.sh'], { stdio: 'inherit', env });
-  } catch {
-    failures += 1;
-  }
-  try {
     execFileSync('bash', ['scripts/dev/hosted-browser.sh'], {
       stdio: 'inherit',
       env: {
@@ -114,6 +109,11 @@ async function main() {
         OPENSEARCH_INDEX_PREFIX: 'galilei-ci-browser',
       },
     });
+  } catch {
+    failures += 1;
+  }
+  try {
+    execFileSync('bash', ['scripts/dev/hosted-backup-drill.sh'], { stdio: 'inherit', env });
   } catch {
     failures += 1;
   }

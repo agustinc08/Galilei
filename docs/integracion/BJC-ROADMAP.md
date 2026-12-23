@@ -2,7 +2,7 @@
 
 ## Estabilización final en TEST
 
-Continuar la matriz de ACL, validación HTTP y recuperación en el runner TEST con V4. Los avisos de las herramientas de desarrollo requieren verificar compatibilidad en cada actualización mayor. La aprobación de retención y las pruebas de capacidad requieren insumos institucionales e infraestructura dedicada. Ver [el informe TEST](GALILEI-FINAL-STABILITY-TEST.md).
+Completar la matriz real de ACL por recurso y operación, los casos HTTP por clase de error y la revisión visual por rol. Certificar el salto de `tar` en las rutas nativas de SQLite de Windows y Linux. Las políticas operativas de retención, la paridad histórica, la capacidad y la aceptación de usuarios requieren decisiones e infraestructura institucionales. [Certificación técnica](GALILEI-MAINTENANCE-CERTIFICATION.md), [runbook](GALILEI-MAINTENANCE.md), [preparación institucional](GALILEI-INSTITUTIONAL-READINESS.md)
 
 ## Office SYTEC10 — cuatro cuentas beta temporales (2026-10-28)
 

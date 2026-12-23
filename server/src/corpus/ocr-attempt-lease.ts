@@ -34,11 +34,24 @@ export async function renewOcrLease(
   job: OcrAttempt,
 ) {
   return client.$executeRaw(Prisma.sql`
-    UPDATE ${tables[queue]}
+    WITH attempt AS MATERIALIZED (
+      SELECT "id", "leaseExpiresAt" FROM ${tables[queue]}
+       WHERE ${liveAttempt(job)}
+       FOR UPDATE SKIP LOCKED
+    )
+    UPDATE ${tables[queue]} AS job
        SET "leaseExpiresAt" = clock_timestamp() + ${OCR_LEASE_DURATION_MS}::integer * INTERVAL '1 millisecond',
            "updatedAt" = clock_timestamp()
-     WHERE ${liveAttempt(job)}
+      FROM attempt
+     WHERE job."id" = attempt."id" AND attempt."leaseExpiresAt" > clock_timestamp()
   `);
+}
+
+export async function ocrDatabaseNow(client: Prisma.TransactionClient) {
+  const [result] = await client.$queryRaw<[{ now: Date }]>`
+    SELECT clock_timestamp() AS "now"
+  `;
+  return result.now;
 }
 
 /** Take the right to finish an attempt before applying its durable side effects. */

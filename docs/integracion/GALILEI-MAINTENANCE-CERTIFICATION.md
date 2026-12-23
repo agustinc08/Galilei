@@ -1,0 +1,95 @@
+# Certificación técnica de Galilei
+
+## Candidata y alcance
+
+- Repositorio `agustinc08/Galilei`. Publicación limitada a `feature/galilei-final-stability-certification` desde el clon de certificación `~/Desktop/Galilei-certificacion`.
+- Base de partida `2a5c8545adaef8dc8620f2d1aefb99ce266a0f46`. Tenía 28 commits propios respecto de `dev`, sin commits de `dev` pendientes de incorporar. La comparación con `dev` abarcaba 85 archivos. [CI de partida](https://github.com/agustinc08/Galilei/actions/runs/51345226827)
+- Referencias protegidas `main` en `83947656420a9d6f6c3cfb12b353eb7f2c293a28` y `dev` en `b8cafc47a1fc0129466ad3b4474158477415ccc8`.
+- `Galilei CI` es el único workflow activo. Los cinco trabajos usan runners hospedados por GitHub y permiso `contents: read`. El trabajo real exige un push a esta rama. PostgreSQL, OpenSearch, API y proxy escuchan en loopback, con credenciales descartables y rutas bajo el directorio temporal del runner. El workflow publica únicamente el inventario de rutas y usa datos sintéticos.
+
+La referencia de recuperación es el SHA de partida. La candidata funcional, la corrida y las pruebas de este corte se registran en [estabilización TEST](GALILEI-FINAL-STABILITY-TEST.md). La decisión de uso institucional está documentada en [preparación institucional](GALILEI-INSTITUTIONAL-READINESS.md).
+
+## Hallazgos y correcciones
+
+| Prioridad | Hallazgo | Corrección y regresión |
+| --- | --- | --- |
+| P0 | La revisión acotada carece de hallazgos confirmados | La cobertura que falta está indicada en la tabla de gates. |
+| P1 | Un intento OCR vencido aún podía renovar su lease o guardar resultados antes de la recuperación | Los dos workers verifican propietario, intento y vencimiento con el reloj de PostgreSQL. La escritura comprueba el lease tras tomar el lock de la fila. El ensayo Workspace renueva un lease real, lo vence, descarta la finalización tardía y recupera con un segundo worker. |
+| P1 | Dos cambios simultáneos de integrantes podían dejar una dependencia sin administrador | Se serializan los cambios sobre la dependencia y se revalida el permiso. Auditoría y cambio se confirman en la misma transacción. La prueba lanza dos solicitudes y verifica un administrador activo y un único evento de cambio. |
+| P2 | Campos inválidos de miembros, permisos de carpetas y movimientos carecían de una validación uniforme | DTO explícitos, validación de límites y regresiones HTTP. Se conserva el recorte de páginas altas válidas para clientes existentes. |
+| P2 | La simulación de retención no exponía una vista previa reutilizable ni exclusiones de preservación | Filtro por corte UTC, tipos admitidos, titulares y exclusiones explícitas. La prueba comprueba el límite, los conteos, el segundo intento, integridad y rollback. |
+| P2 | Cuatro avisos moderados en dependencias auxiliares de patrones | Se actualizaron referencias de `glob` y `minimatch`. El riesgo residual de `tar` se registra por separado. |
+| P3 | Ampliar pruebas visuales de accesibilidad, estado de carga, tema oscuro y resoluciones | Completar catálogo visual por ruta y rol, con teclado, foco y tamaño reducido. |
+| P3 | Mejorar diagnóstico de latencia y capacidad | Agregar series de larga duración y métricas por servicio cuando exista el entorno dedicado. |
+
+## Cobertura funcional
+
+| Módulo | Evidencia | Pendiente |
+| --- | --- | --- |
+| Login y usuarios | Cookie HttpOnly, expiración, logout entre contextos, sesión revocada tras cambio de rol y restricciones de administración. | Ampliar recorridos visuales de administración, restablecimiento, deshabilitación y errores intermedios. |
+| Roles y permisos globales | `ADMIN`, `OPERADOR`, `LECTOR`, `REVISOR`, `JURISPRUDENCIA` y `DIGESTO` sobre login, `/auth/me`, listado de espacios, usuarios y búsqueda avanzada. | Matriz de las demás operaciones por rol. |
+| Salas, Juzgados, espacios y carpetas | Alta, carga, listado, búsqueda, conversión, miembros concurrentes, ACL heredada y revocación en Juzgado. Permisos de ámbito cubiertos en integración. | Todas las transiciones por rol de dependencia, archivos archivados, cruzamiento de espacios y auditoría visual completa. |
+| Mis documentos y compartidos | Paginación con más de 500 documentos, propietario ajeno, conversión única, búsqueda y descarga. | Matriz cruzada de propietario, receptor, grupo, roles y rutas de exportación. |
+| Corpus, OCR y revisión humana | Fixtures nativos escaneados e híbridos, resultados por página, revisión y curación en integración. Pruebas de cola, recuperación y búsquedas con ACL vigente. | Contención prolongada y backpressure con topología representativa. Observación multiworker nativa concentrada en Workspace. |
+| Buscador simple y avanzado, Jurisprudencia, Sentencias y Sumarios | Adaptadores y workflow de sentencias con fixtures, exactitud de totales, publicación, paginación y regresiones de búsqueda. | Corpus histórico y recorridos reales exhaustivos por perfil. |
+| Institutos jurídicos y Digesto | Cobertura existente de unidades y frontend con datos sintéticos, más identidad real para rol `DIGESTO`. | Recorridos reales de navegación, edición, exportación y revisión visual por rol. |
+| Colecciones, búsquedas guardadas y estadísticas | Regresiones existentes, protección de búsquedas guardadas durante retención y agregación de 5.101 eventos. | Auditoría visual completa y acciones reales de todos los perfiles. |
+| Visores, archivos y descargas | Descarga por rango, texto extraído en móvil, acceso al mismo documento después de revocar y regresiones de navegación. | Equivalencia de todos los tipos de fichero y exportaciones en los perfiles restantes. |
+
+La matriz global y la de dependencia representan permisos independientes. En el Juzgado se usaron dos miembros `VIEWER`, uno con acceso heredado a la carpeta restringida. Tras revocar ese permiso, búsqueda, metadatos, coincidencias y descarga quedaron denegados para la misma identidad. El frontend dejó de mostrar el texto al recargar. La integración Workspace ejercita escritura con rol de dependencia y protección del último administrador. El inventario HTTP se genera desde decoradores y se cruza con el OpenAPI servido en TEST. Los DTO y los códigos declarados sirven para planificar casos. La ejecución de rutas y códigos se acredita con pruebas específicas.
+
+## Corpus histórico
+
+| Suite | Nombre exacto | Dataset y resultado esperado |
+| --- | --- | --- |
+| `legacy-sqlite-search.adapter.spec.ts` | `reproduces all legacy SQLite counts recorded as measured in the benchmark` | SQLite histórica indicada por `SEARCH_SPIKE_SQLITE_PATH`. Reproduce los casos medidos en `benchmark-busqueda.json`. |
+| `legacy-sqlite-search.adapter.spec.ts` | `separates total matches from the paged result window` | SQLite histórica. BJC-001 devuelve 2.708, con primera página de 300. |
+| `legacy-sqlite-search.adapter.spec.ts` | `binds literal input instead of treating it as SQL or a LIKE pattern` | SQLite histórica. La entrada literal del fixture devuelve cero coincidencias. |
+| `postgres-jurisprudencia-search.adapter.spec.ts` | `reproduces the legacy SQLite BJC-001 count on the same complete table universe when the historical reference DB is configured` | SQLite histórica y copia PostgreSQL del mismo universo completo. Habilitar `SEARCH_POSTGRES_TEST=1` con el proyecto aislado autorizado. El total esperado en ambos motores es 2.708. |
+
+Las diez omisiones del trabajo backend incluyen seis casos que se ejecutan en el trabajo aislado PostgreSQL con datos sintéticos. Los cuatro anteriores requieren corpus de referencia. La suite SQLite sintética cubre paginación, filtros, publicación y consultas literales, y las nueve pruebas PostgreSQL del trabajo aislado incluyen seis casos optativos y tres del adaptador. El reporter falla si se agrega una omisión fuera de la lista permitida. El corpus histórico requiere autorización y procesamiento en un entorno institucional separado de GitHub Actions.
+
+## Puertas de calidad
+
+| Gate | Estado | Evidencia y límite |
+| --- | --- | --- |
+| `P0_STATUS` | `NO_CONFIRMED_FINDINGS` | Sin P0 confirmados en los recorridos ejecutados. Alcance restante en ACL, HTTP y pantallas. |
+| `P1_STATUS` | `PARTIAL` | Correcciones de lease y membresía con regresión. Cobertura ACL integral pendiente. |
+| `P2_STATUS` | `PARTIAL` | Validación, retención y tooling corregidos dentro del alcance probado. Cobertura HTTP y visual incompletas. |
+| `P3_INVENTORY` | `DOCUMENTED` | Accesibilidad visual y observabilidad en el inventario anterior. |
+| `BACKEND_TESTS` | `SEE_CI` | Prisma, TypeScript, ESLint, Jest, build y lista de omisiones versionada. |
+| `FRONTEND_TESTS` | `SEE_CI` | TypeScript, ESLint, tests de Node, build y Playwright de investigación. |
+| `REAL_INTEGRATION_TESTS` | `SEE_CI` | PostgreSQL 16, OpenSearch V4 y OCR nativo efímeros. |
+| `REAL_E2E_TESTS` | `SEE_CI` | Frontend compilado, Chromium, backend, cookies, PostgreSQL, storage y V4. |
+| `VISUAL_TESTS` | `PARTIAL` | Browser sintético y visor real móvil. Falta revisión visual completa de rutas, resoluciones y roles. |
+| `ACL_CERTIFICATION` | `PARTIAL` | Seis roles globales en una matriz acotada, escenarios independientes por membresía y revocación. Quedan combinaciones de permiso por recurso y operación. |
+| `HTTP_VALIDATION` | `PARTIAL` | Inventario estático cruzado con OpenAPI y pruebas reales de validación, sesión, rol, rangos y límites. Falta matriz completa por ruta y clase de error. |
+| `SESSION_SECURITY` | `PASS_TEST_SCOPE` | Cookie del mismo origen, expiración y revocación de sesión en los perfiles ensayados. |
+| `OPENSEARCH_V4_CERTIFICATION` | `PASS_TEST_SCOPE` | Reconstrucción y alias V4, paridad de fuentes con PostgreSQL y filtrado ACL sobre candidatos. |
+| `OCR_MULTIWORKER_CERTIFICATION` | `PASS_WORKSPACE_TEST_SCOPE` | Dos workers reales, PDFs nativos, heartbeat y descarte de escritura tardía. Falta medición de capacidad y una prueba nativa gemela del worker Corpus. |
+| `QUEUE_RECOVERY` | `PASS_TEST_SCOPE` | Interrupción de proceso y nueva reclamación con identidad de archivo preservada. |
+| `RETENTION_TECHNICAL_CERTIFICATION` | `PASS_TELEMETRY_TEST_SCOPE` | Vista previa y transacción revertida, corte estricto y exclusiones. Faltan ensayos de políticas sobre las demás categorías de datos. |
+| `RETENTION_INSTITUTIONAL_APPROVAL` | `PENDING_EXTERNAL` | Plazos, excepciones, responsables y política de respaldos requieren resolución institucional. |
+| `PRODUCTION_DEPENDENCY_AUDIT` | `PASS` | Cero avisos del árbol de producción. |
+| `DEVELOPMENT_DEPENDENCY_AUDIT` | `PARTIAL` | 21 altos, 1 moderado, 0 críticos y 0 bajos en `tar`. Falta certificar el salto de versión nativa en Windows y Linux. |
+| `RESIDUAL_RISK_STATUS` | `PENDING_ACCEPTANCE` | Herramientas nativas de SQLite. [Auditoría de dependencias](GALILEI-FINAL-STABILITY-DEPENDENCIES.md) |
+| `SYNTHETIC_SEARCH_CERTIFICATION` | `PASS_TEST_SCOPE` | PostgreSQL y SQLite con fixtures y V4 con paridad de fuentes. |
+| `HISTORICAL_CORPUS_PARITY` | `PENDING_EXTERNAL` | Cuatro casos exigen corpus histórico autorizado. |
+| `FULL_BACKUP_RESTORE_TEST` | `SEE_CI` | Dump, storage, hashes, FK, ACL, cola, OCR y alias V4 en TEST, con PostgreSQL restaurado en clúster independiente. |
+| `SAFE_ROLLBACK_TEST` | `SEE_CI` | Candidata y referencia compiladas contra los datos restaurados. Validación de esquema, API y login desde el navegador. |
+| `PERFORMANCE_CERTIFICATION` | `PARTIAL` | Percentiles, conteos, planes y métricas del cliente en el benchmark sintético. Falta telemetría integrada por servicio y concurrencia representativa. |
+| `CAPACITY_500_USERS` | `CAPACITY_NOT_CERTIFIED` | Falta entorno dedicado y representativo. |
+| `GITHUB_CI` | `SEE_CI` | Cinco trabajos para el SHA publicado. |
+| `DOCUMENTATION_STATUS` | `COMPLETE_FOR_HANDOFF` | Informe TEST, auditoría de dependencias, runbook y criterios institucionales enlazados. |
+| `MAINTENANCE_READINESS` | `CONDITIONAL` | Candidata publicable en la rama autorizada. Los gates técnicos parciales requieren más evidencia para `READY`. |
+| `TEST_STABILITY_STATUS` | `PARTIAL` | Las regresiones ensayadas y sus límites se registran por separado. |
+| `INSTITUTIONAL_READINESS` | `PENDING_EXTERNAL` | Capacidad, corpus, políticas, validación y aceptación de usuarios. |
+| `OPEN_BETA_READINESS` | `BLOCKED` | Requiere los gates institucionales y autorización de apertura. |
+| `OFFICE_UNTOUCHED` | `YES` | Trabajo en el clon dedicado y runners efímeros. |
+| `PRODUCTION_UNTOUCHED` | `YES` | Las operaciones se limitaron a la candidata TEST. |
+| `MAIN_UNCHANGED` | `YES` | SHA protegido registrado al inicio. Verificación remota en el cierre. |
+| `DEV_UNCHANGED` | `YES` | SHA protegido registrado al inicio. Verificación remota en el cierre. |
+| `NO_DEPLOYMENT_EXECUTED` | `YES` | Workflow de validación, sin jobs de despliegue. |
+| `WORKTREE_CLEAN` | `SEE_CLOSING_CHECK` | Verificación con `git status --porcelain` después de publicar. |
+
+La siguiente ronda técnica debe completar las matrices ACL, HTTP y visual, y certificar el cambio de dependencias nativas. Los ensayos y la recuperación se reproducen con [el runbook](GALILEI-MAINTENANCE.md).

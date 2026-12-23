@@ -33,7 +33,11 @@ import { CorpusSearchSourceAdapter } from './corpus-search.adapter';
 import { LocalDocumentStorageAdapter } from './document-storage.adapter';
 import { LocalPdfOcrProcessor } from './document-local-processors';
 import { WorkspaceOcrWorkerService } from './workspace-ocr-worker.service';
-import { OCR_HEARTBEAT_INTERVAL_MS, renewOcrLease } from './ocr-attempt-lease';
+import {
+  lockLiveOcrAttempt,
+  OCR_HEARTBEAT_INTERVAL_MS,
+  renewOcrLease,
+} from './ocr-attempt-lease';
 import { parseSearchQuery } from '../busqueda/utils/search-parser';
 import type { AuthenticatedUser } from '../auth/types/authenticated-user.type';
 
@@ -436,6 +440,14 @@ describe('Final stability · native isolated PostgreSQL', () => {
         );
         expect(renewed.attemptCount).toBe(1);
         expect((await competing).filter(Boolean)).toHaveLength(1);
+        await prisma.$transaction(async (tx) => {
+          await expect(
+            lockLiveOcrAttempt(tx, 'workspace', renewed),
+          ).resolves.toBe(true);
+          await expect(
+            renewOcrLease(prisma, 'workspace', renewed),
+          ).resolves.toBe(0);
+        });
         await prisma.workspaceOcrJob.update({
           where: { id: jobs[0].id },
           data: { leaseExpiresAt: new Date(0) },

@@ -1,5 +1,30 @@
 # Galilei — estabilización y certificación TEST
 
+## Cierre de mantenimiento
+
+El sprint de mantenimiento parte de `2a5c8545adaef8dc8620f2d1aefb99ce266a0f46`. Corrige permisos concurrentes de membresía y escrituras tardías de OCR, añade un escenario real de revocación en Juzgado, genera el inventario HTTP de Nest y ensaya restauración en un segundo clúster PostgreSQL con la referencia y la candidata. La simulación de retención cubre corte UTC, exclusiones y rollback sin política de borrado activa. [CI de partida](https://github.com/agustinc08/Galilei/actions/runs/51345226827), [certificación y gates](GALILEI-MAINTENANCE-CERTIFICATION.md)
+
+La corrida intermedia de `5be6d46f1e5b38c868f1135364da172ec043d620` aprobó PostgreSQL, V4 y OCR reales. El trabajo de validación backend detectó que un wrapper de prueba perdía el tipo del procesador por usar `bind`. El wrapper se corrigió y la validación backend aprobó en `9fb847eb6eccab8a2e1ba2dadb99a3843f486df8`. Con el lockfile actualizado, la corrida local Windows con tareas simultáneas agotó el tiempo del setup SQLite de 614 inserciones autocommit. La suite dirigida aprobó 10/10. El fixture ahora confirma la carga en una sola transacción y conservó sus diez casos. [Corrida intermedia](https://github.com/agustinc08/Galilei/actions/runs/51348389149), [corrida posterior](https://github.com/agustinc08/Galilei/actions/runs/51350164856)
+
+El corte `9fb847e` ejecutó 51 pruebas en 14 suites de integración y las nueve del adaptador PostgreSQL en el trabajo aislado. El inventario registró 335 operaciones en 33 archivos de controladores con correspondencia en OpenAPI. La restauración se detuvo ante el guard de puerto de Suite 9 y el navegador aprobó 4/5 por un selector desktop usado con el menú cerrado en móvil. Se adaptó el ensayo a la conexión TEST permitida y el flujo de login ahora abre y cierra el menú móvil. [Log de integración y navegador](https://github.com/agustinc08/Galilei/actions/runs/51350164856/job/158643492492)
+
+| Documentos | Muestras | p50 de partida (ms) | p95 de partida (ms) | p50 `9fb847e` (ms) | p95 `9fb847e` (ms) | p99 `9fb847e` (ms) |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 100 | 10 | 5,3 | 8,0 | 12,0 | 15,1 | 15,1 |
+| 500 | 10 | 8,0 | 8,9 | 16,3 | 18,2 | 18,2 |
+| 1.000 | 30 | 10,7 | 11,5 | 21,2 | 22,1 | 22,9 |
+| 5.000 | 30 | 30,6 | 32,6 | 69,3 | 75,4 | 80,3 |
+| 10.000 | 10 | 82,6 | 95,1 | 153,9 | 189,0 | 189,0 |
+
+Ambas corridas conservaron los conteos exactos en el término común. La segunda también registró de 212 a 787 ms de CPU del proceso de prueba y un RSS de 385 a 718 MiB. El pool capturado tras cada grupo quedó con una o dos conexiones ociosas y sin espera. El costo del plan de 5.000 documentos fue 131.281,54 con ambas configuraciones de JIT. El p95 del SQL también aumentó en los cinco tamaños, de 2,96–64,75 ms a 6,16–105,28 ms. El diff no cambia el algoritmo de búsqueda de esa medición. Queda comparar repeticiones en hardware controlado y medir el consumo de cada servicio. [Benchmark de partida](https://github.com/agustinc08/Galilei/actions/runs/51345226827/job/158626444141), [benchmark de `9fb847e`](https://github.com/agustinc08/Galilei/actions/runs/51350164856/job/158643492492)
+
+### Criterios de interpretación
+
+- La suite PostgreSQL aislada incluye seis casos del adaptador que se omiten en el trabajo backend ordinario. Cuatro pruebas históricas conservan su omisión explícita y requieren el corpus de referencia. [Inventario de pruebas históricas](GALILEI-MAINTENANCE-CERTIFICATION.md#corpus-histórico)
+- El benchmark nuevo añade CPU y RSS del proceso Node que ejecuta la prueba y métricas del pool de búsqueda. Las comparaciones usan el término común y los mismos tamaños sintéticos. Las mediciones de un runner describen ese fixture y no acreditan la capacidad de la topología institucional.
+- La restauración del segundo PostgreSQL se valida con un `data_directory` propio. Usa el puerto TEST `55435` tras cerrar el clúster efímero de origen. El entorno incluye storage restaurado, alias V4 diferente, verificación de hashes, ACL, recuperación OCR y arranque de referencia y candidata. El ensayo es sintético.
+- Los resultados que siguen corresponden a cortes históricos. Las puertas vigentes y sus límites figuran en la [certificación de mantenimiento](GALILEI-MAINTENANCE-CERTIFICATION.md).
+
 ## Sprint final de certificación
 
 La base publicada es `b5ee51c4f584362e6035a30ac5cfb157bc37533e`. Su [corrida de CI](https://github.com/agustinc08/Galilei/actions/runs/51334059426) aprobó cinco trabajos y 48 pruebas de las 14 suites de integración con PostgreSQL 16 y OpenSearch V3. La rama de entrega es `feature/galilei-final-stability-certification`. El único workflow activo es Galilei CI, con permisos de lectura y runners hospedados por GitHub. Los ensayos con servicios TEST se ejecutan en la rama de certificación, con datos sintéticos, puertos loopback y directorios efímeros.

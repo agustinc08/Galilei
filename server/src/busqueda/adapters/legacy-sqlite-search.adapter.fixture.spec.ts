@@ -36,6 +36,7 @@ async function createFixtureDatabase(
 
   try {
     await database.exec(`
+      BEGIN;
       CREATE TABLE tb_sentencias (
         id_sentencia INTEGER PRIMARY KEY,
         fecha TEXT,
@@ -88,6 +89,7 @@ async function createFixtureDatabase(
         summary.published ?? 1,
       );
     }
+    await database.exec('COMMIT');
   } finally {
     await database.close();
   }

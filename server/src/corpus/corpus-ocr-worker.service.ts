@@ -20,6 +20,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { normalizeSearchText } from '../busqueda/utils/search-normalizer';
 import {
   lockLiveOcrAttempt,
+  ocrDatabaseNow,
   OCR_HEARTBEAT_INTERVAL_MS,
   OCR_LEASE_DURATION_MS,
   ownedOcrAttempt,
@@ -105,7 +106,8 @@ export class CorpusOcrWorkerService implements OnModuleInit, OnModuleDestroy {
     return this.runOne(jobId);
   }
 
-  async recoverStaleJobs(now = new Date()) {
+  async recoverStaleJobs(asOf?: Date) {
+    const now = asOf ?? (await ocrDatabaseNow(this.prisma));
     const stale = { lt: now };
     const requeued = await this.prisma.corpusOcrJob.updateMany({
       where: {

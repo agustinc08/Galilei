@@ -24,6 +24,7 @@ async function smoke() {
     );
     await page.getByRole('button', { name: 'Ingresar', exact: true }).click();
     assert.equal((await loginResponse).status(), 201);
+    await expect(page.getByRole('button', { name: 'Cerrar sesión' })).toBeVisible();
     await page.goto('/personal');
     await expect(page.getByRole('heading', { name: 'Mis documentos', exact: true })).toBeVisible();
     console.log('HOSTED_ROLLBACK_BROWSER=PASS');

@@ -19,6 +19,7 @@ import {
 import { PrismaService } from '../prisma/prisma.service';
 import {
   lockLiveOcrAttempt,
+  ocrDatabaseNow,
   OCR_HEARTBEAT_INTERVAL_MS,
   OCR_LEASE_DURATION_MS,
   ownedOcrAttempt,
@@ -95,7 +96,8 @@ export class WorkspaceOcrWorkerService
     return this.runOne(jobId);
   }
 
-  async recoverStaleJobs(now = new Date()) {
+  async recoverStaleJobs(asOf?: Date) {
+    const now = asOf ?? (await ocrDatabaseNow(this.prisma));
     const stale = { lt: now };
     const requeued = await this.prisma.workspaceOcrJob.updateMany({
       where: {
