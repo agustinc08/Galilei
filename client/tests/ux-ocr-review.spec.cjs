@@ -358,7 +358,9 @@ test('OCR original PDF stays visible while paging and keeps OCR text synchronize
 
     const assertRenderedPage = async (pageNumber) => {
       await expect(page.getByTestId('pdf-viewer-ready')).toHaveText(`Documento cargado · página ${pageNumber}`);
-      const metrics = await page.locator('.react-pdf__Page canvas').evaluate((canvas) => {
+      const renderedCanvas = page.locator(`.react-pdf__Page[data-page-number="${pageNumber}"] canvas`);
+      await expect(renderedCanvas).toBeVisible();
+      const metrics = await renderedCanvas.evaluate((canvas) => {
         const rect = canvas.getBoundingClientRect();
         const pixels = canvas.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, canvas.width, canvas.height).data;
         let nonWhiteSamples = 0;

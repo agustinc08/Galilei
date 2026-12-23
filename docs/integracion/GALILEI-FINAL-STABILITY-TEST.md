@@ -36,6 +36,8 @@ Las mediciones pertenecen al SHA indicado. Los resultados de una corrida posteri
 
 La repetición `4ecb0a8a5198d13129adf959bb919695be6c16b8` registró p95 de 9,9, 11,5, 13,6, 39,4 y 104,1 ms en los cinco tamaños y cuatro segundos de restore. Pasaron las regresiones de permisos, los cinco recorridos reales y el rollback. El navegador simulado volvió a detectar la misma carrera en una selección anterior del mismo caso. Se añadió la espera de datos a cada transición que vuelve a montar el formulario. [Integración real](https://github.com/agustinc08/Galilei/actions/runs/51355621196/job/158662261696), [repetición visual](https://github.com/agustinc08/Galilei/actions/runs/51355621196/job/158662261724)
 
+El corte `9e12ce74b6c8c4fbeec10de0ce18c3b76513cd9f` aprobó el autocompletado y detectó un fallo al volver atrás en el PDF de revisión OCR. El estado de página lista podía corresponder a un render previo mientras el nuevo canvas todavía estaba oculto. El visor invalida ahora ese estado al cambiar página, escala o coincidencia, y la regresión comprueba el canvas de la página seleccionada. [Regresión visual](https://github.com/agustinc08/Galilei/actions/runs/51357018744/job/158667117865)
+
 ### Criterios de interpretación
 
 - La suite PostgreSQL aislada incluye seis casos del adaptador que se omiten en el trabajo backend ordinario. Cuatro pruebas históricas conservan su omisión explícita y requieren el corpus de referencia. [Inventario de pruebas históricas](GALILEI-MAINTENANCE-CERTIFICATION.md#corpus-histórico)

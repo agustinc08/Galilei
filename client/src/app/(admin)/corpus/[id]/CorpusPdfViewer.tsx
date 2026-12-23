@@ -60,7 +60,8 @@ export function CorpusPdfViewer({ file, page, sourceText, matches, activeMatch, 
   } | null>(null);
   const pageCount = pageCountState?.file === file ? pageCountState.count : null;
   const renderedPage = pageCount ? clampPdfPage(page, pageCount) : 1;
-  const renderKey = `${file}:${renderedPage}`;
+  const renderKey = JSON.stringify([file, renderedPage, activeMatch, width]);
+  if (renderState && renderState.key !== renderKey) setRenderState(null);
   const pageReady = renderState?.key === renderKey && renderState.status === 'ready';
   const pageError = renderState?.key === renderKey && renderState.status === 'error';
   const [structureState, setStructureState] = useState<{
