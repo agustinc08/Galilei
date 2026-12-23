@@ -13,12 +13,13 @@ async function rebuild() {
   }
   const client = new Client({ node: process.env.OPENSEARCH_NODE });
   const repository = new OpenSearchDocumentRepository();
-  const restored = process.argv[2] === 'restored';
+  const mode = process.argv[2];
   try {
-    const alias = restored ? 'galilei-ci-restore-active' : 'galilei-ci-active';
-    const prefix = restored ? 'galilei-ci-restore' : 'galilei-ci';
+    const prefix = mode === 'restored' ? 'galilei-ci-restore'
+      : mode === 'browser' ? 'galilei-ci-browser' : 'galilei-ci';
+    const alias = `${prefix}-active`;
     const schema = SEARCH_INDEX_SCHEMA_VERSION_V4;
-    if (process.argv[2] === 'backup-fixtures') {
+    if (mode === 'backup-fixtures') {
       const writer = new OpenSearchIndexService(
         client, repository, alias, prefix, schema, false, alias, false, true,
       );

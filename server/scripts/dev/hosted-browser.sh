@@ -2,11 +2,16 @@
 set -euo pipefail
 [[ "${GITHUB_ACTIONS:-}" == true && "${RUNNER_ENVIRONMENT:-}" == github-hosted ]]
 [[ "${OPENSEARCH_NODE:?}" == 'http://127.0.0.1:19239' ]]
+[[ "${DATABASE_URL:?}" =~ ^postgresql://bjc_dev:[0-9a-f]+@127\.0\.0\.1:55435/galilei_page_aware_suite9_from38$ ]]
+[[ "${OPENSEARCH_INDEX_ALIAS:?}" == galilei-ci-browser-active && "${OPENSEARCH_INDEX_PREFIX:?}" == galilei-ci-browser ]]
 root="$(realpath "${BJC_QA_ROOT:?}")"
 [[ "$root" == "$(realpath "${RUNNER_TEMP:?}")"/galilei-test.* ]]
+mkdir "$root/browser-storage"
+export BJC_CORPUS_STORAGE_PATH="$root/browser-storage"
 export BJC_E2E_RUNTIME_ROOT="$root" BJC_E2E_CREDENTIALS_PATH="$SPRINT10_CREDENTIALS_PATH"
 export PORT=4618 BJC_API_BIND_HOST=127.0.0.1 FRONTEND_URL=http://127.0.0.1:4619
 export JWT_EXPIRES_IN=20s
+node scripts/dev/hosted-search-rebuild.cjs browser
 node dist/src/main.js > "$root/browser-api.log" 2>&1 &
 api_pid=$!
 trap 'kill "$api_pid" 2>/dev/null || true; wait "$api_pid" 2>/dev/null || true' EXIT

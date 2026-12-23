@@ -78,7 +78,9 @@ test('administrator creates a Sala, searches a real upload and moves it to Mis d
     expect(response.status()).toBe(200);
     return await response.json() as { total: number; results: Array<{ sourceId: string; snippet: string }> };
   };
-  await expect.poll(async () => (await search(`${workspaceApi}/search`)).results).toEqual([
+  await expect.poll(async () => (await search(`${workspaceApi}/search`)).results, {
+    timeout: 10_000,
+  }).toEqual([
     expect.objectContaining({ sourceId: documentId, snippet: expect.stringContaining(term) }),
   ]);
   const file = await page.request.get(`${workspaceApi}/documents/${documentId}/file?download=true`);

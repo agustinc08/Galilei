@@ -39,6 +39,14 @@ async function main() {
   run('node_modules/prisma/build/index.js', ['migrate', 'deploy']);
   run('scripts/dev/hosted-test-seed.cjs', []);
   run('scripts/dev/hosted-search-rebuild.cjs', []);
+  // Snapshot the clean seed before the volume tests enqueue thousands of changes.
+  // The browser must see a fresh queue, storage and alias, as a normal TEST user would.
+  const browserDb = new URL(env.DATABASE_URL);
+  browserDb.pathname = '/galilei_page_aware_suite9_from38';
+  execFileSync('/usr/lib/postgresql/16/bin/createdb', [
+    '-h', '127.0.0.1', '-p', '55435', '-U', 'bjc_dev',
+    '-T', 'galilei_page_aware_suite9_fresh', 'galilei_page_aware_suite9_from38',
+  ], { stdio: 'inherit', env: { ...env, PGPASSWORD: decodeURIComponent(browserDb.password) } });
   const reporter = path.resolve('scripts/dev/certification-jest-reporter.cjs');
   const cases = {
     SPRINT10_POSTGRES_TEST: 'sprint10-pilot.integration.spec.ts',
@@ -96,7 +104,16 @@ async function main() {
     failures += 1;
   }
   try {
-    execFileSync('bash', ['scripts/dev/hosted-browser.sh'], { stdio: 'inherit', env });
+    execFileSync('bash', ['scripts/dev/hosted-browser.sh'], {
+      stdio: 'inherit',
+      env: {
+        ...env,
+        DATABASE_URL: browserDb.toString(),
+        BJC_SPRINT9_PAGE_AWARE_DATABASE: 'galilei_page_aware_suite9_from38',
+        OPENSEARCH_INDEX_ALIAS: 'galilei-ci-browser-active',
+        OPENSEARCH_INDEX_PREFIX: 'galilei-ci-browser',
+      },
+    });
   } catch {
     failures += 1;
   }

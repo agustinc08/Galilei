@@ -6,6 +6,8 @@ La base publicada es `b5ee51c4f584362e6035a30ac5cfb157bc37533e`. Su [corrida de 
 
 El corte `d4e3589a7c04cba049194c728f89daaa59c669f4` aprobó cinco trabajos. Ejecutó 779 pruebas backend ordinarias, 54 pruebas frontend, 50 pruebas de integración en las 14 suites, seis casos PostgreSQL adicionales y tres navegaciones reales. Revocó una ACL con resultados físicamente presentes en V4. La restauración pequeña registró tres segundos con resolución de un segundo, incluido el reprocesamiento del trabajo OCR pendiente. El backend base compilado y el candidato leyeron el mismo PostgreSQL restaurado, el mismo storage y el mismo V4, y comprobaron permisos, colas e integridad. El esquema Prisma y los archivos de migración coincidieron con la base. [CI del corte comprobado](https://github.com/agustinc08/Galilei/actions/runs/51339002012)
 
+El corte `291d487dfc75cebdf8a96f7c65a3768feb1af794` confirmó la recuperación tras terminar un proceso OCR con un lease persistido y volver a procesar el PDF con un worker nuevo. También inició por HTTP las dos versiones del backend sobre el entorno restaurado. La primera ampliación de Playwright obtuvo 3/4. El nuevo documento de Sala no apareció en la ventana del test que compartía la cola con el benchmark de volumen. El runner prepara ahora una base, storage y alias V4 exclusivos para el navegador a partir de la carga sintética inicial. [Registro de la ampliación](https://github.com/agustinc08/Galilei/actions/runs/51340196429/job/158609216200)
+
 | Hallazgo | Prioridad | Cambio y comprobación |
 | --- | --- | --- |
 | La carrera al ocupar el último cupo OCR podía devolver 429 para un trabajo idéntico ya registrado | P2 | La cola Workspace devuelve el trabajo existente después de tomar el lock y antes de contar cupos. El test reproduce ambas observaciones de la misma solicitud y verifica que se reutilice su identidad. |
@@ -42,7 +44,7 @@ El benchmark base mide el adaptador privado de PostgreSQL en serie, con distribu
 | 5.000 | 207,7 | 214,4 | 97,8 | 105,2 | 137,6 |
 | 10.000 | — | — | 140,1 | 161,3 | 161,3 |
 
-La reducción observada del p95 a 5.000 fue del 50,9 % entre dos runners de la misma clase. Los totales fueron exactos en los cinco volúmenes. El tiempo de conteo pasó a formar parte de la consulta combinada. Los percentiles altos coinciden en las series de diez muestras por la resolución de ese tamaño de muestra. [Registro de integración y mediciones](https://github.com/agustinc08/Galilei/actions/runs/51339002012/job/158605149173)
+La reducción observada del p95 a 5.000 fue del 50,9 % en el primer corte y del 27,8 % en la repetición, con p95 de 154,7 ms. La repetición registró 230,8 ms a 10.000. Los totales fueron exactos en los cinco volúmenes. El tiempo de conteo pasó a formar parte de la consulta combinada. Los percentiles altos coinciden en las series de diez muestras por la resolución de ese tamaño de muestra. [Primera medición](https://github.com/agustinc08/Galilei/actions/runs/51339002012/job/158605149173), [repetición](https://github.com/agustinc08/Galilei/actions/runs/51340196429/job/158609216200)
 
 Las mediciones de volumen describen este fixture. La certificación institucional requiere una topología TEST representativa y métricas de latencia, errores, CPU, memoria, conexiones y OpenSearch con 10, 25, 50, 100, 250 y 500 usuarios virtuales. La capacidad permanece en `CAPACITY_NOT_CERTIFIED`. La beta abierta requiere aprobación institucional y aceptación de usuarios.
 
