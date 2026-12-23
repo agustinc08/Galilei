@@ -498,8 +498,12 @@ export class CorpusSearchSourceAdapter implements SearchSourceAdapter {
     databaseConfig?: string | ApprovedRuntimePgConfig,
     candidateStrategy: 'predicate-v1' | 'set-algebra-v2' = 'set-algebra-v2',
   ) {
+    const poolConfig = resolveSearchDatabasePoolConfig(databaseConfig);
     this.pool = new Pool({
-      ...resolveSearchDatabasePoolConfig(databaseConfig),
+      ...poolConfig,
+      // The interactive deadline includes planning and LLVM compilation.
+      // Estimated costs for recursive ACL and lateral joins can jump with statistics.
+      options: [poolConfig.options, '-c jit=off'].filter(Boolean).join(' '),
       // Corpus is the high-volume source in federated search. A small pool
       // serialized otherwise independent requests under moderate load; keep
       // it bounded below PostgreSQL's default connection budget while

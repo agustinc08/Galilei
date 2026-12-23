@@ -4,6 +4,7 @@ import path from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { fileURLToPath } from 'node:url';
 import { jest } from '@jest/globals';
+import type { Pool } from 'pg';
 import { Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import type { AuthenticatedUser } from '../auth/types/authenticated-user.type';
@@ -2076,7 +2077,51 @@ describe('Sprint 15 private workspace PostgreSQL isolation', () => {
         };
         const series = size >= 1_000 && size <= 5_000 ? 3 : 1;
         console.log(`SPRINT1511_DATASET_READY=${size}`);
-        const term = await measure('sprint151needle', size, series);
+        const pool = (source as unknown as { pool: Pool }).pool;
+        const hostedPlan =
+          size === 5_000 && process.env.RUNNER_ENVIRONMENT === 'github-hosted'
+            ? jest.spyOn(pool, 'query')
+            : null;
+        let term: Awaited<ReturnType<typeof measure>>;
+        try {
+          term = await measure('sprint151needle', size, series);
+        } finally {
+          const measuredQuery = hostedPlan?.mock.calls.find(
+            ([sql]) =>
+              typeof sql === 'string' &&
+              sql.includes('"workspaceMatches" AS MATERIALIZED'),
+          ) as [string, unknown[]] | undefined;
+          hostedPlan?.mockRestore();
+          if (measuredQuery) {
+            const {
+              rows: [{ jit }],
+            } = await pool.query<{ jit: string }>('SHOW jit');
+            expect(jit).toBe('off');
+            const [sql, values] = measuredQuery;
+            const plans = await prisma.$transaction(async (tx) => {
+              const explain = async () => {
+                const [
+                  {
+                    'QUERY PLAN': [plan],
+                  },
+                ] = await tx.$queryRawUnsafe<
+                  Array<{
+                    'QUERY PLAN': Array<{
+                      Plan: { 'Total Cost': number };
+                      JIT?: unknown;
+                    }>;
+                  }>
+                >(`EXPLAIN (SETTINGS, FORMAT JSON) ${sql}`, ...values);
+                return { cost: plan.Plan['Total Cost'], jit: plan.JIT ?? null };
+              };
+              await tx.$executeRawUnsafe('SET LOCAL jit = on');
+              const on = await explain();
+              await tx.$executeRawUnsafe('SET LOCAL jit = off');
+              return { on, off: await explain() };
+            });
+            console.log(`HOSTED_SEARCH_JIT_PLANS=${JSON.stringify(plans)}`);
+          }
+        }
         const medium = await measure(
           'mediumneedle',
           Math.ceil(size / 2),
