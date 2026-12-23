@@ -34,6 +34,8 @@ Ese SHA funcional aprobó 52 pruebas en las 14 suites de integración, nueve del
 
 Las mediciones pertenecen al SHA indicado. Los resultados de una corrida posterior deben consultarse en el job aislado de su propio SHA para preservar la comparación. [Corridas TEST de esta rama](https://github.com/agustinc08/Galilei/actions/workflows/ci.yml?query=branch%3Afeature%2Fgalilei-final-stability-certification)
 
+La repetición `4ecb0a8a5198d13129adf959bb919695be6c16b8` registró p95 de 9,9, 11,5, 13,6, 39,4 y 104,1 ms en los cinco tamaños y cuatro segundos de restore. Pasaron las regresiones de permisos, los cinco recorridos reales y el rollback. El navegador simulado volvió a detectar la misma carrera en una selección anterior del mismo caso. Se añadió la espera de datos a cada transición que vuelve a montar el formulario. [Integración real](https://github.com/agustinc08/Galilei/actions/runs/51355621196/job/158662261696), [repetición visual](https://github.com/agustinc08/Galilei/actions/runs/51355621196/job/158662261724)
+
 ### Criterios de interpretación
 
 - La suite PostgreSQL aislada incluye seis casos del adaptador que se omiten en el trabajo backend ordinario. Cuatro pruebas históricas conservan su omisión explícita y requieren el corpus de referencia. [Inventario de pruebas históricas](GALILEI-MAINTENANCE-CERTIFICATION.md#corpus-histórico)

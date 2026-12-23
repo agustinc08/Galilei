@@ -549,32 +549,46 @@ test.describe('Search user-facing states @public @state', () => {
     });
 
     await page.setViewportSize({ width: 1366, height: 768 });
-    await page.goto('/consulta');
     const input = page.getByLabel('Buscar jurisprudencia');
+    const expectAppliedQuery = async (query) => {
+      await expect(page).toHaveURL((url) => url.pathname === '/consulta' && url.searchParams.get('q') === query);
+      await expect(input).toHaveValue(query ?? '');
+    };
+    // The URL can change before React replaces the form keyed by its filters.
+    const navigateToQuery = async (query, navigate) => {
+      const [response] = await Promise.all([
+        page.waitForResponse((candidate) => {
+          const url = new URL(candidate.url());
+          return url.pathname === '/api/public/busqueda' && url.searchParams.get('q') === query;
+        }),
+        navigate(),
+      ]);
+      expect(response.status()).toBe(200);
+      await expectAppliedQuery(query);
+    };
+    await page.goto('/consulta');
+    await expectAppliedQuery(null);
     await input.fill('daños');
     const danos = page.getByRole('button').filter({ hasText: 'Daños y perjuicios' }).first();
     await expect(danos).toBeVisible();
     await input.press('ArrowDown');
     await input.press('ArrowUp');
     await input.press('ArrowDown');
-    await input.press('Enter');
-    await expect(page).toHaveURL((url) => url.pathname === '/consulta' && url.searchParams.get('q') === 'Daños y perjuicios');
+    await navigateToQuery('Daños y perjuicios', () => input.press('Enter'));
     await expect(page.getByText('4 resultados', { exact: true })).toBeVisible();
 
     await page.reload();
-    await expect(page).toHaveURL((url) => url.pathname === '/consulta' && url.searchParams.get('q') === 'Daños y perjuicios');
-    await expect(input).toHaveValue('Daños y perjuicios');
+    await expectAppliedQuery('Daños y perjuicios');
     await page.goBack();
-    await expect(page).toHaveURL((url) => url.pathname === '/consulta' && !url.searchParams.has('q'));
+    await expectAppliedQuery(null);
     await page.goForward();
-    await expect(page).toHaveURL((url) => url.pathname === '/consulta' && url.searchParams.get('q') === 'Daños y perjuicios');
+    await expectAppliedQuery('Daños y perjuicios');
 
     await input.fill('niñez');
     const ninez = page.getByRole('button').filter({ hasText: 'Derechos de niños y niñas' }).first();
     await expect(ninez).toBeVisible();
     await input.press('ArrowDown');
-    await input.press('Enter');
-    await expect(page).toHaveURL((url) => url.pathname === '/consulta' && url.searchParams.get('q') === 'Derechos de niños y niñas');
+    await navigateToQuery('Derechos de niños y niñas', () => input.press('Enter'));
 
     await input.fill('lesión');
     await expect(page.getByRole('button').filter({ hasText: 'Lesión corporal' }).first()).toBeVisible();
@@ -582,15 +596,12 @@ test.describe('Search user-facing states @public @state', () => {
     await expect(page.getByRole('button').filter({ hasText: 'Lesión corporal' })).toHaveCount(0);
     expect(new URL(page.url()).pathname).toBe('/consulta');
 
-    await page.getByRole('button', { name: 'Limpiar filtros', exact: true }).first().click();
-    await expect(page).toHaveURL((url) => url.pathname === '/consulta' && !url.searchParams.has('q'));
-    await expect(input).toHaveValue('');
+    const clearFilters = () => page.getByRole('button', { name: 'Limpiar filtros', exact: true }).first().click();
+    await navigateToQuery(null, clearFilters);
     await input.fill('lesión');
-    await page.getByRole('button').filter({ hasText: 'Lesión corporal' }).first().click();
-    await expect(page).toHaveURL((url) => url.pathname === '/consulta' && url.searchParams.get('q') === 'Lesión corporal');
+    await navigateToQuery('Lesión corporal', () => page.getByRole('button').filter({ hasText: 'Lesión corporal' }).first().click());
 
-    await page.getByRole('button', { name: 'Limpiar filtros', exact: true }).first().click();
-    await expect(page).toHaveURL((url) => url.pathname === '/consulta' && !url.searchParams.has('q'));
+    await navigateToQuery(null, clearFilters);
     suggestionQueries.length = 0;
     await input.fill('a');
     await input.fill('ac');
@@ -598,14 +609,7 @@ test.describe('Search user-facing states @public @state', () => {
     await expect.poll(() => suggestionQueries).toEqual(['acc']);
     const raceSuggestion = page.getByRole('button').filter({ hasText: /ACCIDENTE DE TRANSITO/iu }).first();
     await expect(raceSuggestion).toBeVisible();
-    const selectedQuery = 'ACCIDENTE DE TRANSITO. DAÑOS. Incapacidad sobreviniente';
-    const selectedResults = page.waitForResponse((response) => {
-      const url = new URL(response.url());
-      return url.pathname === '/api/public/busqueda' && url.searchParams.get('q') === selectedQuery;
-    });
-    await raceSuggestion.click();
-    await expect(page).toHaveURL((url) => url.pathname === '/consulta' && url.searchParams.get('q') === selectedQuery);
-    expect((await selectedResults).status()).toBe(200);
+    await navigateToQuery('ACCIDENTE DE TRANSITO. DAÑOS. Incapacidad sobreviniente', () => raceSuggestion.click());
 
     await input.fill('sin coincidencias');
     await expect.poll(() => suggestionQueries.at(-1)).toBe('sin coincidencias');
