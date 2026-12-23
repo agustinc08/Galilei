@@ -2,6 +2,7 @@ import { ValidationPipe } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import type { Server } from 'node:http';
 import request from '../../test/http-contract-request';
+import { Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { CorpusCurationController } from './corpus-curation.controller';
 import { CorpusCurationService } from './corpus-curation.service';
@@ -55,6 +56,22 @@ it('rejects malformed Digesto catalog inputs before persistence', async () => {
       .send({ name: 'Nombre', description: 123 })
       .expect(400);
     expect(create).not.toHaveBeenCalled();
+    create.mockRejectedValue(
+      new Prisma.PrismaClientKnownRequestError(
+        'Synthetic conflict on the Digesto normalized name',
+        {
+          code: 'P2002',
+          clientVersion: 'test',
+          meta: { target: ['normalized'] },
+        },
+      ),
+    );
+    for (const resource of ['collections', 'topics', 'tags']) {
+      await http
+        .post(`/api/corpus/curation/digesto/${resource}`)
+        .send({ name: 'Nombre sintético existente' })
+        .expect(409);
+    }
   } finally {
     await app.close();
   }

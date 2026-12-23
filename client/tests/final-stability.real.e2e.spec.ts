@@ -576,6 +576,8 @@ test('Digesto creates a catalog collection from its mobile form and validates th
   await recordContract('ACL-digesto-collection-detail', 'GET', `${route}/{id}`, 'DIGESTO', 'editor de catálogos', detail, [200]);
   expect(await detail.json()).toMatchObject({ id, name, total: 0, documents: [] });
   const digesto = await apiSession(request, 'digesto');
+  await recordContract('HTTP-digesto-collection-duplicate', 'POST', route, 'DIGESTO', 'editor de catálogos',
+    await request.post(route, { headers: digesto.headers, data: { name: name.toLocaleUpperCase('es-AR') } }), [409]);
   for (const resource of ['collections', 'topics', 'tags']) {
     const operation = `${base}/${resource}`;
     await recordContract(`HTTP-digesto-invalid-${resource}`, 'POST', operation, 'DIGESTO', 'editor de catálogos',

@@ -29,4 +29,6 @@ El evento público de enlace compartido respondía 403 a una solicitud ordinaria
 
 Enviar el formulario de catálogo de Digesto sin nombre devolvía 500. El parámetro del controlador carecía de un DTO de runtime y el servicio intentaba normalizar un valor ausente. La validación rechaza con 400 los datos mal formados de colecciones, temas y etiquetas. El recorrido móvil comprueba creación, lectura y denegación de edición para LECTOR. [Prueba](../../server/src/corpus/digesto-catalog-http.spec.ts)
 
+La colisión de nombres normalizados de Digesto devolvía 500 al propagarse el error de unicidad de Prisma. Las tres creaciones mantienen el índice como árbitro y traducen ese conflicto a 409. El recorrido real repite la creación de una colección con el mismo nombre en mayúsculas. [Prueba](../../server/src/corpus/digesto-catalog-http.spec.ts)
+
 El estado técnico sigue condicionado mientras falten escenarios HTTP y ACL aplicables. La paridad histórica, la aprobación de retención, la capacidad de 500 usuarios, la aceptación institucional y la autorización de beta tienen procedimientos propios. [Preparación institucional](GALILEI-INSTITUTIONAL-READINESS.md)

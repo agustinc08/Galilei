@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -793,13 +794,15 @@ export class CorpusCurationService {
   ) {
     const normalized = normalize(name);
     if (!normalized) throw new BadRequestException('El nombre es obligatorio.');
-    const topic = await this.prisma.digestoTopic.create({
-      data: {
-        name: name.trim(),
-        normalized,
-        description: description?.trim() || null,
-      },
-    });
+    const topic = await this.prisma.digestoTopic
+      .create({
+        data: {
+          name: name.trim(),
+          normalized,
+          description: description?.trim() || null,
+        },
+      })
+      .catch(rethrowDigestoCatalogWrite);
     await this.audit(this.prisma, userId, null, 'DIGESTO_TOPIC_CREATED', null, {
       topicId: topic.id,
       name: topic.name,
@@ -810,9 +813,11 @@ export class CorpusCurationService {
   async createTag(name: string, userId: number) {
     const normalized = normalize(name);
     if (!normalized) throw new BadRequestException('El nombre es obligatorio.');
-    const tag = await this.prisma.digestoTag.create({
-      data: { name: name.trim(), normalized },
-    });
+    const tag = await this.prisma.digestoTag
+      .create({
+        data: { name: name.trim(), normalized },
+      })
+      .catch(rethrowDigestoCatalogWrite);
     await this.audit(this.prisma, userId, null, 'DIGESTO_TAG_CREATED', null, {
       tagId: tag.id,
       name: tag.name,
@@ -987,13 +992,15 @@ export class CorpusCurationService {
   ) {
     const normalized = normalize(name);
     if (!normalized) throw new BadRequestException('El nombre es obligatorio.');
-    const collection = await this.prisma.digestoCollection.create({
-      data: {
-        name: name.trim(),
-        normalized,
-        description: description?.trim() || null,
-      },
-    });
+    const collection = await this.prisma.digestoCollection
+      .create({
+        data: {
+          name: name.trim(),
+          normalized,
+          description: description?.trim() || null,
+        },
+      })
+      .catch(rethrowDigestoCatalogWrite);
     await this.audit(
       this.prisma,
       userId,
@@ -1182,6 +1189,16 @@ export class CorpusCurationService {
       },
     });
   }
+}
+
+function rethrowDigestoCatalogWrite(error: unknown): never {
+  if (
+    error instanceof Prisma.PrismaClientKnownRequestError &&
+    error.code === 'P2002'
+  ) {
+    throw new ConflictException('Ya existe una entrada con ese nombre.');
+  }
+  throw error;
 }
 
 function normalize(value: string) {
