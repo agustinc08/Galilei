@@ -53,6 +53,9 @@ describe('UsuariosService', () => {
     const prisma = {
       usuario: { findUnique, findMany, create, update, count },
       accionLog: { findMany },
+      $queryRaw: jest.fn().mockResolvedValue([]),
+      $transaction: (callback: (client: PrismaService) => Promise<unknown>) =>
+        callback(prisma),
     } as unknown as PrismaService;
     service = new UsuariosService(
       prisma,

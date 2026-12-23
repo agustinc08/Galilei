@@ -727,9 +727,14 @@ test('search dates display dd/mm/yyyy and submit ISO query values @product-polis
   await to.fill('01032024');
   await expect(from).toHaveValue('29/02/2024');
   await expect(to).toHaveValue('01/03/2024');
+  const datedResults = page.waitForResponse((response) => {
+    const url = new URL(response.url());
+    return url.pathname === '/api/public/busqueda' && url.searchParams.get('fechaDesde') === '2024-02-29';
+  });
   await page.getByRole('button', { name: 'Buscar', exact: true }).click();
   await expect(page).toHaveURL(/fechaDesde=2024-02-29/u);
   await expect(page).toHaveURL(/fechaHasta=2024-03-01/u);
+  expect((await datedResults).status()).toBe(200);
 
   await from.fill('31022024');
   await expect(from).toHaveValue('31/02/2024');

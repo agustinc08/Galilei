@@ -135,6 +135,7 @@ function fixtureForRequest(request) {
   const pathname = url.pathname.replace(/^\/api(?=\/|$)/u, '');
   const method = request.method();
 
+  if (method === 'GET' && pathname === '/auth/me') return json(401, { message: 'Unauthorized' });
   if (method === 'GET' && pathname === '/public/busqueda/temas') return json(200, { data: ['Responsabilidad civil', 'Daños y perjuicios'] });
   if (method === 'GET' && pathname === '/public/busqueda/interpretacion') return json(200, { data: { summary: 'Búsqueda literal de muestra.', notes: 'El texto de la consulta no modifica el documento.' } });
   if (method === 'GET' && pathname === '/public/sentencias/recientes') return json(200, { data: [] });

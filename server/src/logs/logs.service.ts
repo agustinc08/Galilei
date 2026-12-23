@@ -111,8 +111,11 @@ export class LogsService {
     };
   }
 
-  async registrarAccion(input: RegistrarAccionInput) {
-    await this.client.accionLog.create({
+  async registrarAccion(
+    input: RegistrarAccionInput,
+    db: Pick<PrismaService, 'accionLog'> = this.prisma,
+  ) {
+    await db.accionLog.create({
       data: {
         usuarioId: input.usuarioId,
         entidad: input.entidad,

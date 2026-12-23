@@ -4,7 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const viewports = require('./viewports.cjs');
 const { publicRoutes, authenticatedRoutes, authScenarios } = require('./route-registry.cjs');
-const { classifyConsoleMessage, classifyRequestFailure } = require('./classifiers.cjs');
+const { classifyConsoleMessage, classifyRequestFailure, isExpectedNetworkStatus } = require('./classifiers.cjs');
 const { fixtureForRequest, pdfBuffer } = require('./fixtures.cjs');
 
 test('the responsive matrix contains the eleven requested unique viewports', () => {
@@ -41,4 +41,13 @@ test('synthetic PDF and paginated search fixtures are deterministic', () => {
   assert.equal(first.status, 200);
   assert.equal(JSON.parse(first.body).meta.pageCount, 2);
   assert.notEqual(JSON.parse(first.body).data[0].id, JSON.parse(second.body).data[0].id);
+});
+
+test('the anonymous browser fixture returns a scoped session denial', () => {
+  const url = 'http://local/api/auth/me';
+  const fixture = fixtureForRequest({ url: () => url, method: () => 'GET' });
+  assert.equal(fixture.status, 401);
+  assert.equal(fixture.fallback, undefined);
+  assert.equal(isExpectedNetworkStatus(url, fixture.status), true);
+  assert.equal(isExpectedNetworkStatus('http://local/api/usuarios', 401), false);
 });

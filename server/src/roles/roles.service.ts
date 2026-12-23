@@ -3,10 +3,13 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { ROLES } from '../auth/constants';
 import { Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateRolDto } from './dto/create-rol.dto';
 import { UpdateRolDto } from './dto/update-rol.dto';
+
+const standardRoleNames = new Set<string>(Object.values(ROLES));
 
 @Injectable()
 export class RolesService {
@@ -40,7 +43,16 @@ export class RolesService {
   }
 
   async update(id: number, updateRolDto: UpdateRolDto) {
-    await this.findOne(id);
+    const { data: existing } = await this.findOne(id);
+    if (
+      standardRoleNames.has(existing.nombre) &&
+      updateRolDto.nombre !== undefined &&
+      updateRolDto.nombre !== existing.nombre
+    ) {
+      throw new ConflictException(
+        'No se puede cambiar el nombre de un rol del sistema.',
+      );
+    }
 
     try {
       const rol = await this.prisma.rol.update({
@@ -54,7 +66,10 @@ export class RolesService {
   }
 
   async remove(id: number) {
-    await this.findOne(id);
+    const { data: existing } = await this.findOne(id);
+    if (standardRoleNames.has(existing.nombre)) {
+      throw new ConflictException('No se puede eliminar un rol del sistema.');
+    }
 
     try {
       await this.prisma.rol.delete({ where: { id } });

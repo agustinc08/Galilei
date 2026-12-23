@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common';
 import { Prisma } from '../generated/prisma/client';
 import { AuthService } from '../auth/auth.service';
+import { ROLES } from '../auth/constants';
 import { LogsService } from '../logs/logs.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateUsuarioDto } from './dto/create-usuario.dto';
@@ -84,8 +85,8 @@ export class UsuariosService {
     return { data: usuarios };
   }
 
-  async findOne(id: number) {
-    const usuario = await this.prisma.usuario.findUnique({
+  async findOne(id: number, db: Pick<PrismaService, 'usuario'> = this.prisma) {
+    const usuario = await db.usuario.findUnique({
       where: { id },
       select: usuarioSelect,
     });
@@ -125,13 +126,10 @@ export class UsuariosService {
     updateUsuarioDto: UpdateUsuarioDto,
     actorId: number,
   ) {
-    const before = (await this.findOne(id)).data;
-
     const { password, ...data } = updateUsuarioDto;
     if (id === actorId && data.activo === false) {
       throw new BadRequestException('No podés desactivar tu propia cuenta.');
     }
-    await this.protectLastAdmin(before, data);
     const updateData: Prisma.UsuarioUpdateInput = { ...data };
 
     if (password) {
@@ -142,62 +140,84 @@ export class UsuariosService {
     }
 
     try {
-      const usuario = await this.prisma.usuario.update({
-        where: { id },
-        data: updateData,
-        select: usuarioSelect,
+      return await this.prisma.$transaction(async (tx) => {
+        if (data.activo !== undefined || data.rolId !== undefined) {
+          // Serialize changes affecting the count of active global administrators.
+          await tx.$queryRaw`SELECT "id" FROM "Rol" WHERE "nombre" = ${ROLES.ADMIN} FOR NO KEY UPDATE`;
+        }
+        await tx.$queryRaw`SELECT "id" FROM "Usuario" WHERE "id" = ${id} FOR NO KEY UPDATE`;
+        const before = (await this.findOne(id, tx)).data;
+        await this.protectLastAdmin(before, data, tx);
+        const usuario = await tx.usuario.update({
+          where: { id },
+          data: updateData,
+          select: usuarioSelect,
+        });
+        const beforeSnapshot = auditSnapshot(before);
+        const afterSnapshot = auditSnapshot(usuario);
+        if (before.activo !== usuario.activo) {
+          await this.logsService.registrarAccion(
+            {
+              usuarioId: actorId,
+              entidad: 'Usuario',
+              entidadId: usuario.id,
+              accion: usuario.activo ? 'USER_ACTIVATE' : 'USER_DEACTIVATE',
+              descripcion: usuario.activo
+                ? 'Usuario reactivado por administración.'
+                : 'Usuario desactivado por administración.',
+              datosAntes: beforeSnapshot,
+              datosDespues: afterSnapshot,
+            },
+            tx,
+          );
+        }
+        if (before.rolId !== usuario.rolId) {
+          await this.logsService.registrarAccion(
+            {
+              usuarioId: actorId,
+              entidad: 'Usuario',
+              entidadId: usuario.id,
+              accion: 'USER_ROLE_CHANGE',
+              descripcion: 'Rol global actualizado por administración.',
+              datosAntes: beforeSnapshot,
+              datosDespues: afterSnapshot,
+            },
+            tx,
+          );
+        }
+        if (
+          before.nombre !== usuario.nombre ||
+          before.apellido !== usuario.apellido ||
+          before.email !== usuario.email
+        ) {
+          await this.logsService.registrarAccion(
+            {
+              usuarioId: actorId,
+              entidad: 'Usuario',
+              entidadId: usuario.id,
+              accion: 'USER_UPDATE',
+              descripcion:
+                'Datos de identidad actualizados por administración.',
+              datosAntes: beforeSnapshot,
+              datosDespues: afterSnapshot,
+            },
+            tx,
+          );
+        }
+        if (password) {
+          await this.logsService.registrarAccion(
+            {
+              usuarioId: actorId,
+              entidad: 'Usuario',
+              entidadId: usuario.id,
+              accion: 'USER_PASSWORD_RESET',
+              descripcion: 'Contraseña restablecida por administración.',
+            },
+            tx,
+          );
+        }
+        return { data: usuario };
       });
-      const beforeSnapshot = auditSnapshot(before);
-      const afterSnapshot = auditSnapshot(usuario);
-      if (before.activo !== usuario.activo) {
-        await this.logsService.registrarAccion({
-          usuarioId: actorId,
-          entidad: 'Usuario',
-          entidadId: usuario.id,
-          accion: usuario.activo ? 'USER_ACTIVATE' : 'USER_DEACTIVATE',
-          descripcion: usuario.activo
-            ? 'Usuario reactivado por administración.'
-            : 'Usuario desactivado por administración.',
-          datosAntes: beforeSnapshot,
-          datosDespues: afterSnapshot,
-        });
-      }
-      if (before.rolId !== usuario.rolId) {
-        await this.logsService.registrarAccion({
-          usuarioId: actorId,
-          entidad: 'Usuario',
-          entidadId: usuario.id,
-          accion: 'USER_ROLE_CHANGE',
-          descripcion: 'Rol global actualizado por administración.',
-          datosAntes: beforeSnapshot,
-          datosDespues: afterSnapshot,
-        });
-      }
-      if (
-        before.nombre !== usuario.nombre ||
-        before.apellido !== usuario.apellido ||
-        before.email !== usuario.email
-      ) {
-        await this.logsService.registrarAccion({
-          usuarioId: actorId,
-          entidad: 'Usuario',
-          entidadId: usuario.id,
-          accion: 'USER_UPDATE',
-          descripcion: 'Datos de identidad actualizados por administración.',
-          datosAntes: beforeSnapshot,
-          datosDespues: afterSnapshot,
-        });
-      }
-      if (password) {
-        await this.logsService.registrarAccion({
-          usuarioId: actorId,
-          entidad: 'Usuario',
-          entidadId: usuario.id,
-          accion: 'USER_PASSWORD_RESET',
-          descripcion: 'Contraseña restablecida por administración.',
-        });
-      }
-      return { data: usuario };
     } catch (error) {
       this.handlePrismaError(error);
     }
@@ -258,16 +278,17 @@ export class UsuariosService {
   private async protectLastAdmin(
     before: Pick<UsuarioAuditSnapshot, 'activo' | 'rolId' | 'rol'>,
     update: Pick<UpdateUsuarioDto, 'activo' | 'rolId'>,
+    db: Pick<PrismaService, 'usuario'>,
   ) {
     const removesAdmin =
       before.activo &&
-      before.rol.nombre === 'ADMIN' &&
+      before.rol.nombre === ROLES.ADMIN &&
       (update.activo === false ||
         (update.rolId !== undefined && update.rolId !== before.rolId));
     if (!removesAdmin) return;
 
-    const activeAdminCount = await this.prisma.usuario.count({
-      where: { activo: true, rol: { nombre: 'ADMIN' } },
+    const activeAdminCount = await db.usuario.count({
+      where: { activo: true, rol: { nombre: ROLES.ADMIN } },
     });
     if (activeAdminCount <= 1) {
       throw new BadRequestException(

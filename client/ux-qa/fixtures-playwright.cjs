@@ -6,11 +6,15 @@ const { classifyConsoleMessage, classifyRequestFailure, isExpectedNetworkStatus 
 
 const test = base.extend({
   page: async ({ page }, use) => {
-    const diagnostics = { console: [], pageErrors: [], networkErrors: [], fixtureMisses: [], expectedInvalidSearchPageConsoleErrors: 0, expectedLongSearchConsoleErrors: 0 };
+    const diagnostics = { console: [], pageErrors: [], networkErrors: [], fixtureMisses: [], expectedInvalidSearchPageConsoleErrors: 0, expectedLongSearchConsoleErrors: 0, expectedAnonymousConsoleErrors: 0 };
     page.__uxQaDiagnostics = diagnostics;
     page.on('console', (message) => {
       const text = message.text();
       let classification = classifyConsoleMessage(message.type(), text);
+      if (message.type() === 'error' && diagnostics.expectedAnonymousConsoleErrors > 0 && /status of 401 \(Unauthorized\)/iu.test(text)) {
+        diagnostics.expectedAnonymousConsoleErrors -= 1;
+        classification = 'EXPECTED_ANONYMOUS_SESSION';
+      }
       if (
         message.type() === 'error' &&
         diagnostics.expectedInvalidSearchPageConsoleErrors > 0 &&
@@ -31,6 +35,9 @@ const test = base.extend({
     });
     page.on('pageerror', (error) => diagnostics.pageErrors.push({ text: error.message }));
     page.on('response', (response) => {
+      if (response.status() === 401 && new URL(response.url()).pathname === '/api/auth/me') {
+        diagnostics.expectedAnonymousConsoleErrors += 1;
+      }
       if (response.status() === 400) {
         const url = new URL(response.url());
         if (url.pathname.endsWith('/api/public/busqueda') && Number(url.searchParams.get('page')) === 999999) {

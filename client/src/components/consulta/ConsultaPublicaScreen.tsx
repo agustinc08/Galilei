@@ -532,7 +532,8 @@ function ConsultaPublicaScreenContent() {
         </div>
       </div>
 
-      {currentResult && currentResult.data.length > 0 && currentResult.meta.facets ? (
+      {currentResult && currentResult.data.length > 0 && currentResult.meta.facets &&
+        (currentResult.meta.facets.salas.length > 0 || currentResult.meta.facets.years.length > 0) ? (
         <Card className={styles.facetCard}>
           <section aria-labelledby="search-facets-heading" className={styles.facetSection}>
             <div className={styles.facetHeader}>

@@ -18,6 +18,7 @@ function classifyRequestFailure(url, errorText) {
 }
 
 function isExpectedNetworkStatus(url, status) {
+  if (Number(status) === 401 && /\/api\/auth\/me(?:\?|$)/u.test(String(url))) return true;
   if (Number(status) === 400) {
     try {
       const parsed = new URL(String(url));

@@ -3,7 +3,11 @@ import { fork } from 'node:child_process';
 import { once } from 'node:events';
 import { readFile } from 'node:fs/promises';
 import { setTimeout as delay } from 'node:timers/promises';
-import { type INestApplication, ValidationPipe } from '@nestjs/common';
+import {
+  BadRequestException,
+  type INestApplication,
+  ValidationPipe,
+} from '@nestjs/common';
 import { JwtModule } from '@nestjs/jwt';
 import { ConfigService } from '@nestjs/config';
 import { Test } from '@nestjs/testing';
@@ -12,10 +16,15 @@ import request from 'supertest';
 import { APP_GUARD } from '@nestjs/core';
 import { AuthController } from '../auth/auth.controller';
 import { AuthService } from '../auth/auth.service';
+import { ROLES } from '../auth/constants';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
 import { JwtStrategy } from '../auth/strategies/jwt.strategy';
 import { PrismaService } from '../prisma/prisma.service';
+import { LogsService } from '../logs/logs.service';
+import { RolesController } from '../roles/roles.controller';
+import { RolesService } from '../roles/roles.service';
+import { UsuariosService } from '../usuarios/usuarios.service';
 import { EventosConsultaService } from '../estadisticas/eventos-consulta.service';
 import {
   previewTelemetryRetention,
@@ -54,6 +63,7 @@ describe('Final stability · native isolated PostgreSQL', () => {
   let memberId: string;
   const documentIds: string[] = [];
   let authApp: INestApplication;
+  let users: UsuariosService;
   let documents: WorkspaceDocumentService;
   let events: EventosConsultaService;
 
@@ -73,10 +83,17 @@ describe('Final stability · native isolated PostgreSQL', () => {
       imports: [
         JwtModule.register({ secret, signOptions: { expiresIn: '5m' } }),
       ],
-      controllers: [AuthController, WorkspaceDocumentController],
+      controllers: [
+        AuthController,
+        WorkspaceDocumentController,
+        RolesController,
+      ],
       providers: [
         AuthService,
         JwtStrategy,
+        LogsService,
+        RolesService,
+        UsuariosService,
         {
           provide: ConfigService,
           useValue: new ConfigService({ JWT_SECRET: secret }),
@@ -95,6 +112,7 @@ describe('Final stability · native isolated PostgreSQL', () => {
         { provide: APP_GUARD, useClass: RolesGuard },
       ],
     }).compile();
+    users = module.get(UsuariosService);
     authApp = module.createNestApplication();
     authApp.useGlobalPipes(
       new ValidationPipe({
@@ -623,6 +641,90 @@ describe('Final stability · native isolated PostgreSQL', () => {
     await authApp?.close();
     await prisma.$disconnect();
   });
+
+  hostedUpload(
+    'keeps global roles stable and preserves an administrator under concurrent changes',
+    async () => {
+      const api = request(authApp.getHttpServer() as Server);
+      const login = await api
+        .post('/auth/login')
+        .send({ email: administrator.email, password })
+        .expect(201);
+      const { accessToken } = login.body as { accessToken: string };
+      const adminRoleId = administrator.rol.id;
+      const readerRoleId = editor.rol.id;
+      const rolePath = `/roles/${adminRoleId}`;
+      await api
+        .patch(rolePath)
+        .auth(accessToken, { type: 'bearer' })
+        .send({ nombre: 'SYNTHETIC-ROLE-CHANGE' })
+        .expect(409);
+      await api
+        .delete(rolePath)
+        .auth(accessToken, { type: 'bearer' })
+        .expect(409);
+
+      const adminScope = { activo: true, rol: { nombre: ROLES.ADMIN } };
+      const others = await prisma.usuario.findMany({
+        where: { ...adminScope, id: { not: administrator.id } },
+        select: { id: true },
+      });
+      const otherIds = others.map(({ id }) => id);
+      const changedUsers = [administrator.id, editor.id];
+      await prisma.$transaction([
+        prisma.usuario.updateMany({
+          where: { id: { in: otherIds } },
+          data: { activo: false },
+        }),
+        prisma.usuario.update({
+          where: { id: editor.id },
+          data: { rolId: adminRoleId },
+        }),
+      ]);
+      const audit = {
+        accion: 'USER_ROLE_CHANGE',
+        entidad: 'Usuario',
+        entidadId: { in: changedUsers },
+      };
+      try {
+        const auditCount = await prisma.accionLog.count({ where: audit });
+        const results = await Promise.allSettled(
+          changedUsers.map((id) =>
+            users.update(id, { rolId: readerRoleId }, administrator.id),
+          ),
+        );
+        expect(
+          results.filter(({ status }) => status === 'fulfilled'),
+        ).toHaveLength(1);
+        expect(
+          results.find(({ status }) => status === 'rejected'),
+        ).toMatchObject({
+          reason: expect.any(BadRequestException) as unknown,
+        });
+        await expect(prisma.usuario.count({ where: adminScope })).resolves.toBe(
+          1,
+        );
+        await expect(prisma.accionLog.count({ where: audit })).resolves.toBe(
+          auditCount + 1,
+        );
+      } finally {
+        await prisma.$transaction([
+          prisma.usuario.update({
+            where: { id: editor.id },
+            data: { rolId: readerRoleId },
+          }),
+          prisma.usuario.update({
+            where: { id: administrator.id },
+            data: { rolId: adminRoleId },
+          }),
+          prisma.usuario.updateMany({
+            where: { id: { in: otherIds } },
+            data: { activo: true },
+          }),
+        ]);
+      }
+    },
+  );
 
   it('denies an uploader after grant revocation, and permits only one concurrent conversion after restoration', async () => {
     const doc = await prisma.corpusDocument.create({

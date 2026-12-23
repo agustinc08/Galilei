@@ -75,6 +75,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     try {
       const currentUser = await api.get<AuthUser>('/auth/me', { quietUnauthorized: true });
       if (revision !== sessionRevision.current) return null;
+      if (!currentUser?.rol?.nombre || !Number.isInteger(currentUser.id) || currentUser.id < 1) {
+        clearAuth();
+        setUser(null);
+        return null;
+      }
       setCurrentUser(currentUser);
       setUser(currentUser);
       return currentUser;

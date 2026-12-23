@@ -16,9 +16,11 @@ La referencia de recuperación es el SHA de partida. La candidata funcional, la 
 | P0 | La revisión acotada carece de hallazgos confirmados | La cobertura que falta está indicada en la tabla de gates. |
 | P1 | Un intento OCR vencido aún podía renovar su lease o guardar resultados antes de la recuperación | Los dos workers verifican propietario, intento y vencimiento con el reloj de PostgreSQL. La escritura comprueba el lease tras tomar el lock de la fila. El ensayo Workspace renueva un lease real, lo vence, descarta la finalización tardía y recupera con un segundo worker. |
 | P1 | Dos cambios simultáneos de integrantes podían dejar una dependencia sin administrador | Se serializan los cambios sobre la dependencia y se revalida el permiso. Auditoría y cambio se confirman en la misma transacción. La prueba lanza dos solicitudes y verifica un administrador activo y un único evento de cambio. |
+| P1 | Cambios simultáneos de cuentas podían dejar el sistema sin administrador. Los roles de sistema admitían cambios de nombre incompatibles con los guards. | Se serializan las ediciones de rol y activación, se confirma la auditoría en la misma transacción y se protegen los seis nombres de sistema. La regresión usa cuentas sintéticas, verifica un administrador activo y confirma el rechazo HTTP de cambios de identidad al rol. |
 | P2 | Campos inválidos de miembros, permisos de carpetas y movimientos carecían de una validación uniforme | DTO explícitos, validación de límites y regresiones HTTP. Se conserva el recorte de páginas altas válidas para clientes existentes. |
 | P2 | La simulación de retención no exponía una vista previa reutilizable ni exclusiones de preservación | Filtro por corte UTC, tipos admitidos, titulares y exclusiones explícitas. La prueba comprueba el límite, los conteos, el segundo intento, integridad y rollback. |
 | P2 | Cuatro avisos moderados en dependencias auxiliares de patrones | Se actualizaron referencias de `glob` y `minimatch`. El riesgo residual de `tar` se registra por separado. |
+| P2 | La búsqueda mostraba un panel de filtros sin opciones y la UI de sesión aceptaba una respuesta incompleta como usuario | Se omite el panel vacío y se valida la identidad antes de iniciar sesión en el cliente. El simulador de navegación pública responde 401 en `/auth/me`, igual que la API cuando falta sesión. |
 | P3 | Ampliar pruebas visuales de accesibilidad, estado de carga, tema oscuro y resoluciones | Completar catálogo visual por ruta y rol, con teclado, foco y tamaño reducido. |
 | P3 | Mejorar diagnóstico de latencia y capacidad | Agregar series de larga duración y métricas por servicio cuando exista el entorno dedicado. |
 
@@ -37,6 +39,34 @@ La referencia de recuperación es el SHA de partida. La candidata funcional, la 
 | Visores, archivos y descargas | Descarga por rango, texto extraído en móvil, acceso al mismo documento después de revocar y regresiones de navegación. | Equivalencia de todos los tipos de fichero y exportaciones en los perfiles restantes. |
 
 La matriz global y la de dependencia representan permisos independientes. En el Juzgado se usaron dos miembros `VIEWER`, uno con acceso heredado a la carpeta restringida. Tras revocar ese permiso, búsqueda, metadatos, coincidencias y descarga quedaron denegados para la misma identidad. El frontend dejó de mostrar el texto al recargar. La integración Workspace ejercita escritura con rol de dependencia y protección del último administrador. El inventario HTTP se genera desde decoradores y se cruza con el OpenAPI servido en TEST. Los DTO y los códigos declarados sirven para planificar casos. La ejecución de rutas y códigos se acredita con pruebas específicas.
+
+### Matriz ejecutada de roles globales
+
+Cada celda muestra estado esperado y estado obtenido en el caso `the real API enforces global permissions for all six roles`. Todas las cuentas comprobaron su identidad mediante `GET /api/auth/me` después del login real.
+
+| Rol global | `GET /api/workspaces/mine` | `GET /api/usuarios` | `GET /api/busqueda/avanzada` |
+| --- | --- | --- | --- |
+| `ADMIN` | 200 / 200 | 200 / 200 | 403 / 403 |
+| `OPERADOR` | 200 / 200 | 403 / 403 | 403 / 403 |
+| `LECTOR` | 200 / 200 | 403 / 403 | 403 / 403 |
+| `REVISOR` | 200 / 200 | 403 / 403 | 403 / 403 |
+| `JURISPRUDENCIA` | 200 / 200 | 403 / 403 | 200 / 200 |
+| `DIGESTO` | 200 / 200 | 403 / 403 | 403 / 403 |
+| Sin sesión | 401 / 401 | — | — |
+
+| Rol y recurso | Operación | Resultado esperado y observado | Prueba |
+| --- | --- | --- | --- |
+| `OPERADOR` después de cambio de rol | Consultar `/auth/me` con la sesión anterior | 401 / 401. El login posterior devuelve `REVISOR`. | `final-stability.real.e2e.spec.ts` |
+| `LECTOR` con `VIEWER` y permiso heredado | Buscar y abrir archivo restringido de un Juzgado | Un resultado y descarga parcial 206 mientras el permiso está activo. | `final-stability.real.e2e.spec.ts` |
+| `REVISOR` con `VIEWER` sin permiso de carpeta | Consultar metadatos del mismo archivo restringido | 404 / 404. | `final-stability.real.e2e.spec.ts` |
+| `LECTOR` con `VIEWER` después de revocación | Buscar y consultar metadatos, coincidencias, archivo y URL del visor | Búsqueda 200 con cero resultados. Lecturas directas 404 y texto ausente al recargar. | `final-stability.real.e2e.spec.ts` |
+| `LECTOR` con `EDITOR` después de revocación | Convertir el documento restringido a Mis documentos | Denegado al revocar. Tras devolver acceso, dos conversiones concurrentes preservan una sola copia. | `final-stability.integration.spec.ts` |
+| `ADMIN` de dependencia | Cambiar dos membresías administrativas simultáneamente | Se preserva un administrador activo y se registra un solo evento de membresía. | `final-stability.integration.spec.ts` |
+| `ADMIN` global | Editar un rol de sistema y cambiar dos cuentas administradoras simultáneamente | Renombrar o eliminar el rol de sistema devuelve 409. Se preserva un administrador global activo y se registra un solo evento del cambio observado. | `final-stability.integration.spec.ts` |
+
+### Evidencia HTTP
+
+El inventario cruzó 335 operaciones de 33 archivos de controladores con las 335 operaciones reflejadas por Nest en TEST. Incluye método, ruta, controlador, DTO, permisos por decorador, guards declarados y códigos documentados. Las pruebas en vivo ejercitan 200, 201, 206, 400, 401, 403 y 404 en las rutas ampliadas. Las regresiones existentes incluyen límites de carga, rangos, cupos y el filtro de excepciones. Queda pendiente materializar por endpoint la matriz de 204, 409, 413, 416, 429, 500 y 503, y las combinaciones de parámetros y tipos de payload todavía sin prueba real.
 
 ## Corpus histórico
 
