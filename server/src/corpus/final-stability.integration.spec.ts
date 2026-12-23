@@ -15,6 +15,12 @@ import { EventosConsultaService } from '../estadisticas/eventos-consulta.service
 import { WorkspaceDocumentService } from './workspace-document.service';
 import { CorpusDocumentAccessService } from './corpus-document-access.service';
 import { WorkspaceDocumentController } from './workspace-document.controller';
+import { Client } from '@opensearch-project/opensearch';
+import { OpenSearchIndexService } from '../busqueda/opensearch/opensearch-index.service';
+import { OpenSearchDocumentRepository } from '../busqueda/opensearch/opensearch-document.repository';
+import { OpenSearchSearchSourceAdapter } from '../busqueda/opensearch/opensearch-search-source.adapter';
+import { CorpusSearchSourceAdapter } from './corpus-search.adapter';
+import { parseSearchQuery } from '../busqueda/utils/search-parser';
 import type { AuthenticatedUser } from '../auth/types/authenticated-user.type';
 
 describe('Final stability · native isolated PostgreSQL', () => {
@@ -130,6 +136,81 @@ describe('Final stability · native isolated PostgreSQL', () => {
 
   const hostedUpload =
     process.env.RUNNER_ENVIRONMENT === 'github-hosted' ? it : it.skip;
+  hostedUpload(
+    'drops a real OpenSearch hit immediately after folder ACL revocation',
+    async () => {
+      if (process.env.OPENSEARCH_NODE !== 'http://127.0.0.1:19239')
+        throw new Error('Hosted TEST Search target required.');
+      const client = new Client({ node: process.env.OPENSEARCH_NODE });
+      const repository = new OpenSearchDocumentRepository();
+      const index = new OpenSearchIndexService(
+        client,
+        repository,
+        'galilei-ci-active',
+        'galilei-ci',
+        3,
+      );
+      const sql = new CorpusSearchSourceAdapter();
+      const search = new OpenSearchSearchSourceAdapter(
+        client,
+        'galilei-ci-active',
+        'CORPUS',
+        (query, context, ids) => sql.search(query, context, ids),
+      );
+      const term = 'galileifinalcertificationfixture';
+      const document = await prisma.corpusDocument.create({
+        data: {
+          title: term,
+          searchText: term,
+          status: 'INDEXED',
+          documentScope: 'PRIVATE_WORKSPACE',
+          visibility: 'RESTRICTED',
+          workspaceDocuments: {
+            create: { workspaceId, folderId, uploadedById: administrator.id },
+          },
+        },
+      });
+      documentIds.push(document.id);
+      const grant = await prisma.workspaceFolderGrant.create({
+        data: { folderId, membershipId: memberId },
+      });
+      try {
+        await index.indexKey(`CORPUS:${document.id}`);
+        await client.indices.refresh({ index: 'galilei-ci-active' });
+        const context = {
+          visibility: 'ADMIN' as const,
+          dialect: 'modern' as const,
+          publicationPolicy: 'legacy-active-only' as const,
+          sourceSystems: ['CORPUS' as const],
+          documentScope: {
+            kind: 'WORKSPACE' as const,
+            workspaceId,
+            userId: editor.id,
+          },
+          page: 1,
+          pageSize: 10,
+        };
+        const parsed = parseSearchQuery(term);
+        const allowed = await search.search(parsed, context);
+        expect(allowed.total).toBe(1);
+        expect(allowed.results.map((result) => result.sourceId)).toEqual([
+          document.id,
+        ]);
+        await prisma.workspaceFolderGrant.delete({ where: { id: grant.id } });
+        const revoked = await search.search(parsed, context);
+        expect(revoked.total).toBe(0);
+        expect(revoked.results).toEqual([]);
+      } finally {
+        await prisma.workspaceFolderGrant.deleteMany({
+          where: { id: grant.id },
+        });
+        await prisma.corpusDocument.delete({ where: { id: document.id } });
+        await index.indexKey(`CORPUS:${document.id}`);
+        await repository.close();
+        await client.close();
+      }
+    },
+  );
   hostedUpload(
     'imports and deduplicates 1, 20, 100 and 500 synthetic files over authenticated HTTP',
     async () => {

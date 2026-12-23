@@ -175,10 +175,7 @@ export default function EstadisticasPage() {
   const [favoritos, setFavoritos] = useState<EstadisticaConteo[]>([]);
   const [compartidos, setCompartidos] = useState<EstadisticaConteo[]>([]);
   const [usoResumen, setUsoResumen] = useState<UsoResumen | null>(null);
-  const [busquedasPopulares, setBusquedasPopulares] = useState<EstadisticaConteo[]>([]);
-  const [busquedasSinResultados, setBusquedasSinResultados] = useState<EstadisticaConteo[]>([]);
   const [filtrosMasUsados, setFiltrosMasUsados] = useState<EstadisticaConteo[]>([]);
-  const [sugerenciasClicks, setSugerenciasClicks] = useState<EstadisticaConteo[]>([]);
   const [documentosMasConsultados, setDocumentosMasConsultados] = useState<SentenciaEvento[]>([]);
   const [documentosMasDescargados, setDocumentosMasDescargados] = useState<SentenciaEvento[]>([]);
   const [actividadPorDia, setActividadPorDia] = useState<EstadisticaConteo[]>([]);
@@ -207,10 +204,7 @@ export default function EstadisticasPage() {
           favoritosResponse,
           compartidosResponse,
           usoResumenResponse,
-          busquedasPopularesResponse,
-          busquedasSinResultadosResponse,
           filtrosMasUsadosResponse,
-          sugerenciasClicksResponse,
           documentosMasConsultadosResponse,
           documentosMasDescargadosResponse,
           actividadPorDiaResponse,
@@ -229,10 +223,7 @@ export default function EstadisticasPage() {
           api.get<ApiResponse<EstadisticaConteo[]>>('/estadisticas/uso/favoritos'),
           api.get<ApiResponse<EstadisticaConteo[]>>('/estadisticas/uso/compartidos'),
           api.get<ApiResponse<UsoResumen>>('/estadisticas/uso/resumen'),
-          api.get<ApiResponse<EstadisticaConteo[]>>('/estadisticas/uso/busquedas-populares'),
-          api.get<ApiResponse<EstadisticaConteo[]>>('/estadisticas/uso/busquedas-sin-resultados'),
           api.get<ApiResponse<EstadisticaConteo[]>>('/estadisticas/uso/filtros-mas-usados'),
-          api.get<ApiResponse<EstadisticaConteo[]>>('/estadisticas/uso/sugerencias-clicks'),
           api.get<ApiResponse<SentenciaEvento[]>>('/estadisticas/uso/documentos-mas-consultados'),
           api.get<ApiResponse<SentenciaEvento[]>>('/estadisticas/uso/documentos-mas-descargados'),
           api.get<ApiResponse<EstadisticaConteo[]>>('/estadisticas/uso/actividad-por-dia'),
@@ -254,10 +245,7 @@ export default function EstadisticasPage() {
         setFavoritos(favoritosResponse.data);
         setCompartidos(compartidosResponse.data);
         setUsoResumen(usoResumenResponse.data);
-        setBusquedasPopulares(busquedasPopularesResponse.data);
-        setBusquedasSinResultados(busquedasSinResultadosResponse.data);
         setFiltrosMasUsados(filtrosMasUsadosResponse.data);
-        setSugerenciasClicks(sugerenciasClicksResponse.data);
         setDocumentosMasConsultados(documentosMasConsultadosResponse.data);
         setDocumentosMasDescargados(documentosMasDescargadosResponse.data);
         setActividadPorDia(actividadPorDiaResponse.data);
@@ -614,17 +602,9 @@ export default function EstadisticasPage() {
               <PaginatedBlock id="mas-vistas" items={masVistas} pages={pages} setPages={setPages} render={(visible) => (
                 <Table><thead><tr><th>Sentencia</th><th>Fecha</th><th>Vistas</th></tr></thead><tbody>{visible.map((item) => <tr key={`${item.sentenciaId}-views`}><td>{item.sentencia?.caratula ?? item.sentencia?.numeroSentencia ?? `#${item.sentenciaId}`}</td><td>{formatDate(item.sentencia?.fecha)}</td><td>{item.total}</td></tr>)}</tbody></Table>
               )} />
-              <PaginatedBlock id="busquedas-populares" items={busquedasPopulares} pages={pages} setPages={setPages} render={(visible) => (
-                <Table><thead><tr><th>Término</th><th>Total</th></tr></thead><tbody>{visible.map((item) => <tr key={item.termino ?? 'term'}><td>{item.termino ?? '-'}</td><td>{item.total}</td></tr>)}</tbody></Table>
-              )} />
-              <PaginatedBlock id="busquedas-sin-resultados" items={busquedasSinResultados} pages={pages} setPages={setPages} render={(visible) => (
-                <Table><thead><tr><th>Término</th><th>Total</th></tr></thead><tbody>{visible.map((item) => <tr key={item.termino ?? 'sin-resultados'}><td>{item.termino ?? '-'}</td><td>{item.total}</td></tr>)}</tbody></Table>
-              )} />
+              <Card><p>Para cuidar la privacidad, las estadísticas muestran totales y filtros utilizados. Los textos de búsquedas y sugerencias quedan fuera de este panel.</p></Card>
               <PaginatedBlock id="filtros" items={filtrosMasUsados} pages={pages} setPages={setPages} render={(visible) => (
                 <Table><thead><tr><th>Filtro</th><th>Total</th></tr></thead><tbody>{visible.map((item) => <tr key={item.filtro ?? 'filtro'}><td>{item.filtro ?? '-'}</td><td>{item.total}</td></tr>)}</tbody></Table>
-              )} />
-              <PaginatedBlock id="sugerencias" items={sugerenciasClicks} pages={pages} setPages={setPages} render={(visible) => (
-                <Table><thead><tr><th>Sugerencia</th><th>Total</th></tr></thead><tbody>{visible.map((item) => <tr key={item.termino ?? 'suggestion'}><td>{item.termino ?? '-'}</td><td>{item.total}</td></tr>)}</tbody></Table>
               )} />
               <PaginatedBlock id="documentos-consultados" items={documentosMasConsultados} pages={pages} setPages={setPages} render={(visible) => (
                 <Table><thead><tr><th>Sentencia</th><th>Fecha</th><th>Total</th></tr></thead><tbody>{visible.map((item) => <tr key={`${item.sentenciaId}-doc`}><td>{item.sentencia?.caratula ?? item.sentencia?.numeroSentencia ?? `#${item.sentenciaId}`}</td><td>{formatDate(item.sentencia?.fecha)}</td><td>{item.total}</td></tr>)}</tbody></Table>

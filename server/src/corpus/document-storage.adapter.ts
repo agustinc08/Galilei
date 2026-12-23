@@ -24,6 +24,15 @@ export interface DocumentStorageAdapter {
   isAvailable?(): Promise<boolean>;
 }
 
+export class StoragePublicationError extends Error {
+  constructor(cause: unknown) {
+    super(
+      'El almacenamiento no admite la publicación atómica de este archivo.',
+      { cause },
+    );
+  }
+}
+
 export class LocalDocumentStorageAdapter implements DocumentStorageAdapter {
   readonly root: string;
   private readonly verified = new Map<string, string>();
@@ -71,7 +80,8 @@ export class LocalDocumentStorageAdapter implements DocumentStorageAdapter {
         // A hard link publishes the complete file without replacing an existing key.
         await link(temporary, target);
       } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+        if ((error as NodeJS.ErrnoException).code !== 'EEXIST')
+          throw new StoragePublicationError(error);
         await verifyExisting();
       }
     } finally {
@@ -85,7 +95,11 @@ export class LocalDocumentStorageAdapter implements DocumentStorageAdapter {
   }
 
   async openVerified(storageKey: string, expectedSha256: string) {
-    const target = this.resolveKey(storageKey);
+    return this.openVerifiedPath(this.resolveKey(storageKey), expectedSha256);
+  }
+
+  /** For absolute paths already authorized by the caller's document lookup. */
+  async openVerifiedPath(target: string, expectedSha256: string) {
     const handle = await open(target, 'r');
     const identity = async () => {
       const info = await handle.stat({ bigint: true });

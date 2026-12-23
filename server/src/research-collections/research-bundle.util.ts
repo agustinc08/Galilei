@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import archiver from 'archiver';
+import { ZipFile } from 'yazl';
 import { PassThrough } from 'node:stream';
 
 export const RESEARCH_BUNDLE_SCHEMA_VERSION = 'galilei-research-bundle/1';
@@ -108,12 +108,14 @@ export type ResearchBundle = {
 };
 
 export function createResearchBundleZip(files: ResearchBundleFile[]) {
+  const archive = new ZipFile();
   const stream = new PassThrough();
-  const archive = archiver('zip', { zlib: { level: 6 } });
   archive.on('error', (error: Error) => stream.destroy(error));
-  archive.pipe(stream);
-  for (const file of files) archive.append(file.content, { name: file.path });
-  void archive.finalize().catch((error: Error) => stream.destroy(error));
+  archive.outputStream.on('error', (error: Error) => stream.destroy(error));
+  archive.outputStream.pipe(stream);
+  for (const file of files)
+    archive.addBuffer(Buffer.from(file.content, 'utf8'), file.path);
+  archive.end();
   return stream;
 }
 

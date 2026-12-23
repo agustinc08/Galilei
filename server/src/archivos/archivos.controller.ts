@@ -2,6 +2,8 @@ import {
   Controller,
   Delete,
   Get,
+  InternalServerErrorException,
+  NotFoundException,
   Param,
   ParseIntPipe,
   Post,
@@ -19,23 +21,77 @@ import {
   ApiTags,
 } from '@nestjs/swagger';
 import type { Request, Response } from 'express';
-import { statSync } from 'node:fs';
+import { open } from 'node:fs/promises';
+import { basename } from 'node:path';
+import { pipeline } from 'node:stream/promises';
 import { ROLES } from '../auth/constants';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { Public } from '../auth/decorators/public.decorator';
 import { Roles } from '../auth/decorators/roles.decorator';
 import type { AuthenticatedUser } from '../auth/types/authenticated-user.type';
 import { ArchivosService } from './archivos.service';
+import { LocalDocumentStorageAdapter } from '../corpus/document-storage.adapter';
+import {
+  safeContentDisposition,
+  singleByteRange,
+} from '../corpus/corpus-document-access.service';
 
-function sendPdfFile(req: Request, res: Response, absolutePath: string) {
-  const size = statSync(absolutePath).size;
-  const range = req.range(size);
-  if (range === -1 || range === -2) {
-    res.setHeader('Content-Range', `bytes */${size}`);
-    return res.status(416).end();
+const verifiedStorage = new LocalDocumentStorageAdapter();
+async function sendPdfFile(req: Request, res: Response, absolutePath: string) {
+  let handle;
+  let size: number;
+  const contentHash = /^([a-f0-9]{64})\.pdf$/u.exec(
+    basename(absolutePath),
+  )?.[1];
+  try {
+    if (contentHash)
+      ({ handle, size } = await verifiedStorage.openVerifiedPath(
+        absolutePath,
+        contentHash,
+      ));
+    else {
+      handle = await open(absolutePath, 'r');
+      const info = await handle.stat();
+      if (!info.isFile()) throw new Error('Invalid PDF file');
+      size = info.size;
+    }
+  } catch (error) {
+    await handle?.close();
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT')
+      throw new NotFoundException('Archivo no encontrado.');
+    throw new InternalServerErrorException('No se pudo abrir el PDF.');
   }
-
-  return res.sendFile(absolutePath);
+  try {
+    const bytes = singleByteRange(req.get('Range'), size);
+    res.setHeader('Accept-Ranges', 'bytes');
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.status(bytes.status);
+    if (bytes.status === 416) {
+      res.setHeader('Content-Range', `bytes */${size}`);
+      return res.end();
+    }
+    if (bytes.status === 206)
+      res.setHeader(
+        'Content-Range',
+        `bytes ${bytes.start}-${bytes.end}/${size}`,
+      );
+    res.setHeader(
+      'Content-Length',
+      String(bytes.status === 206 ? bytes.end - bytes.start + 1 : size),
+    );
+    if (req.method === 'HEAD' || size === 0) return res.end();
+    await pipeline(
+      handle.createReadStream({
+        start: bytes.start,
+        end: bytes.end,
+        autoClose: false,
+      }),
+      res,
+    );
+  } finally {
+    await handle.close();
+  }
 }
 
 @ApiTags('archivos')
@@ -115,7 +171,10 @@ export class ArchivosController {
     res.setHeader('Content-Type', archivo.mimeType ?? 'application/pdf');
     res.setHeader(
       'Content-Disposition',
-      `attachment; filename="${archivo.nombreOriginal ?? archivo.nombreArchivo}"`,
+      safeContentDisposition(
+        archivo.nombreOriginal ?? archivo.nombreArchivo,
+        false,
+      ),
     );
 
     return sendPdfFile(req, res, absolutePath);
@@ -151,7 +210,10 @@ export class PublicArchivosController {
     res.setHeader('Content-Type', archivo.mimeType ?? 'application/pdf');
     res.setHeader(
       'Content-Disposition',
-      `inline; filename="${archivo.nombreOriginal ?? archivo.nombreArchivo}"`,
+      safeContentDisposition(
+        archivo.nombreOriginal ?? archivo.nombreArchivo,
+        true,
+      ),
     );
 
     return sendPdfFile(req, res, absolutePath);
