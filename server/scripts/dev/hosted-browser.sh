@@ -23,7 +23,8 @@ fi
 curl --fail --silent --show-error http://127.0.0.1:4618/api/docs-json > "$root/openapi.json"
 pnpm --filter front exec playwright test --config playwright.certification.config.ts
 node scripts/dev/http-contract-inventory.cjs --openapi "$root/openapi.json" \
-  --playwright "$root/e2e-artifacts/report.json" > "$root/http-inventory.json"
+  --playwright "$root/e2e-artifacts/report.json" \
+  --jest "$root/jest-http-evidence.ndjson" > "$root/http-inventory.json"
 cp -- "$root/http-inventory.json" "${RUNNER_TEMP:?}/galilei-http-contract-inventory.json"
 node -e '
   const { controllerFiles, routes } = require(process.argv[1]);
@@ -32,8 +33,9 @@ node -e '
     documentedRuntimeOperations: routes.filter((route) => route.inRuntimeOpenApi).length,
     observedOperations: routes.filter((route) => route.executedCases.length).length,
   }));
+  console.log("HOSTED_HTTP_ACL_SUMMARY", JSON.stringify(require(process.argv[1]).summary));
 ' "$root/http-inventory.json"
 node -e '
   const { stats } = require(process.argv[1]);
-  if (stats.expected !== 9 || stats.skipped || stats.unexpected || stats.flaky) process.exit(1);
+  if (stats.expected !== 11 || stats.skipped || stats.unexpected || stats.flaky) process.exit(1);
 ' "$root/e2e-artifacts/report.json"

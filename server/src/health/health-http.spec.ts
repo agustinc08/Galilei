@@ -1,6 +1,6 @@
 import { Test } from '@nestjs/testing';
 import type { Server } from 'node:http';
-import request from 'supertest';
+import request from '../../test/http-contract-request';
 import { OpenSearchRuntimeService } from '../busqueda/opensearch/opensearch-runtime.service';
 import { CorpusDocumentAccessService } from '../corpus/corpus-document-access.service';
 import { PrismaService } from '../prisma/prisma.service';

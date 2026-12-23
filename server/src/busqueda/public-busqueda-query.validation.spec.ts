@@ -1,7 +1,7 @@
 import { ValidationPipe } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import type { Server } from 'node:http';
-import request from 'supertest';
+import request from '../../test/http-contract-request';
 import {
   SEARCH_QUERY_MAX_LENGTH,
   SEARCH_QUERY_TOO_LONG_MESSAGE,
@@ -28,7 +28,8 @@ describe('Public Search query validation boundary', () => {
     try {
       const response = await request(app.getHttpServer() as Server)
         .get('/public/busqueda')
-        .query({ q: 'x'.repeat(SEARCH_QUERY_MAX_LENGTH + 1) });
+        .query({ q: 'x'.repeat(SEARCH_QUERY_MAX_LENGTH + 1) })
+        .expect(400);
 
       expect(response.status).toBe(400);
       const payload = response.body as { message: string[] };

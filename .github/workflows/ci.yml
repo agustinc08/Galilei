@@ -189,3 +189,5 @@ jobs:
           name: galilei-http-contract-inventory
           path: ${{ runner.temp }}/galilei-http-contract-inventory.json
           if-no-files-found: error
+      - name: Require applicable HTTP and ACL evidence
+        run: pnpm --filter back exec node scripts/dev/http-contract-inventory.cjs --check-coverage "${{ runner.temp }}/galilei-http-contract-inventory.json"

@@ -16,7 +16,7 @@ import {
 } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
 import { Test } from '@nestjs/testing';
-import request from 'supertest';
+import request from '../../test/http-contract-request';
 import {
   WorkspaceDependencyType,
   WorkspaceRole,
@@ -1498,27 +1498,30 @@ describe('Sprint 15.6.1 personal documents and restricted folder ACL PostgreSQL 
           privateHttpV4.paginationPage2.resultIds[0],
         );
       }
-      const runViewerHttpChecks = async () => {
+      const runViewerHttpChecks = async (expectedStatus: 200 | 404) => {
         viewerRequestUser = grantee;
         const base = `/workspaces/${workspace.id}/documents/${workspaceDocumentId}`;
         const server = httpApp!.getHttpServer() as unknown as Server;
         const [metadata, matches, file] = await Promise.all([
           request(server)
             .get(base)
+            .expect(expectedStatus)
             .then((response) => response.status),
           request(server)
             .get(`${base}/matches`)
             .query({ q: token })
+            .expect(expectedStatus)
             .then((response) => response.status),
           request(server)
             .get(`${base}/file`)
+            .expect(expectedStatus)
             .then((response) => response.status),
         ]);
         return { metadata, matches, file };
       };
       const privateBefore = await runPrivateSearch();
       const viewerBefore = await runViewerChecks();
-      const viewerHttpBefore = await runViewerHttpChecks();
+      const viewerHttpBefore = await runViewerHttpChecks(200);
       const personalPdfHttpChecks = async (user: AuthenticatedUser) => {
         viewerRequestUser = user;
         const server = httpApp!.getHttpServer() as unknown as Server;
@@ -1971,7 +1974,7 @@ describe('Sprint 15.6.1 personal documents and restricted folder ACL PostgreSQL 
       ).toEqual([]);
       const privateRevokedWithStaleProjection = await runPrivateSearch();
       const viewerRevoked = await runViewerChecks();
-      const viewerHttpRevoked = await runViewerHttpChecks();
+      const viewerHttpRevoked = await runViewerHttpChecks(404);
       candidates
         .get(workspaceDocumentId)
         ?.projectedPrincipalIds.delete(String(grantee.id));
@@ -2019,7 +2022,7 @@ describe('Sprint 15.6.1 personal documents and restricted folder ACL PostgreSQL 
       ]);
       const privateRestoredWithStaleProjection = await runPrivateSearch();
       const viewerRestored = await runViewerChecks();
-      const viewerHttpRestored = await runViewerHttpChecks();
+      const viewerHttpRestored = await runViewerHttpChecks(200);
       const aclLifecycle = {
         backendRestarted: false,
         before: {

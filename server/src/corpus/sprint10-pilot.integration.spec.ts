@@ -5,7 +5,7 @@ import { resolve } from 'node:path';
 import { INestApplication, ValidationPipe } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { JwtService } from '@nestjs/jwt';
-import request from 'supertest';
+import request from '../../test/http-contract-request';
 import { AppModule } from '../app.module';
 import { getRuntimeDatabasePoolConfig } from '../config/runtime-database-config';
 import { SEARCH_DATABASE_POOL_CONFIG } from '../busqueda/busqueda.module';

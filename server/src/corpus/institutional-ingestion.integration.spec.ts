@@ -12,7 +12,7 @@ import {
 } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
 import { Test } from '@nestjs/testing';
-import request from 'supertest';
+import request from '../../test/http-contract-request';
 import type { AuthenticatedUser } from '../auth/types/authenticated-user.type';
 import { RolesGuard } from '../auth/guards/roles.guard';
 import { LogsService } from '../logs/logs.service';

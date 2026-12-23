@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it, jest } from '@jest/globals';
 import type { INestApplication } from '@nestjs/common';
 import type { Server } from 'node:http';
 import { Test } from '@nestjs/testing';
-import request from 'supertest';
+import request from '../../test/http-contract-request';
 import type { AuthenticatedUser } from '../auth/types/authenticated-user.type';
 import { CorpusDocumentAccessService } from './corpus-document-access.service';
 import { PersonalDocumentController } from './personal-document.controller';

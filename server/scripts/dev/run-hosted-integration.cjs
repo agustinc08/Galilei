@@ -1,6 +1,6 @@
 'use strict';
 const { execFileSync, spawnSync } = require('node:child_process');
-const { realpathSync, readdirSync } = require('node:fs');
+const { appendFileSync, existsSync, readFileSync, realpathSync, readdirSync, writeFileSync } = require('node:fs');
 const path = require('node:path');
 const { Client } = require('pg');
 
@@ -48,6 +48,32 @@ async function main() {
     '-T', 'galilei_page_aware_suite9_fresh', 'galilei_page_aware_suite9_from38',
   ], { stdio: 'inherit', env: { ...env, PGPASSWORD: decodeURIComponent(browserDb.password) } });
   const reporter = path.resolve('scripts/dev/certification-jest-reporter.cjs');
+  const catalog = path.join(root, 'http-route-catalog.json');
+  const consolidated = path.join(root, 'jest-http-evidence.ndjson');
+  writeFileSync(catalog, execFileSync(process.execPath, ['scripts/dev/http-contract-inventory.cjs']));
+  writeFileSync(consolidated, '');
+  function evidenceEnvironment(suite) {
+    return {
+      GALILEI_HTTP_ROUTE_CATALOG: catalog,
+      GALILEI_HTTP_JEST_CASES: path.join(root, suite + '.ndjson'),
+    };
+  }
+  function retainEvidence(suite, kind) {
+    const file = evidenceEnvironment(suite).GALILEI_HTTP_JEST_CASES;
+    if (!existsSync(file)) throw new Error('Missing executed HTTP evidence for ' + suite);
+    const rows = readFileSync(file, 'utf8').trim().split('\n').map((line) => JSON.parse(line));
+    for (const [index, row] of rows.entries()) {
+      appendFileSync(consolidated, JSON.stringify({
+        ...row, id: `JEST-${suite}-${index + 1}`, kind,
+        role: null, membership: null, environment: kind === 'http-integration'
+          ? 'hosted-postgresql-test-module' : 'hosted-nest-test-module-with-stubs',
+      }) + '\n');
+    }
+  }
+  const observedIntegrations = new Set([
+    'sprint10-pilot.integration.spec.ts', 'institutional-ingestion.integration.spec.ts',
+    'ocr-human-review.integration.spec.ts', 'final-stability.integration.spec.ts',
+  ]);
   const cases = {
     SPRINT10_POSTGRES_TEST: 'sprint10-pilot.integration.spec.ts',
     CORPUS_POSTGRES_TEST: 'corpus.integration.spec.ts',
@@ -79,11 +105,29 @@ async function main() {
       stdio: 'inherit',
       timeout: name === 'workspace-document.integration.spec.ts' ? 330_000 : 150_000,
       killSignal: 'SIGKILL',
-      env: { ...env, [toggle.split(':')[0]]: '1', OCR_ENABLED: 'true', BJC_OCR_QUEUE_NAME: 'hosted-test' },
+      env: { ...env, [toggle.split(':')[0]]: '1', OCR_ENABLED: 'true', BJC_OCR_QUEUE_NAME: 'hosted-test',
+        ...(observedIntegrations.has(name) || name === 'sprint1561-personal-acl.integration.spec.ts'
+          ? evidenceEnvironment(name) : {}) },
     });
     if (result.error) console.error('HOSTED_SUITE_PROCESS_ERROR %s %s', name, result.error.code ?? result.error.message);
     console.log('HOSTED_SUITE %s %s', name, result.status === 0 ? 'PASS_PROCESS' : 'FAIL');
     if (result.status !== 0) failures += 1;
+    else if (observedIntegrations.has(name)) retainEvidence(name, 'http-integration');
+    else if (name === 'sprint1561-personal-acl.integration.spec.ts' &&
+        existsSync(evidenceEnvironment(name).GALILEI_HTTP_JEST_CASES)) retainEvidence(name, 'http-integration');
+  }
+  for (const file of [
+    'src/health/health-http.spec.ts',
+    'src/busqueda/public-busqueda-query.validation.spec.ts',
+    'src/corpus/personal-document-upload.encoding.spec.ts',
+  ]) {
+    const name = path.basename(file);
+    const result = spawnSync(process.execPath, [
+      '--experimental-vm-modules', 'node_modules/jest/bin/jest.js', '--runInBand',
+      '--reporters=default', `--reporters=${reporter}`, '--runTestsByPath', file,
+    ], { stdio: 'inherit', timeout: 45_000, env: { ...env, ...evidenceEnvironment(name) } });
+    if (result.status !== 0) failures += 1;
+    else retainEvidence(name, 'http-controlled');
   }
   try {
     execFileSync(process.execPath, [

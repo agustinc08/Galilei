@@ -13,7 +13,7 @@ import {
 } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
 import { Test } from '@nestjs/testing';
-import request from 'supertest';
+import request from '../../test/http-contract-request';
 import { OpenSearchRuntimeService } from '../busqueda/opensearch/opensearch-runtime.service';
 import type { AuthenticatedUser } from '../auth/types/authenticated-user.type';
 import { RolesGuard } from '../auth/guards/roles.guard';

@@ -14,12 +14,13 @@ async function apiSession(request: APIRequestContext, account: string) {
 
 async function recordContract(
   id: string, method: string, route: string, role: string, membership: string,
-  response: APIResponse, expected: number[],
+  response: Pick<APIResponse, 'status'>, expected: number[],
+  permission?: 'ALLOW' | 'DENY',
 ) {
   const observed = response.status();
   await test.info().attach('http-contract', {
     contentType: 'application/json',
-    body: JSON.stringify({ id, method, route, role, membership, expected, observed }),
+    body: JSON.stringify({ id, method, route, role, membership, expected, observed, permission }),
   });
   expect(expected, id).toContain(observed);
 }
@@ -166,7 +167,8 @@ test('the real API enforces global permissions for all six roles', async ({ requ
     userId: number;
     roleId: number;
   }>();
-  expect((await request.get('/api/workspaces/mine')).status()).toBe(401);
+  await recordContract('ACL-no-session-workspaces', 'GET', '/api/workspaces/mine', 'ANONIMO', 'sin sesión',
+    await request.get('/api/workspaces/mine'), [401]);
   for (const [key, role] of Object.entries(roles)) {
     const loginResponse = await request.post('/api/auth/login', { data: accounts[key] });
     expect(loginResponse.status()).toBe(201);
@@ -177,21 +179,25 @@ test('the real API enforces global permissions for all six roles', async ({ requ
     const principal = await me.json() as { id: number; rol: { id: number; nombre: string } };
     expect(principal.rol.nombre).toBe(role);
     sessions.set(key, { headers, userId: principal.id, roleId: principal.rol.id });
-    expect((await request.get('/api/workspaces/mine', { headers })).status()).toBe(200);
-    expect((await request.get('/api/usuarios', { headers })).status()).toBe(role === 'ADMIN' ? 200 : 403);
-    expect((await request.get('/api/busqueda/avanzada', {
-      headers,
-      params: { q: 'galilei', page: 1, pageSize: 10 },
-    })).status()).toBe(role === 'JURISPRUDENCIA' ? 200 : 403);
+    const editorial = ['ADMIN', 'OPERADOR'].includes(role);
     const researchRoutes = [
+      ['workspaces', '/api/workspaces/mine', true],
+      ['global-users', '/api/usuarios', role === 'ADMIN'],
       ['personal', '/api/personal/folders', true],
       ['collections', '/api/research/collections', true],
       ['saved', '/api/busquedas-guardadas', ['ADMIN', 'OPERADOR', 'JURISPRUDENCIA'].includes(role)],
+      ['institutes', '/api/institutos-juridicos', editorial],
+      ['statistics', '/api/estadisticas/resumen-general', editorial],
+      ['digesto-collections', '/api/corpus/curation/digesto/collections', true],
     ] as const;
     for (const [caseId, route, allowed] of researchRoutes) {
-      await recordContract(`ACL-${caseId}-${role}`, 'GET', route, role, 'personal',
+      await recordContract(`ACL-${caseId}-${role}`, 'GET', route, role, 'sin membresía aplicada',
         await request.get(route, { headers }), [allowed ? 200 : 403]);
     }
+    const searchRoute = '/api/busqueda/avanzada';
+    await recordContract(`ACL-advanced-search-${role}`, 'GET', searchRoute, role, 'sin membresía aplicada',
+      await request.get(searchRoute, { headers, params: { q: 'galilei', page: 1, pageSize: 10 } }),
+      [role === 'JURISPRUDENCIA' ? 200 : 403]);
   }
   const administrator = sessions.get('admin')!;
   const operator = sessions.get('operator')!;
@@ -202,7 +208,8 @@ test('the real API enforces global permissions for all six roles', async ({ requ
   });
   expect((await changeRole(reviewer.roleId)).status()).toBe(200);
   try {
-    expect((await request.get('/api/auth/me', { headers: operator.headers })).status()).toBe(401);
+    await recordContract('ACL-role-change-session', 'GET', '/api/auth/me', 'OPERADOR', 'sesión anterior al cambio',
+      await request.get('/api/auth/me', { headers: operator.headers }), [401]);
     const renewed = await request.post('/api/auth/login', { data: accounts.operator });
     expect(renewed.status()).toBe(201);
     expect(await renewed.json()).toMatchObject({ user: { rol: { nombre: 'REVISOR' } } });
@@ -280,7 +287,7 @@ test('an owner can move a personal document into a Sala once and a viewer receiv
   const successful = shared.filter((response) => response.status() === 200);
   expect(successful).toHaveLength(1);
   await recordContract('ACL-personal-share', 'PATCH', '/api/personal/documents/{id}/share', 'OPERADOR', 'owner and editor', successful[0], [200]);
-  await recordContract('ACL-personal-share-repeat', 'PATCH', '/api/personal/documents/{id}/share', 'OPERADOR', 'owner and editor',
+  await recordContract('HTTP-personal-share-repeat', 'PATCH', '/api/personal/documents/{id}/share', 'OPERADOR', 'owner and editor',
     shared.find((response) => response !== successful[0])!, [404, 409]);
   const sharedFile = await request.get(`${workspace}/documents/${documentId}/file`, { headers: viewer.headers });
   await recordContract('ACL-shared-download', 'GET', '/api/workspaces/{workspaceId}/documents/{id}/file', 'LECTOR', 'viewer', sharedFile, [200]);
@@ -422,12 +429,15 @@ test('a Juzgado viewer loses inherited access to the same document URL after rev
   const { results: [{ documentId }] } = await uploaded.json() as { results: Array<{ documentId: string }> };
   const metadata = `${base}/documents/${documentId}`;
   const viewer = `/spaces/${workspace.id}/documents/${documentId}`;
-  expect((await request.get(metadata, { headers: reviewer.headers })).status()).toBe(404);
+  const metadataRoute = '/api/workspaces/{workspaceId}/documents/{id}';
+  await recordContract('ACL-juzgado-viewer-no-grant', 'GET', metadataRoute, 'REVISOR', 'VIEWER sin permiso de carpeta',
+    await request.get(metadata, { headers: reviewer.headers }), [404]);
   await page.setViewportSize({ width: 390, height: 844 });
   await login(page, accounts.reader, true);
   await page.goto(viewer);
   await expect(page.getByLabel('Texto extraído del documento')).toContainText(term);
-  expect((await page.request.get(`${metadata}/file`, { headers: { Range: 'bytes=0-5' } })).status()).toBe(206);
+  await recordContract('ACL-juzgado-inherited-range', 'GET', `${metadataRoute}/file`, 'LECTOR', 'VIEWER con permiso heredado',
+    await page.request.get(`${metadata}/file`, { headers: { Range: 'bytes=0-5' } }), [206]);
   await expect.poll(async () => {
     const response = await page.request.get(`${base}/search`, { params: { q: term } });
     expect(response.status()).toBe(200);
@@ -436,12 +446,16 @@ test('a Juzgado viewer loses inherited access to the same document URL after rev
   const revocation = await request.patch(`${base}/folders/${parent.id}/access`, {
     headers: admin.headers, data: { userIds: [] },
   });
-  expect(revocation.status()).toBe(200);
+  await recordContract('ACL-juzgado-admin-revocation', 'PATCH', '/api/workspaces/{workspaceId}/folders/{folderId}/access',
+    'ADMIN', 'administrador de dependencia', revocation, [200]);
   const search = await page.request.get(`${base}/search`, { params: { q: term } });
-  expect(search.status()).toBe(200);
+  await recordContract('ACL-juzgado-revoked-search', 'GET', '/api/workspaces/{workspaceId}/search',
+    'LECTOR', 'VIEWER con permiso revocado, índice existente', search, [200], 'DENY');
   expect(await search.json()).toMatchObject({ total: 0, results: [] });
-  for (const path of [metadata, `${metadata}/file`, `${metadata}/matches?q=${term}`]) {
-    expect((await page.request.get(path)).status()).toBe(404);
+  for (const operation of ['', '/file', '/matches']) {
+    await recordContract(`ACL-juzgado-revoked-${operation || 'metadata'}`, 'GET', metadataRoute + operation,
+      'LECTOR', 'VIEWER con permiso revocado', await page.request.get(metadata + operation,
+        operation === '/matches' ? { params: { q: term } } : undefined), [404]);
   }
   const denied = page.waitForResponse((response) =>
     new URL(response.url()).pathname === metadata && response.request().method() === 'GET',
@@ -449,4 +463,69 @@ test('a Juzgado viewer loses inherited access to the same document URL after rev
   await page.reload();
   expect((await denied).status()).toBe(404);
   await expect(page.getByLabel('Texto extraído del documento')).toHaveCount(0);
+});
+
+test('operator proposes a legal institute, filters the catalog and sees it after reload', async ({ page }) => {
+  const route = '/api/institutos-juridicos';
+  const name = 'Voz sintética de certificación ' + randomUUID();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await login(page, accounts.operator, true);
+  const listing = page.waitForResponse((response) =>
+    new URL(response.url()).pathname === route && response.request().method() === 'GET');
+  await page.goto('/institutos-juridicos');
+  await expect(page.getByRole('heading', { name: 'Catálogo de voces jurídicas' })).toBeVisible();
+  expect((await listing).status()).toBe(200);
+  const submit = page.getByRole('button', { name: 'Guardar propuesta' });
+  await expect(submit).toBeDisabled();
+  await page.getByLabel('Voz jurídica').fill(name);
+  const creation = page.waitForResponse((response) =>
+    new URL(response.url()).pathname === route && response.request().method() === 'POST');
+  await submit.press('Enter');
+  const created = await creation;
+  await recordContract('ACL-institute-operator-create', 'POST', route, 'OPERADOR', 'rol editorial', created, [201]);
+  const { data: { id } } = await created.json() as { data: { id: number } };
+  await expect(page.getByText(name, { exact: true })).toBeVisible();
+  await page.reload();
+  await page.getByLabel('Buscar voz, materia, procedencia o equivalencia').fill(name);
+  await expect(page.getByText(name, { exact: true })).toBeVisible();
+  const detail = await page.request.get(`${route}/${id}`);
+  await recordContract('ACL-institute-operator-detail', 'GET', `${route}/{id}`, 'OPERADOR', 'rol editorial', detail, [200]);
+  expect(await detail.json()).toMatchObject({ data: { id, nombre: name, activo: false } });
+  const invalid = await page.request.post(route, { data: { nombre: null, campoInesperado: true } });
+  await recordContract('HTTP-institute-required-fields', 'POST', route, 'OPERADOR', 'rol editorial', invalid, [400]);
+});
+
+test('editorial users retain their archived ruling while public catalog reads require no session', async ({ request }) => {
+  for (const name of ['salas', 'tipos-fallo', 'tribunales-origen']) {
+    const route = `/api/catalogos/${name}`;
+    const catalog = await request.get(route);
+    await recordContract(`HTTP-public-catalog-${name}`, 'GET', route, 'ANONIMO', 'catálogo público', catalog, [200]);
+    expect(await catalog.json()).toMatchObject({ data: expect.any(Array) });
+  }
+  const [editor, reader] = await Promise.all([apiSession(request, 'jurisprudencia'), apiSession(request, 'reader')]);
+  const route = '/api/sentencias';
+  const detail = `${route}/{id}`;
+  const number = 'TEST-ARCH-' + randomUUID();
+  const created = await request.post(route, { headers: editor.headers, data: {
+    numeroSentencia: number, caratula: 'Sentencia sintética para certificación de archivo',
+  } });
+  await recordContract('ACL-editorial-draft-create', 'POST', route, 'JURISPRUDENCIA', 'editorial', created, [201]);
+  const { data: { id } } = await created.json() as { data: { id: number } };
+  const path = `${route}/${id}`;
+  const archive = await request.patch(`${path}/archivar`, { headers: editor.headers });
+  await recordContract('ACL-editorial-archive', 'PATCH', `${detail}/archivar`, 'JURISPRUDENCIA', 'editorial', archive, [200]);
+  const archived = await request.get(path, { headers: editor.headers });
+  await recordContract('ACL-editorial-archived-detail', 'GET', detail, 'JURISPRUDENCIA', 'editorial, archivada', archived, [200]);
+  expect(await archived.json()).toMatchObject({ data: { id, activo: false, publicado: false, estadoCarga: 'ARCHIVADA' } });
+  await recordContract('ACL-reader-archived-detail', 'GET', detail, 'LECTOR', 'sin rol editorial, archivada',
+    await request.get(path, { headers: reader.headers }), [403]);
+  const listing = await request.get(route, { headers: editor.headers, params: {
+    activo: false, numeroSentencia: number, page: 1, pageSize: 10,
+  } });
+  await recordContract('ACL-editorial-archived-list', 'GET', route, 'JURISPRUDENCIA', 'editorial, archivada', listing, [200]);
+  expect(await listing.json()).toMatchObject({
+    data: [expect.objectContaining({ id, estadoCarga: 'ARCHIVADA' })], meta: { total: 1, page: 1 },
+  });
+  await recordContract('HTTP-rulings-page-limit', 'GET', route, 'JURISPRUDENCIA', 'editorial',
+    await request.get(route, { headers: editor.headers, params: { page: 0 } }), [400]);
 });

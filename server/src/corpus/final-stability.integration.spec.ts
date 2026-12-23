@@ -13,7 +13,7 @@ import { JwtModule } from '@nestjs/jwt';
 import { ConfigService } from '@nestjs/config';
 import { Test } from '@nestjs/testing';
 import { type Server } from 'node:http';
-import request from 'supertest';
+import request from '../../test/http-contract-request';
 import { APP_GUARD } from '@nestjs/core';
 import { AuthController } from '../auth/auth.controller';
 import { AuthService } from '../auth/auth.service';

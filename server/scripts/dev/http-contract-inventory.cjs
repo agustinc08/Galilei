@@ -10,10 +10,22 @@ const inputs = new Map();
 for (let index = 2; index < process.argv.length; index += 2) {
   const flag = process.argv[index];
   const filename = process.argv[index + 1];
-  if (!['--openapi', '--playwright'].includes(flag) || !filename || inputs.has(flag)) {
-    throw new Error('Uso: node scripts/dev/http-contract-inventory.cjs [--openapi archivo.json] [--playwright report.json]');
+  if (!['--openapi', '--playwright', '--jest', '--check-coverage'].includes(flag) || !filename || inputs.has(flag)) {
+    throw new Error('Uso: http-contract-inventory.cjs [--openapi archivo.json] [--playwright report.json] [--jest casos.ndjson] | --check-coverage inventario.json');
   }
-  inputs.set(flag, JSON.parse(readFileSync(filename, 'utf8')));
+  const contents = readFileSync(filename, 'utf8');
+  inputs.set(flag, flag === '--jest' ? contents.trim().split(/\r?\n/u).filter(Boolean).map((line) => JSON.parse(line)) : JSON.parse(contents));
+}
+if (inputs.has('--check-coverage')) {
+  const { sha, summary } = inputs.get('--check-coverage');
+  if (inputs.size !== 1 || sha !== process.env.GITHUB_SHA || !summary?.inventoryMatch ||
+      summary.withoutRealHttp || summary.withoutPositiveHttp || summary.withoutValidationEvidence ||
+      summary.withoutNegativeAcl || summary.unmappedCases) {
+    console.error('HTTP_ACL_GATE=FAIL', JSON.stringify(summary));
+    process.exit(1);
+  }
+  console.log('HTTP_ACL_GATE=PASS', JSON.stringify(summary));
+  process.exit(0);
 }
 const openApi = inputs.get('--openapi');
 
@@ -24,7 +36,8 @@ function collectCases(suites) {
       test.results.filter((result) => result.status === 'passed').flatMap((result) =>
         result.attachments.filter((item) => item.name === 'http-contract').map((item) => {
           const json = Buffer.from(item.body, 'base64').toString('utf8');
-          return { ...JSON.parse(json), test: spec.title };
+          return { ...JSON.parse(json), suite: spec.file, test: spec.title,
+            kind: 'e2e-real', environment: 'hosted-api-postgresql-opensearch-v4' };
         }),
       ),
     )),
@@ -33,8 +46,11 @@ function collectCases(suites) {
 }
 
 const report = inputs.get('--playwright');
-const cases = report ? collectCases(report.suites) : [];
-if (report && cases.length === 0) throw new Error('El reporte no contiene casos HTTP aprobados.');
+const browserCases = report ? collectCases(report.suites) : [];
+if (report && browserCases.length === 0) throw new Error('El reporte no contiene casos HTTP aprobados.');
+const jestCases = inputs.get('--jest') ?? [];
+if (inputs.has('--jest') && !jestCases.length) throw new Error('El reporte Jest no contiene casos HTTP aprobados.');
+const cases = [...browserCases, ...jestCases];
 
 function decorators(node) {
   return new Map((ts.getDecorators(node) ?? []).flatMap(({ expression }) => {
@@ -96,19 +112,77 @@ function routeInventory() {
   }
   routes.sort((a, b) => a.url.localeCompare(b.url) || a.method.localeCompare(b.method));
   const byOperation = new Map(routes.map((route) => [`${route.method} ${route.url}`, route]));
-  if (report) {
+  if (byOperation.size !== routes.length) throw new Error('Operaciones HTTP duplicadas en los controladores.');
+  const onlyInOpenApi = Object.entries(openApi?.paths ?? {}).flatMap(([url, item]) =>
+    Object.keys(item).filter((key) => http.has(key[0]?.toUpperCase() + key.slice(1)))
+      .map((key) => `${key.toUpperCase()} ${url}`).filter((key) => !byOperation.has(key)),
+  );
+  if (report || inputs.has('--jest')) {
     const ids = new Set();
+    const unmapped = [];
+    const sha = process.env.GITHUB_SHA ?? null;
     for (const route of routes) route.executedCases = [];
     for (const observed of cases) {
       const route = byOperation.get(`${observed.method} ${observed.route}`);
-      if (!route || ids.has(observed.id) || !observed.expected.includes(observed.observed)) {
+      const { id, method, suite, test, kind, environment, membership, role, expected } = observed;
+      if (!id || ids.has(id) || !suite || !test || !environment ||
+          !['e2e-real', 'http-integration', 'http-controlled'].includes(kind) ||
+          !Array.isArray(expected) || expected.some((code) => !Number.isInteger(code) || code < 100 || code > 599) ||
+          !expected.includes(observed.observed)) {
         throw new Error(`Evidencia HTTP inválida: ${observed.id}`);
       }
-      route.executedCases.push(observed);
-      ids.add(observed.id);
+      const code = observed.observed;
+      const acl = kind === 'e2e-real' && id.startsWith('ACL-') && Boolean(role);
+      const permission = acl ? observed.permission ??
+        ([401, 403, 404].includes(code) ? 'DENY' : code < 300 ? 'ALLOW' : null) : null;
+      if (permission !== null && !['ALLOW', 'DENY'].includes(permission)) throw new Error(`Permiso inválido: ${id}`);
+      const scenario = permission === 'DENY' ? 'authorization-denied' : permission === 'ALLOW' ? 'authorization-allowed' :
+        code >= 500 ? 'controlled-dependency' : code >= 400 ? 'negative-contract' : 'positive-contract';
+      const evidence = {
+        id, sha, method, route: route?.url ?? null, suite, test, kind, environment, scenario,
+        role: role ?? null, membership: membership ?? null, permission, expected, observed: code, result: 'PASS',
+        artifact: 'galilei-http-contract-inventory',
+      };
+      if (route) route.executedCases.push(evidence);
+      else if (kind !== 'e2e-real' && observed.route === null) unmapped.push(evidence);
+      else throw new Error(`Operación HTTP no inventariada: ${id}`);
+      ids.add(id);
     }
+    for (const route of routes) {
+      const real = route.executedCases.filter((entry) => entry.kind !== 'http-controlled');
+      const acl = route.executedCases.filter((entry) =>
+        entry.scenario.startsWith('authorization-'));
+      const has = (entries, check) => entries.some((entry) => check(entry.observed, entry));
+      route.coverage = {
+        realHttp: real.length !== 0,
+        positiveHttp: has(real, (code) => code < 300),
+        negativeHttp: has(real, (code) => code >= 400),
+        validationRequired: route.inputs.length > 0,
+        validationEvidence: has(real, (code, entry) =>
+          [400, 404, 409, 413, 416, 429].includes(code) && entry.scenario !== 'authorization-denied'),
+        authorization: route.public ? 'NO_APLICABLE' : acl.length ? 'OBSERVED' : 'MISSING',
+        authorizationReason: route.public ? 'El decorador Public omite el requisito de sesión.' : null,
+        negativeAcl: acl.some((entry) => entry.permission === 'DENY'),
+      };
+    }
+    const missing = (predicate) => routes.filter((route) => predicate(route.coverage, route)).length;
+    const summary = {
+      inventoryMatch: Boolean(openApi) && onlyInOpenApi.length === 0 && routes.every((route) => route.inRuntimeOpenApi),
+      totalOperations: routes.length,
+      observedOperations: missing((c) => c.realHttp),
+      withoutRealHttp: missing((c) => !c.realHttp),
+      withoutPositiveHttp: missing((c) => !c.positiveHttp),
+      withoutValidationEvidence: missing((c) => c.validationRequired && !c.validationEvidence),
+      negativeHttpOperations: missing((c) => c.negativeHttp),
+      protectedOperations: missing((_, r) => !r.public),
+      protectedWithObservedAcl: missing((c) => c.authorization === 'OBSERVED'),
+      withoutNegativeAcl: missing((c, r) => !r.public && !c.negativeAcl),
+      notApplicableAuthorization: missing((c) => c.authorization === 'NO_APLICABLE'),
+      unmappedCases: unmapped.length,
+    };
+    return { sha, controllerFiles: controllers.length, summary, onlyInOpenApi, routes, unmapped };
   }
-  return { controllerFiles: controllers.length, routes };
+  return { controllerFiles: controllers.length, routes, onlyInOpenApi };
 }
 
 process.stdout.write(JSON.stringify(routeInventory(), null, 2) + '\n');
