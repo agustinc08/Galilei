@@ -36,6 +36,12 @@ export class AuthController {
     return this.authService.me(user);
   }
 
+  @Post('logout')
+  @ApiBearerAuth()
+  logout(@CurrentUser() user: AuthenticatedUser) {
+    return this.authService.logout(user.id);
+  }
+
   @Post('change-password')
   @Roles(
     ROLES.ADMIN,

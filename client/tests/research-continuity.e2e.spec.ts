@@ -187,7 +187,7 @@ async function installApiMocks(
   page: Page,
   authenticated = false,
   roleName = ADMIN.rol.nombre,
-  options: { seedNovelties?: boolean; failNovelties?: boolean; failExport?: boolean; pageAwareCorpusResult?: boolean; pageAwarePublicPdf?: boolean; internalCitationResult?: boolean } = {},
+  options: { seedNovelties?: boolean; waitForNoveltyResponse?: Promise<void>; failNovelties?: boolean; failExport?: boolean; pageAwareCorpusResult?: boolean; pageAwarePublicPdf?: boolean; internalCitationResult?: boolean } = {},
 ) {
   const authenticatedUser = { ...ADMIN, rol: { ...ADMIN.rol, nombre: roleName } };
   const favorites = new Set<number>();
@@ -424,7 +424,7 @@ async function installApiMocks(
     }
     const noveltyMatch = path.match(/^\/busquedas-guardadas\/(\d+)\/novedades$/u);
     if (noveltyMatch && method === 'GET') {
-      await new Promise((resolve) => setTimeout(resolve, 100));
+      await options.waitForNoveltyResponse;
       if (options.failNovelties) {
         return route.fulfill({ status: 503, json: { message: 'Search offline' } });
       }
@@ -1256,11 +1256,22 @@ test('private collections keep references and notes scoped while collection acti
 });
 
 test('saved search novelties show a count, preserve the snapshot and mark reviewed explicitly', async ({ page }) => {
-  const { calls } = await installApiMocks(page, true, ADMIN.rol.nombre, { seedNovelties: true });
+  let releaseNoveltyResponse: () => void = () => {};
+  const noveltyResponse = new Promise<void>((resolve) => {
+    releaseNoveltyResponse = resolve;
+  });
+  const { calls } = await installApiMocks(page, true, ADMIN.rol.nombre, {
+    seedNovelties: true,
+    waitForNoveltyResponse: noveltyResponse,
+  });
   await page.goto('/busquedas-guardadas');
   await expect(page.getByText('1 novedad')).toBeVisible();
   await page.getByRole('button', { name: 'Ver novedades' }).click();
-  await expect(page.getByRole('button', { name: 'Cargando…' })).toBeVisible();
+  try {
+    await expect(page.getByRole('button', { name: 'Cargando…' })).toBeVisible();
+  } finally {
+    releaseNoveltyResponse();
+  }
   await expect(page.getByRole('heading', { name: 'Novedades: Responsabilidad civil' })).toBeVisible();
   await expect(page.getByText('Fallo civil incorporado recientemente')).toBeVisible();
   await page.getByRole('button', { name: 'Marcar como revisadas' }).click();

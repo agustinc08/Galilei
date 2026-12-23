@@ -13,6 +13,7 @@ import { CorpusPdfViewer } from "../corpus/[id]/CorpusPdfViewer";
 import styles from "./personal.module.css";
 import {
   inspectPersonalFolderFiles,
+  batchPersonalFiles,
   type PersonalFolderFile,
   type PersonalFolderOmission,
   type PersonalFolderSelection,
@@ -98,6 +99,9 @@ function folderLookupKey(parentId: string | null, name: string) {
 export default function PersonalDocumentsPage() {
   const [folders, setFolders] = useState<PersonalFolder[]>([]);
   const [documents, setDocuments] = useState<PersonalDocument[]>([]);
+  const [listPage, setListPage] = useState(1);
+  const [listTotal, setListTotal] = useState(0);
+  const listPageSize = 25;
   const [folderId, setFolderId] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [searchResults, setSearchResults] = useState<SearchResult[] | null>(null);
@@ -140,16 +144,20 @@ export default function PersonalDocumentsPage() {
     return segments;
   }, [folderId, folders]);
 
-  const loadPersonalData = useCallback((currentFolderId: string | null) => Promise.all([
+  const loadPersonalData = useCallback((currentFolderId: string | null, page: number) => Promise.all([
       api.get<PersonalFolder[]>("personal/folders"),
-      api.get<PersonalDocument[]>("personal/documents", { query: { folderId: currentFolderId ?? "ROOT" } }),
+      api.get<{ items: PersonalDocument[]; total: number } | PersonalDocument[]>("personal/documents", { query: { folderId: currentFolderId ?? "ROOT", page, pageSize: listPageSize } }),
     ]), []);
 
   const refresh = useCallback(async () => {
-    const [nextFolders, nextDocuments] = await loadPersonalData(folderId);
+    const [nextFolders, nextDocuments] = await loadPersonalData(folderId, listPage);
     setFolders(nextFolders);
-    setDocuments(nextDocuments);
-  }, [folderId, loadPersonalData]);
+    setDocuments(Array.isArray(nextDocuments) ? nextDocuments : nextDocuments.items);
+        const total = Array.isArray(nextDocuments) ? nextDocuments.length : nextDocuments.total;
+        setListTotal(total);
+        const lastPage = Math.max(1, Math.ceil(total / listPageSize));
+        if (listPage > lastPage) setListPage(lastPage);
+  }, [folderId, listPage, loadPersonalData]);
 
   function navigateToFolder(nextFolderId: string | null) {
     if (busy) return;
@@ -159,19 +167,26 @@ export default function PersonalDocumentsPage() {
     closePreview();
     setLoading(true);
     setLoadError("");
+    setListPage(1);
     setFolderId(nextFolderId);
   }
 
   useEffect(() => {
     let active = true;
-    void loadPersonalData(folderId)
+    void loadPersonalData(folderId, listPage)
       .then(([nextFolders, nextDocuments]) => {
         if (!active) return;
         setFolders(nextFolders);
-        setDocuments(nextDocuments);
+        setDocuments(Array.isArray(nextDocuments) ? nextDocuments : nextDocuments.items);
+        const total = Array.isArray(nextDocuments) ? nextDocuments.length : nextDocuments.total;
+        setListTotal(total);
+        const lastPage = Math.max(1, Math.ceil(total / listPageSize));
+        if (listPage > lastPage) setListPage(lastPage);
       })
       .catch((cause: unknown) => {
         if (active) {
+          setDocuments([]);
+          setListTotal(0);
           setError(message(cause));
           setLoadError("No pudimos cargar esta carpeta.");
         }
@@ -180,7 +195,7 @@ export default function PersonalDocumentsPage() {
         if (active) setLoading(false);
       });
     return () => { active = false; };
-  }, [folderId, loadPersonalData, loadAttempt]);
+  }, [folderId, listPage, loadPersonalData, loadAttempt]);
 
   useEffect(() => {
     setDirectoryPickerSupported("webkitdirectory" in document.createElement("input"));
@@ -232,15 +247,27 @@ export default function PersonalDocumentsPage() {
     setBusy(true);
     setError("");
     setNotice("");
-    const form = new FormData();
-    selectedFiles.forEach((file) => form.append("files", file, file.name));
     try {
-      const result = await api.post<{ destination: string; access: string; results: Array<{ status: string; title?: string; message?: string }> }>(
+      const results: Array<{ status: string; message?: string }> = [];
+      let destination = "Mis documentos";
+      let access = "privado";
+      for (const batch of batchPersonalFiles(selectedFiles.map((file) => ({ file })))) {
+        const form = new FormData();
+        batch.forEach(({ file }) => form.append("files", file, file.name));
+        try {
+          const result = await api.post<{ destination: string; access: string; results: Array<{ status: string; title?: string; message?: string }> }>(
         `personal/documents/upload${folderId ? `?folderId=${encodeURIComponent(folderId)}` : ""}`,
         form,
       );
-      const failed = result.results.filter((item) => item.status === "ERROR");
-      setNotice(failed.length ? `Se cargaron ${result.results.length - failed.length} archivo(s); ${failed.length} no se pudieron procesar.` : `${result.results.length} archivo(s) guardado(s) en ${result.destination}. Acceso: ${result.access}.`);
+          results.push(...result.results);
+          destination = result.destination;
+          access = result.access;
+        } catch (cause) {
+          results.push(...batch.map(() => ({ status: "ERROR", message: message(cause) })));
+        }
+      }
+      const failed = results.filter((item) => item.status === "ERROR");
+      setNotice(failed.length ? `Se cargaron ${results.length - failed.length} archivo(s); ${failed.length} no se pudieron procesar.` : `${results.length} archivo(s) guardado(s) en ${destination}. Acceso: ${access}.`);
       if (failed.length) setError(failed.map((item) => item.message).filter(Boolean).join(" "));
       setSelectedFiles([]);
       await refresh();
@@ -329,8 +356,7 @@ export default function PersonalDocumentsPage() {
       }
 
       for (const group of uploadsByFolder.values()) {
-        for (let start = 0; start < group.files.length; start += 5) {
-          const batch = group.files.slice(start, start + 5);
+        for (const batch of batchPersonalFiles(group.files)) {
           const form = new FormData();
           batch.forEach(({ file }) => form.append("files", file, file.name));
           const endpoint = `personal/documents/folder-upload${group.folderId ? `?folderId=${encodeURIComponent(group.folderId)}` : ""}`;
@@ -755,6 +781,14 @@ export default function PersonalDocumentsPage() {
               }) : null}
               {!loading && !loadError && !results.length && !(searchResults && (busy || !searchProgress || searchIncomplete || searchHasMore)) ? <li className={styles.empty}>{searchResults ? "No encontramos documentos con ese texto. Probá con menos palabras, una variante del nombre o buscá desde Mis documentos para ampliar el alcance. Los archivos sin texto disponible pueden no aparecer por contenido." : "Todavía no hay documentos en esta carpeta."}</li> : null}
             </ul>
+            {!searchResults && !loading && !loadError && listTotal > listPageSize ? (
+              <nav aria-label="Páginas de Mis documentos">
+                <Button disabled={busy || listPage <= 1} onClick={() => { closePreview(); setLoading(true); setListPage(listPage - 1); }}>Anterior</Button>
+                <span aria-live="polite">Página {listPage} de {Math.ceil(listTotal / listPageSize)} · {listTotal} documentos</span>
+                <Button disabled={busy || listPage * listPageSize >= listTotal} onClick={() => { closePreview(); setLoading(true); setListPage(listPage + 1); }}>Siguiente</Button>
+              </nav>
+            ) : null}
+
             {searchResults && searchProgress && searchHasMore ? (
               <Button type="button" variant="secondary" disabled={busy} onClick={() => void loadSearch(searchProgress, searchResults)}>
                 {searchProgress.contentUnavailable || searchProgress.nameUnavailable ? "Reintentar y cargar más resultados" : "Cargar más resultados"}

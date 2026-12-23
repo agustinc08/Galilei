@@ -291,7 +291,7 @@ export class WorkspaceDocumentService {
       workspaceId,
       userId: user.id,
     });
-    const [folders, links] = await Promise.all([
+    const [folders, links, scopes] = await Promise.all([
       this.prisma.workspaceFolder.findMany({
         where: { workspaceId, id: { in: readableIds } },
         orderBy: [{ parentId: 'asc' }, { name: 'asc' }],
@@ -304,22 +304,23 @@ export class WorkspaceDocumentService {
           createdAt: true,
         },
       }),
-      this.prisma.workspaceDocument.findMany({
+      this.prisma.workspaceDocument.groupBy({
+        by: ['folderId'],
         where: {
           workspaceId,
-          OR: [{ folderId: null }, { folderId: { in: readableIds } }],
+          ownerUserId: null,
+          folderId: { in: readableIds },
         },
-        select: { folderId: true },
+        _count: { _all: true },
       }),
+      this.workspaceFolderScopes(workspaceId, readableIds),
     ]);
-    const documentsByFolder = new Map<string, number>();
-    for (const link of links) {
-      if (link.folderId)
-        documentsByFolder.set(
-          link.folderId,
-          (documentsByFolder.get(link.folderId) ?? 0) + 1,
-        );
-    }
+    const documentsByFolder = new Map(
+      links.map((link) => [link.folderId, link._count._all]),
+    );
+    const scopeByFolder = new Map(
+      scopes.map((scope) => [scope.id, scope] as const),
+    );
     const visibleFolderIds = new Set(folders.map((folder) => folder.id));
     const childrenByFolder = new Map<string, number>();
     for (const folder of folders) {
@@ -329,33 +330,33 @@ export class WorkspaceDocumentService {
           (childrenByFolder.get(folder.parentId) ?? 0) + 1,
         );
     }
-    return Promise.all(
-      folders.map(async (folder) => {
-        const effectiveScope = await this.effectiveFolderScope(folder.id);
-        const authorizedCount =
-          effectiveScope === WorkspaceVisibilityScope.RESTRICTED
-            ? await this.effectiveRestrictedGrantCount(folder.id)
-            : undefined;
-        return {
-          id: folder.id,
-          parentId: folder.parentId,
-          name: folder.name,
-          createdAt: folder.createdAt,
-          visibilityScope: folder.visibilityScope,
-          effectiveVisibilityScope: effectiveScope,
-          visibilityLabel: workspaceVisibilityLabel(effectiveScope),
-          ...(authorizedCount !== undefined ? { authorizedCount } : {}),
-          canManageAccess:
-            membership.role === WorkspaceRole.ADMIN ||
-            (membership.role === WorkspaceRole.EDITOR &&
-              folder.createdById === user.id),
-          _count: {
-            documents: documentsByFolder.get(folder.id) ?? 0,
-            children: childrenByFolder.get(folder.id) ?? 0,
-          },
-        };
-      }),
-    );
+    return folders.map((folder) => {
+      const details = scopeByFolder.get(folder.id);
+      const effectiveScope =
+        details?.scope ?? WorkspaceVisibilityScope.DEPENDENCY_SHARED;
+      const authorizedCount =
+        effectiveScope === WorkspaceVisibilityScope.RESTRICTED
+          ? Number(details?.authorized ?? 0n)
+          : undefined;
+      return {
+        id: folder.id,
+        parentId: folder.parentId,
+        name: folder.name,
+        createdAt: folder.createdAt,
+        visibilityScope: folder.visibilityScope,
+        effectiveVisibilityScope: effectiveScope,
+        visibilityLabel: workspaceVisibilityLabel(effectiveScope),
+        ...(authorizedCount !== undefined ? { authorizedCount } : {}),
+        canManageAccess:
+          membership.role === WorkspaceRole.ADMIN ||
+          (membership.role === WorkspaceRole.EDITOR &&
+            folder.createdById === user.id),
+        _count: {
+          documents: documentsByFolder.get(folder.id) ?? 0,
+          children: childrenByFolder.get(folder.id) ?? 0,
+        },
+      };
+    });
   }
 
   async createFolder(
@@ -1606,6 +1607,53 @@ export class WorkspaceDocumentService {
     return memberships.map((membership) => membership.id);
   }
 
+  private async workspaceFolderScopes(
+    workspaceId: string,
+    readableIds: string[],
+  ): Promise<
+    Array<{
+      id: string;
+      scope: WorkspaceVisibilityScope;
+      authorized: bigint | null;
+    }>
+  > {
+    if (!readableIds.length) return Promise.resolve([]);
+    return this.prisma.$queryRaw<
+      Array<{
+        id: string;
+        scope: WorkspaceVisibilityScope;
+        authorized: bigint | null;
+      }>
+    >(Prisma.sql`
+      WITH RECURSIVE chain AS (
+        SELECT f."id" AS target, f."id", f."parentId", f."visibilityScope", 0 AS depth
+          FROM "WorkspaceFolder" f
+         WHERE f."workspaceId" = ${workspaceId} AND f."ownerUserId" IS NULL
+           AND f."id" = ANY(${readableIds}::text[])
+        UNION ALL
+        SELECT chain.target, p."id", p."parentId", p."visibilityScope", chain.depth + 1
+          FROM chain JOIN "WorkspaceFolder" p ON p."id" = chain."parentId"
+         WHERE p."workspaceId" = ${workspaceId} AND p."ownerUserId" IS NULL
+      ), effective AS (
+        SELECT DISTINCT ON (target) target, "visibilityScope" FROM chain
+         WHERE "visibilityScope" <> 'INHERIT' ORDER BY target, depth
+      ), restricted AS (
+        SELECT DISTINCT ON (target) target, id FROM chain
+         WHERE "visibilityScope" = 'RESTRICTED' ORDER BY target, depth
+      ), grants AS (
+        SELECT grant_row."folderId", COUNT(*) AS n
+          FROM "WorkspaceFolderGrant" grant_row
+          JOIN "WorkspaceMembership" membership ON membership."id" = grant_row."membershipId"
+         WHERE membership."workspaceId" = ${workspaceId} AND membership."active"
+           AND grant_row."folderId" IN (SELECT id FROM restricted)
+         GROUP BY grant_row."folderId"
+      )
+      SELECT e.target AS id, e."visibilityScope" AS scope, g.n AS authorized
+        FROM effective e LEFT JOIN restricted r ON r.target = e.target
+        LEFT JOIN grants g ON g."folderId" = r.id
+    `);
+  }
+
   private async effectiveFolderScope(folderId: string) {
     const rows = await this.prisma.$queryRaw<
       Array<{ scope: WorkspaceVisibilityScope }>
@@ -1629,35 +1677,6 @@ export class WorkspaceDocumentService {
        LIMIT 1
     `);
     return rows[0]?.scope ?? WorkspaceVisibilityScope.DEPENDENCY_SHARED;
-  }
-
-  private async effectiveRestrictedGrantCount(folderId: string) {
-    const rows = await this.prisma.$queryRaw<
-      Array<{ count: bigint }>
-    >(Prisma.sql`
-      WITH RECURSIVE folder_chain AS (
-        SELECT folder."id", folder."parentId", folder."workspaceId", folder."ownerUserId",
-               folder."visibilityScope", 0 AS depth
-          FROM "WorkspaceFolder" folder WHERE folder."id" = ${folderId}
-        UNION ALL
-        SELECT parent."id", parent."parentId", parent."workspaceId", parent."ownerUserId",
-               parent."visibilityScope", chain.depth + 1
-          FROM folder_chain chain
-          JOIN "WorkspaceFolder" parent ON parent."id" = chain."parentId"
-         WHERE parent."workspaceId" IS NOT DISTINCT FROM chain."workspaceId"
-           AND parent."ownerUserId" IS NOT DISTINCT FROM chain."ownerUserId"
-      ), restricted_anchor AS (
-        SELECT chain."id" FROM folder_chain chain
-         WHERE chain."visibilityScope" = 'RESTRICTED'
-         ORDER BY chain.depth ASC LIMIT 1
-      )
-      SELECT count(*)::bigint AS count
-        FROM "WorkspaceFolderGrant" grant_row
-        JOIN "WorkspaceMembership" membership ON membership."id" = grant_row."membershipId"
-       WHERE grant_row."folderId" = (SELECT "id" FROM restricted_anchor)
-         AND membership."active" = TRUE
-    `);
-    return Number(rows[0]?.count ?? 0n);
   }
 
   async restrictedFolderMembers(
@@ -1897,66 +1916,83 @@ export class WorkspaceDocumentService {
   async personalDocuments(
     user: AuthenticatedUser,
     folderId: string | null = null,
+    pagination?: { page: number; pageSize: number },
   ) {
-    const readableIds = await readableFolderIds(this.prisma, {
-      kind: 'PERSONAL',
-      userId: user.id,
-    });
-    if (folderId && !readableIds.includes(folderId))
-      throw new NotFoundException('Carpeta no encontrada.');
-    const links = await this.prisma.workspaceDocument.findMany({
-      where: { workspaceId: null, ownerUserId: user.id, folderId },
-      orderBy: { createdAt: 'desc' },
-      take: 100,
-      include: {
-        uploadedBy: { select: { nombre: true, apellido: true } },
-        document: {
-          select: {
-            id: true,
-            title: true,
-            status: true,
-            documentType: true,
-            createdAt: true,
-            files: {
-              orderBy: { version: 'desc' },
-              take: 1,
-              select: {
-                originalFilename: true,
-                mimeType: true,
-                sizeBytes: true,
+    return this.prisma
+      .$transaction(
+        async (tx) => {
+          const readableIds = await readableFolderIds(tx, {
+            kind: 'PERSONAL',
+            userId: user.id,
+          });
+          if (folderId && !readableIds.includes(folderId))
+            throw new NotFoundException('Carpeta no encontrada.');
+          const where = { workspaceId: null, ownerUserId: user.id, folderId };
+          const links = await tx.workspaceDocument.findMany({
+            where,
+            orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
+            skip: pagination ? (pagination.page - 1) * pagination.pageSize : 0,
+            take: pagination?.pageSize ?? 100,
+            include: {
+              uploadedBy: { select: { nombre: true, apellido: true } },
+              document: {
+                select: {
+                  id: true,
+                  title: true,
+                  status: true,
+                  documentType: true,
+                  createdAt: true,
+                  files: {
+                    orderBy: { version: 'desc' },
+                    take: 1,
+                    select: {
+                      originalFilename: true,
+                      mimeType: true,
+                      sizeBytes: true,
+                    },
+                  },
+                  latestExtraction: {
+                    select: {
+                      status: true,
+                      pages: { select: { pageNumber: true } },
+                    },
+                  },
+                },
               },
+              folder: { select: { id: true, name: true } },
             },
-            latestExtraction: {
-              select: { status: true, pages: { select: { pageNumber: true } } },
+          });
+          const items = links.map(({ document, folder, ...link }) => ({
+            ...link,
+            document: {
+              ...document,
+              file: document.files[0]
+                ? {
+                    filename: document.files[0].originalFilename,
+                    mimeType: document.files[0].mimeType,
+                    sizeBytes: Number(document.files[0].sizeBytes),
+                  }
+                : null,
+              files: undefined,
+              extraction: document.latestExtraction
+                ? {
+                    status: document.latestExtraction.status,
+                    pageCount: document.latestExtraction.pages.length,
+                  }
+                : null,
+              latestExtraction: undefined,
             },
-          },
+            folder: folder ? { ...folder, visibilityLabel: 'Privado' } : null,
+            visibilityLabel: 'Privado',
+          }));
+          const total = pagination
+            ? await tx.workspaceDocument.count({ where })
+            : items.length;
+          return { items, total };
         },
-        folder: { select: { id: true, name: true } },
-      },
-    });
-    return links.map(({ document, folder, ...link }) => ({
-      ...link,
-      document: {
-        ...document,
-        file: document.files[0]
-          ? {
-              filename: document.files[0].originalFilename,
-              mimeType: document.files[0].mimeType,
-              sizeBytes: Number(document.files[0].sizeBytes),
-            }
-          : null,
-        files: undefined,
-        extraction: document.latestExtraction
-          ? {
-              status: document.latestExtraction.status,
-              pageCount: document.latestExtraction.pages.length,
-            }
-          : null,
-        latestExtraction: undefined,
-      },
-      folder: folder ? { ...folder, visibilityLabel: 'Privado' } : null,
-      visibilityLabel: 'Privado',
-    }));
+        { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
+      )
+      .then((result) => (pagination ? result : result.items));
   }
 
   async uploadPersonal(
@@ -2304,61 +2340,91 @@ export class WorkspaceDocumentService {
       throw new BadRequestException(
         'Después de moverlo, sólo vos podrás verlo. Confirmá el cambio para continuar.',
       );
-    const membership = await this.requireMembership(workspaceId, user);
-    this.requireRole(membership.role, [
-      WorkspaceRole.ADMIN,
-      WorkspaceRole.EDITOR,
-    ]);
-    const link = await this.prisma.workspaceDocument.findFirst({
-      where: { workspaceId, documentId, ownerUserId: null },
-      select: {
-        id: true,
-        uploadedById: true,
-        document: {
-          select: { sourceFiles: { select: { id: true }, take: 1 } },
+    try {
+      await this.prisma.$transaction(
+        async (tx) => {
+          const membership = await this.requireMembership(
+            workspaceId,
+            user,
+            tx,
+          );
+          this.requireRole(membership.role, [
+            WorkspaceRole.ADMIN,
+            WorkspaceRole.EDITOR,
+          ]);
+          const link = await tx.workspaceDocument.findFirst({
+            where: { workspaceId, documentId, ownerUserId: null },
+            select: {
+              id: true,
+              uploadedById: true,
+              document: {
+                select: { sourceFiles: { select: { id: true }, take: 1 } },
+              },
+            },
+          });
+          if (
+            !link ||
+            !(await canReadWorkspaceDocument(tx, documentId, {
+              kind: 'WORKSPACE',
+              workspaceId,
+              userId: user.id,
+            }))
+          )
+            throw new NotFoundException('Documento no encontrado.');
+          if (link.document.sourceFiles.length)
+            throw new ForbiddenException(
+              'Los documentos sincronizados de una carpeta de red permanecen compartidos con la dependencia.',
+            );
+          if (
+            membership.role !== WorkspaceRole.ADMIN &&
+            link.uploadedById !== user.id
+          )
+            throw new ForbiddenException(
+              'Sólo quien cargó el documento o una persona responsable puede hacerlo personal.',
+            );
+          const folderId = input.folderId || null;
+          if (
+            folderId &&
+            !(
+              await readableFolderIds(tx, {
+                kind: 'PERSONAL',
+                userId: user.id,
+              })
+            ).includes(folderId)
+          )
+            throw new NotFoundException('Carpeta no encontrada.');
+          await tx.workspaceDocument.update({
+            where: { id: link.id },
+            data: { workspaceId: null, ownerUserId: user.id, folderId },
+          });
+          await tx.accionLog.create({
+            data: {
+              usuarioId: user.id,
+              entidad: 'WorkspaceDocument',
+              entidadId: null,
+              accion: 'VISIBILITY_CHANGED',
+              descripcion: 'Documento de la dependencia pasó a ser personal.',
+              datosAntes: { scope: 'DEPENDENCY_SHARED', workspaceId },
+              datosDespues: {
+                scope: 'PERSONAL',
+                ownerUserId: user.id,
+                folderId,
+              },
+            },
+          });
         },
-      },
-    });
-    if (!link) throw new NotFoundException('Documento no encontrado.');
-    if (link.document.sourceFiles.length)
-      throw new ForbiddenException(
-        'Los documentos sincronizados de una carpeta de red permanecen compartidos con la dependencia.',
+        { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
       );
-    if (
-      membership.role !== WorkspaceRole.ADMIN &&
-      link.uploadedById !== user.id
-    )
-      throw new ForbiddenException(
-        'Sólo quien cargó el documento o una persona responsable puede hacerlo personal.',
-      );
-    const folderId = input.folderId || null;
-    if (
-      folderId &&
-      !(
-        await readableFolderIds(this.prisma, {
-          kind: 'PERSONAL',
-          userId: user.id,
-        })
-      ).includes(folderId)
-    )
-      throw new NotFoundException('Carpeta no encontrada.');
-    await this.prisma.$transaction(async (tx) => {
-      await tx.workspaceDocument.update({
-        where: { id: link.id },
-        data: { workspaceId: null, ownerUserId: user.id, folderId },
-      });
-      await tx.accionLog.create({
-        data: {
-          usuarioId: user.id,
-          entidad: 'WorkspaceDocument',
-          entidadId: null,
-          accion: 'VISIBILITY_CHANGED',
-          descripcion: 'Documento de la dependencia pasó a ser personal.',
-          datosAntes: { scope: 'DEPENDENCY_SHARED', workspaceId },
-          datosDespues: { scope: 'PERSONAL', ownerUserId: user.id, folderId },
-        },
-      });
-    });
+    } catch (error) {
+      if (
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        error.code === 'P2034'
+      )
+        throw new ConflictException(
+          'El documento o sus permisos cambiaron. Volvé a intentar.',
+        );
+      throw error;
+    }
     return { documentId, visibility: WorkspaceVisibilityScope.PERSONAL };
   }
 
@@ -3480,6 +3546,26 @@ export class WorkspaceDocumentService {
     return this.documents.file(id, 'RESTRICTED', workspaceId, user.id);
   }
 
+  async streamFile(
+    workspaceId: string,
+    id: string,
+    user: AuthenticatedUser,
+    ...args: [
+      response: import('express').Response,
+      range: string | undefined,
+      download: boolean,
+    ]
+  ) {
+    await this.requireMembership(workspaceId, user);
+    return this.documents.streamFile(
+      id,
+      'RESTRICTED',
+      ...args,
+      workspaceId,
+      user.id,
+    );
+  }
+
   async manageMember(
     workspaceId: string,
     user: AuthenticatedUser,
@@ -3921,8 +4007,9 @@ export class WorkspaceDocumentService {
   private async requireMembership(
     workspaceId: string,
     user: AuthenticatedUser,
+    db: Pick<PrismaService, 'workspaceMembership'> = this.prisma,
   ) {
-    const row = await this.prisma.workspaceMembership.findFirst({
+    const row = await db.workspaceMembership.findFirst({
       where: {
         workspaceId,
         userId: user.id,

@@ -32,6 +32,7 @@ model Usuario {
   apellido                       String?
   email                          String                           @unique
   passwordHash                   String
+  sessionVersion                 Int                              @default(0)
   activo                         Boolean                          @default(true)
   rolId                          Int
   rol                            Rol                              @relation(fields: [rolId], references: [id])

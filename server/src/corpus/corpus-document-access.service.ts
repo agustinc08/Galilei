@@ -5,12 +5,11 @@ import {
   InternalServerErrorException,
 } from '@nestjs/common';
 import { createHash } from 'node:crypto';
+import { pipeline } from 'node:stream/promises';
+import type { Response } from 'express';
 import { Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
-import {
-  LocalDocumentStorageAdapter,
-  type DocumentStorageAdapter,
-} from './document-storage.adapter';
+import { LocalDocumentStorageAdapter } from './document-storage.adapter';
 import type { SearchVisibility } from '../busqueda/adapters/search-source.adapter';
 import { findDocumentMatches } from './corpus-document-matches';
 import { canReadWorkspaceDocument } from './workspace-document-acl';
@@ -20,9 +19,18 @@ import {
 } from '../sentencias/structured-judgment-parser';
 import { formatCitation } from '../sentencias/utils/citation-formatter';
 
+const downloadableTypes = new Set([
+  'application/pdf',
+  'text/plain',
+  'application/rtf',
+  'application/msword',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  'application/vnd.oasis.opendocument.text',
+]);
+
 @Injectable()
 export class CorpusDocumentAccessService {
-  private readonly storage: DocumentStorageAdapter;
+  private readonly storage: LocalDocumentStorageAdapter;
   constructor(private readonly prisma: PrismaService) {
     this.storage = new LocalDocumentStorageAdapter();
   }
@@ -257,16 +265,7 @@ export class CorpusDocumentAccessService {
       throw new InternalServerErrorException(
         'La integridad del archivo no pudo verificarse.',
       );
-    if (
-      ![
-        'application/pdf',
-        'text/plain',
-        'application/rtf',
-        'application/msword',
-        'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-        'application/vnd.oasis.opendocument.text',
-      ].includes(file.mimeType)
-    )
+    if (!downloadableTypes.has(file.mimeType))
       throw new NotFoundException('Tipo de archivo no disponible.');
     return {
       content,
@@ -278,6 +277,77 @@ export class CorpusDocumentAccessService {
 
   storageReady() {
     return this.storage.isAvailable?.() ?? Promise.resolve(false);
+  }
+
+  async streamFile(
+    documentId: string,
+    visibility: SearchVisibility,
+    response: Response,
+    range: string | undefined,
+    download: boolean,
+    workspaceId?: string,
+    userId?: number,
+  ) {
+    const document = await this.visibleDocument(
+      documentId,
+      visibility,
+      workspaceId,
+      userId,
+    );
+    const file = document.files[0];
+    if (!file) throw new NotFoundException('Archivo no encontrado.');
+    if (!downloadableTypes.has(file.mimeType))
+      throw new NotFoundException('Tipo de archivo no disponible.');
+    const opened = await this.storage
+      .openVerified(file.storageKey, file.sha256)
+      .catch((error: unknown) => {
+        if ((error as NodeJS.ErrnoException).code === 'ENOENT')
+          throw new NotFoundException('Archivo no encontrado.');
+        throw new InternalServerErrorException(
+          'La integridad del archivo no pudo verificarse.',
+        );
+      });
+    const { handle, size } = opened;
+    try {
+      const bytes = singleByteRange(range, size);
+      response.setHeader('X-Content-Type-Options', 'nosniff');
+      response.setHeader('Accept-Ranges', 'bytes');
+      response.setHeader('Cache-Control', 'private, no-store');
+      response.setHeader('Content-Type', file.mimeType);
+      response.setHeader(
+        'Content-Disposition',
+        safeContentDisposition(safeFilename(file.originalFilename), !download),
+      );
+      if (bytes.status === 416) {
+        response.setHeader('Content-Range', `bytes */${size}`);
+        response.status(416).end();
+        return;
+      }
+      if (bytes.status === 206)
+        response.setHeader(
+          'Content-Range',
+          `bytes ${bytes.start}-${bytes.end}/${size}`,
+        );
+      response.setHeader(
+        'Content-Length',
+        String(bytes.status === 206 ? bytes.end - bytes.start + 1 : size),
+      );
+      response.status(bytes.status);
+      if (size === 0 || response.req.method === 'HEAD') {
+        response.end();
+        return;
+      }
+      await pipeline(
+        handle.createReadStream({
+          start: bytes.start,
+          end: bytes.end,
+          autoClose: false,
+        }),
+        response,
+      );
+    } finally {
+      await handle.close();
+    }
   }
 
   async matches(

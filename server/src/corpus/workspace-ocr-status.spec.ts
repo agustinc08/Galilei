@@ -41,9 +41,9 @@ describe('Workspace OCR status', () => {
     expect(workspaceOcrFailureMessage('OCR_TIMEOUT')).toContain(
       'tiempo disponible',
     );
-    expect(workspaceOcrFailureMessage('C:\\private\\document.pdf')).not.toContain(
-      'private',
-    );
+    expect(
+      workspaceOcrFailureMessage('C:\\private\\document.pdf'),
+    ).not.toContain('private');
     expect(workspaceOcrFailureMessage(null)).toContain('avisá a Sistemas');
   });
 

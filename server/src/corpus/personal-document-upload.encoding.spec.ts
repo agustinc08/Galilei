@@ -86,4 +86,22 @@ describe('Personal folder upload multipart filename encoding', () => {
     expect(capturedNames).toEqual(filenames);
     expect(capturedNames.some((filename) => /Ã|Â/u.test(filename))).toBe(false);
   });
+
+  it('rejects an aggregate above quota and releases capacity for a later upload', async () => {
+    const server = app.getHttpServer() as Server;
+    let oversized = request(server).post('/personal/documents/folder-upload');
+    const chunk = Buffer.alloc(14 * 1024 * 1024);
+    for (const filename of ['qa-one.pdf', 'qa-two.pdf', 'qa-three.pdf'])
+      oversized = oversized.attach('files', chunk, {
+        filename,
+        contentType: 'application/pdf',
+      });
+    await oversized.expect(413);
+    expect(capturedNames).not.toContain('qa-one.pdf');
+    await request(server)
+      .post('/personal/documents/folder-upload')
+      .attach('files', Buffer.from('synthetic'), 'qa-retry.pdf')
+      .expect(201);
+    expect(capturedNames).toContain('qa-retry.pdf');
+  });
 });

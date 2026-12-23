@@ -151,12 +151,30 @@ function sentenceIdFromResult(result: {
 
 @Injectable()
 export class BusquedasGuardadasService {
+  private readonly listsInFlight = new Map<
+    number,
+    ReturnType<BusquedasGuardadasService['evaluateList']>
+  >();
   constructor(
     private readonly prisma: PrismaService,
     private readonly busquedaService: BusquedaService,
   ) {}
 
-  async findAll(usuarioId: number) {
+  findAll(usuarioId: number) {
+    const existing = this.listsInFlight.get(usuarioId);
+    if (existing) return existing;
+    if (this.listsInFlight.size >= 16)
+      throw new ServiceUnavailableException(
+        'Hay varias evaluaciones en curso. Reintentá en unos segundos.',
+      );
+    const pending = this.evaluateList(usuarioId).finally(() =>
+      this.listsInFlight.delete(usuarioId),
+    );
+    this.listsInFlight.set(usuarioId, pending);
+    return pending;
+  }
+
+  private async evaluateList(usuarioId: number) {
     const searches = await this.prisma.busquedaGuardada.findMany({
       where: { usuarioId },
       orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }],
@@ -269,7 +287,17 @@ export class BusquedasGuardadasService {
     }
     const result = await this.searchNovelties(search, query, evaluatedAt);
     const updated = await this.prisma.busquedaGuardada.updateMany({
-      where: { id, usuarioId, lastViewedAt: search.lastViewedAt },
+      where: {
+        id,
+        usuarioId,
+        lastViewedAt: search.lastViewedAt,
+        alertasActivas: true,
+        queryJson: { equals: search.queryJson as Prisma.InputJsonValue },
+        OR: [
+          { lastEvaluatedAt: null },
+          { lastEvaluatedAt: { lte: evaluatedAt } },
+        ],
+      },
       data: { lastEvaluatedAt: evaluatedAt, lastNewCount: result.total },
     });
     if (!updated.count)
@@ -373,6 +401,12 @@ export class BusquedasGuardadasService {
           id: search.id,
           usuarioId,
           lastViewedAt: search.lastViewedAt,
+          alertasActivas: true,
+          queryJson: { equals: search.queryJson as Prisma.InputJsonValue },
+          OR: [
+            { lastEvaluatedAt: null },
+            { lastEvaluatedAt: { lte: evaluatedAt } },
+          ],
         },
         data: { lastEvaluatedAt: evaluatedAt, lastNewCount: result.total },
       });

@@ -27,6 +27,7 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
         apellido: true,
         email: true,
         activo: true,
+        sessionVersion: true,
         createdAt: true,
         updatedAt: true,
         rol: {
@@ -39,10 +40,17 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
       },
     });
 
-    if (!usuario || !usuario.activo) {
+    if (
+      !usuario ||
+      !usuario.activo ||
+      usuario.sessionVersion !== payload.sessionVersion ||
+      usuario.rol.nombre !== payload.rol
+    ) {
       throw new UnauthorizedException('Token invalido o usuario inactivo');
     }
 
-    return usuario;
+    const { sessionVersion: _sessionVersion, ...user } = usuario;
+    void _sessionVersion;
+    return user;
   }
 }

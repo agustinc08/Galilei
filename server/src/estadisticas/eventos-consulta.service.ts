@@ -10,15 +10,6 @@ type TrackEventInput = {
   metadata?: Prisma.InputJsonValue | Record<string, unknown>;
 };
 
-type EventoConsultaRow = {
-  id: number;
-  tipoEvento: string;
-  usuarioId: number | null;
-  sentenciaId: number | null;
-  metadata: Record<string, unknown> | null;
-  createdAt: Date;
-};
-
 @Injectable()
 export class EventosConsultaService {
   constructor(private readonly prisma: PrismaService) {}
@@ -29,8 +20,7 @@ export class EventosConsultaService {
         tipoEvento: input.tipoEvento,
         usuarioId: input.usuarioId ?? null,
         sentenciaId: input.sentenciaId ?? null,
-        metadata:
-          (input.metadata as Prisma.InputJsonValue | undefined) ?? undefined,
+        metadata: minimizeEventMetadata(input.metadata),
       },
     });
   }
@@ -131,22 +121,68 @@ export class EventosConsultaService {
     );
   }
 
-  async getEventos(query?: UsoStatsQueryDto) {
-    const rows = await this.prisma.eventoConsulta.findMany({
-      where: this.buildWhere(query),
-      orderBy: { createdAt: 'desc' },
-      select: {
-        id: true,
-        tipoEvento: true,
-        usuarioId: true,
-        sentenciaId: true,
-        metadata: true,
-        createdAt: true,
-      },
-      take: 5000,
-    });
+  async activityByDay(query?: UsoStatsQueryDto) {
+    const rows = await this.prisma.$queryRaw<
+      { fecha: string; total: bigint }[]
+    >(Prisma.sql`
+      SELECT to_char("createdAt", 'YYYY-MM-DD') AS fecha, COUNT(*) AS total
+        FROM "EventoConsulta"
+       WHERE ${this.statisticsConditions(query)}
+        GROUP BY fecha
+        ORDER BY fecha
+    `);
+    return rows.map(({ fecha, total }) => ({ fecha, total: Number(total) }));
+  }
 
-    return rows as EventoConsultaRow[];
+  async countEmptySearches(query?: UsoStatsQueryDto) {
+    const rows = await this.prisma.$queryRaw<{ total: bigint }[]>(Prisma.sql`
+      SELECT COUNT(*) AS total FROM "EventoConsulta"
+       WHERE ${this.statisticsConditions(query)}
+         AND starts_with("tipoEvento", 'search_')
+         AND CASE WHEN jsonb_typeof(metadata->'cantidadResultados') = 'number'
+           THEN metadata->'cantidadResultados' = '0'::jsonb
+           ELSE metadata->'total' = '0'::jsonb END
+    `);
+    return Number(rows[0]?.total ?? 0);
+  }
+
+  async filterUsage(query?: UsoStatsQueryDto) {
+    const allowed = [...filterNames];
+    const rows = await this.prisma.$queryRaw<
+      { filtro: string; total: bigint }[]
+    >(Prisma.sql`
+      SELECT field.key AS filtro, COUNT(*) AS total
+        FROM "EventoConsulta"
+        CROSS JOIN LATERAL jsonb_each(CASE
+          WHEN jsonb_typeof(metadata->'filtrosUsados') = 'object' THEN metadata->'filtrosUsados'
+          WHEN jsonb_typeof(metadata->'filtersUsed') = 'object' THEN metadata->'filtersUsed'
+          ELSE '{}'::jsonb END) field
+       WHERE ${this.statisticsConditions(query)}
+         AND starts_with("tipoEvento", 'search_')
+         AND field.key IN (${Prisma.join(allowed)})
+         AND field.value NOT IN ('null'::jsonb, 'false'::jsonb, '""'::jsonb, '[]'::jsonb)
+       GROUP BY field.key
+    `);
+    return rows
+      .map(({ filtro, total }) => ({ filtro, total: Number(total) }))
+      .sort(
+        (left, right) =>
+          right.total - left.total || left.filtro.localeCompare(right.filtro),
+      )
+      .slice(0, 20);
+  }
+
+  private statisticsConditions(query?: UsoStatsQueryDto) {
+    const conditions: Prisma.Sql[] = [];
+    if (query?.tipoEvento)
+      conditions.push(Prisma.sql`"tipoEvento" = ${query.tipoEvento}`);
+    if (query?.fechaDesde)
+      conditions.push(Prisma.sql`"createdAt" >= ${query.fechaDesde}`);
+    if (query?.fechaHasta)
+      conditions.push(Prisma.sql`"createdAt" <= ${query.fechaHasta}`);
+    return conditions.length
+      ? Prisma.join(conditions, ' AND ')
+      : Prisma.sql`TRUE`;
   }
 
   private buildWhere(query?: UsoStatsQueryDto) {
@@ -164,4 +200,92 @@ export class EventosConsultaService {
       }),
     };
   }
+}
+
+const textOptions: Record<string, readonly string[]> = {
+  origen: [
+    'avanzada',
+    'avanzada-v2',
+    'cita-v2',
+    'simple',
+    'consulta',
+    'busqueda-avanzada',
+    'detalle-interno',
+  ],
+  source: ['public', 'internal'],
+  formato: ['pdf', 'csv', 'xlsx', 'json'],
+  sortUsed: [
+    'relevancia',
+    'fecha',
+    'sala',
+    'numeroSentencia',
+    'recientes',
+    'antiguas',
+  ],
+};
+const filterNames = new Set([
+  'q',
+  'fraseExacta',
+  'excluir',
+  'operador',
+  'tema',
+  'sala',
+  'salas',
+  'tipoFallo',
+  'tribunalOrigen',
+  'numeroSumario',
+  'numeroSentencia',
+  'magistrados',
+  'caratula',
+  'expediente',
+  'actor',
+  'demandado',
+  'objeto',
+  'fechaDesde',
+  'fechaHasta',
+  'anio',
+  'soloConPdf',
+  'pdf',
+  'tienePdf',
+  'soloConResumen',
+  'destacada',
+  'buscarEn',
+  'digestoCollectionId',
+  'digestoTopicId',
+  'digestoTagId',
+  'publicado',
+  'activo',
+]);
+
+function minimizeEventMetadata(
+  input: TrackEventInput['metadata'],
+): Prisma.InputJsonObject | undefined {
+  if (!input || typeof input !== 'object' || Array.isArray(input))
+    return undefined;
+  const data = input as Record<string, unknown>;
+  const result: Record<string, Prisma.InputJsonValue> = {};
+  for (const key of ['cantidadResultados', 'total', 'page', 'durationMs']) {
+    const value = data[key];
+    if (typeof value === 'number' && Number.isSafeInteger(value) && value >= 0)
+      result[key] = value;
+  }
+  for (const [key, options] of Object.entries(textOptions)) {
+    const value = data[key];
+    if (typeof value === 'string' && options.includes(value))
+      result[key] = value;
+  }
+  const filters = data.filtrosUsados ?? data.filtersUsed;
+  if (filters && typeof filters === 'object' && !Array.isArray(filters))
+    result.filtrosUsados = Object.fromEntries(
+      Object.entries(filters)
+        .filter(
+          ([key, value]) =>
+            filterNames.has(key) &&
+            value != null &&
+            value !== false &&
+            value !== '',
+        )
+        .map(([key]) => [key, true]),
+    );
+  return result;
 }

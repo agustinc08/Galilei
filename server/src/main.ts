@@ -1,7 +1,9 @@
 import { ValidationPipe } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
+import { type NestExpressApplication } from '@nestjs/platform-express';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import type { NextFunction, Request, Response } from 'express';
+import { isIP } from 'node:net';
 import { AppModule } from './app.module';
 import { SafeExceptionFilter } from './safe-exception.filter';
 import { LocalApiRateLimiter } from './rate-limit.middleware';
@@ -17,7 +19,7 @@ import {
 async function bootstrap() {
   const { deploymentEnvironment, application: app } =
     await createApplicationAfterPreflight(process.env, () =>
-      NestFactory.create(AppModule),
+      NestFactory.create<NestExpressApplication>(AppModule),
     );
   app.enableShutdownHooks();
   app.use((_request: Request, response: Response, next: NextFunction) => {
@@ -76,7 +78,18 @@ async function bootstrap() {
     });
     withSearchRequestContext(requestId, next);
   });
-  app.use(new LocalApiRateLimiter().middleware());
+  const trustedProxies = (process.env.BJC_API_TRUSTED_PROXY_IPS ?? '')
+    .split(',')
+    .map((value) => value.trim())
+    .filter(Boolean);
+  if (trustedProxies.some((value) => !isIP(value)))
+    throw new Error(
+      'BJC_API_TRUSTED_PROXY_IPS admite sólo direcciones IP explícitas.',
+    );
+  if (trustedProxies.length) app.set('trust proxy', trustedProxies);
+  const rateLimiter = new LocalApiRateLimiter();
+  app.use(rateLimiter.middleware());
+  app.useGlobalInterceptors(rateLimiter.authenticated());
   app.useGlobalFilters(new SafeExceptionFilter());
   const port = Number(process.env.PORT ?? 4001);
   const bindHost =

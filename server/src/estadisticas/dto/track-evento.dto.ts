@@ -1,12 +1,19 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
-import { IsInt, IsObject, IsOptional, IsString, Min } from 'class-validator';
+import { IsIn, IsInt, IsObject, IsOptional, Min } from 'class-validator';
 
 export class TrackEventoDto {
   @ApiProperty({
     example: 'suggestion_click',
   })
-  @IsString()
+  @IsIn([
+    'suggestion_click',
+    'share_link',
+    'view_documento',
+    'print_result',
+    'export_results',
+    'print_ficha',
+  ])
   tipoEvento!: string;
 
   @ApiPropertyOptional()

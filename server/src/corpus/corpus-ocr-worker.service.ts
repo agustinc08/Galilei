@@ -40,7 +40,7 @@ type OcrSourcePages = NonNullable<
   OcrJobWithDocument['document']['latestExtraction']
 >['pages'];
 
-type OcrJobClaim = { id: string };
+type OcrJobClaim = { id: string; startedAt: Date; attemptCount: number };
 
 @Injectable()
 export class CorpusOcrWorkerService implements OnModuleInit, OnModuleDestroy {
@@ -198,7 +198,7 @@ export class CorpusOcrWorkerService implements OnModuleInit, OnModuleDestroy {
         () => {
           void this.prisma.corpusOcrJob
             .updateMany({
-              where: { id: job.id, status: 'RUNNING' },
+              where: ownedOcrAttempt(job),
               data: {
                 leaseExpiresAt: new Date(Date.now() + LEASE_DURATION_MS),
               },
@@ -242,7 +242,7 @@ export class CorpusOcrWorkerService implements OnModuleInit, OnModuleDestroy {
       UPDATE "CorpusOcrJob" AS job
       SET "status" = 'RUNNING',
           "attemptCount" = job."attemptCount" + 1,
-          "startedAt" = CURRENT_TIMESTAMP,
+          "startedAt" = CURRENT_TIMESTAMP(3),
           "completedAt" = NULL,
           "leaseExpiresAt" = CURRENT_TIMESTAMP + INTERVAL '120 seconds',
           "errorCode" = NULL,
@@ -250,12 +250,12 @@ export class CorpusOcrWorkerService implements OnModuleInit, OnModuleDestroy {
           "updatedAt" = CURRENT_TIMESTAMP
       FROM next_job
       WHERE job."id" = next_job."id"
-      RETURNING job."id"
+      RETURNING job."id", job."startedAt", job."attemptCount"
     `);
-    const id = claims[0]?.id;
-    if (!id) return null;
-    const job = await this.prisma.corpusOcrJob.findUnique({
-      where: { id },
+    const claim = claims[0];
+    if (!claim) return null;
+    const job = await this.prisma.corpusOcrJob.findFirst({
+      where: ownedOcrAttempt(claim),
       include: {
         file: true,
         document: {
@@ -277,7 +277,7 @@ export class CorpusOcrWorkerService implements OnModuleInit, OnModuleDestroy {
       extraction.fileId !== job.fileId ||
       job.document.latestExtractionId !== extraction.id
     ) {
-      await this.cancelStaleJob(job.id, 'SOURCE_REPLACED');
+      await this.cancelStaleJob(job, 'SOURCE_REPLACED');
       return;
     }
     const requestedPages = parsePageNumbers(job.pageNumbers);
@@ -419,8 +419,8 @@ export class CorpusOcrWorkerService implements OnModuleInit, OnModuleDestroy {
           retryable: false,
         },
       });
-      await tx.corpusOcrJob.update({
-        where: { id: job.id },
+      const completed = await tx.corpusOcrJob.updateMany({
+        where: ownedOcrAttempt(job),
         data: {
           status: 'COMPLETE',
           completedAt: new Date(),
@@ -435,13 +435,15 @@ export class CorpusOcrWorkerService implements OnModuleInit, OnModuleDestroy {
           },
         },
       });
+      if (completed.count !== 1)
+        throw new LocalDocumentProcessingError('SOURCE_REPLACED');
       await writeWorkspaceOcrAudit(tx, job, 'COMPLETE');
     });
   }
 
-  private async cancelStaleJob(jobId: string, reason: string) {
+  private async cancelStaleJob(job: OcrJobWithDocument, reason: string) {
     await this.prisma.corpusOcrJob.updateMany({
-      where: { id: jobId, status: 'RUNNING' },
+      where: ownedOcrAttempt(job),
       data: {
         status: 'CANCELLED',
         completedAt: new Date(),
@@ -457,7 +459,7 @@ export class CorpusOcrWorkerService implements OnModuleInit, OnModuleDestroy {
       error instanceof LocalDocumentProcessingError &&
       error.code === 'SOURCE_REPLACED'
     ) {
-      await this.cancelStaleJob(job.id, error.code);
+      await this.cancelStaleJob(job, error.code);
       return;
     }
     const errorCode = safeErrorCode(error);
@@ -472,8 +474,8 @@ export class CorpusOcrWorkerService implements OnModuleInit, OnModuleDestroy {
       ) && job.attemptCount < job.maxAttempts;
     const safeDetail = errorCode.slice(0, MAX_ERROR_DETAIL);
     await this.prisma.$transaction(async (tx) => {
-      await tx.corpusOcrJob.updateMany({
-        where: { id: job.id, status: 'RUNNING' },
+      const updated = await tx.corpusOcrJob.updateMany({
+        where: ownedOcrAttempt(job),
         data: {
           status: retry ? 'PENDING' : 'FAILED',
           completedAt: retry ? null : new Date(),
@@ -482,7 +484,7 @@ export class CorpusOcrWorkerService implements OnModuleInit, OnModuleDestroy {
           errorDetail: safeDetail,
         },
       });
-      if (!retry) {
+      if (!retry && updated.count === 1) {
         await tx.corpusDocument.updateMany({
           where: {
             id: job.documentId,
@@ -504,6 +506,19 @@ export class CorpusOcrWorkerService implements OnModuleInit, OnModuleDestroy {
     });
     if (!retry) this.logger.warn(`OCR job ${job.id} failed: ${errorCode}`);
   }
+}
+
+function ownedOcrAttempt(job: {
+  id: string;
+  startedAt: Date | null;
+  attemptCount: number;
+}) {
+  return {
+    id: job.id,
+    status: 'RUNNING' as const,
+    startedAt: job.startedAt,
+    attemptCount: job.attemptCount,
+  };
 }
 
 function parsePageNumbers(value: Prisma.JsonValue) {

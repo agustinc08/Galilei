@@ -51,6 +51,7 @@ export class AuthService {
       sub: usuario.id,
       email: usuario.email,
       rol: usuario.rol.nombre as JwtPayload['rol'],
+      sessionVersion: usuario.sessionVersion,
     };
 
     return {
@@ -73,6 +74,14 @@ export class AuthService {
     return user;
   }
 
+  async logout(usuarioId: number) {
+    await this.prisma.usuario.update({
+      where: { id: usuarioId },
+      data: { sessionVersion: { increment: 1 } },
+    });
+    return { data: { message: 'Sesiones cerradas.' } };
+  }
+
   async changePassword(usuarioId: number, dto: ChangePasswordDto) {
     const usuario = await this.prisma.usuario.findUnique({
       where: { id: usuarioId },
@@ -92,10 +101,21 @@ export class AuthService {
       throw new UnauthorizedException('Contraseña actual inválida');
     }
 
-    await this.prisma.usuario.update({
-      where: { id: usuario.id },
-      data: { passwordHash: await this.hashContraseña(dto.newPassword) },
+    const updated = await this.prisma.usuario.updateMany({
+      where: {
+        id: usuario.id,
+        activo: true,
+        passwordHash: usuario.passwordHash,
+      },
+      data: {
+        passwordHash: await this.hashContraseña(dto.newPassword),
+        sessionVersion: { increment: 1 },
+      },
     });
+    if (updated.count !== 1)
+      throw new UnauthorizedException(
+        'La cuenta cambió. Iniciá sesión nuevamente.',
+      );
 
     return { data: { message: 'Contraseña actualizada correctamente' } };
   }

@@ -1,8 +1,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { inspectPersonalFolderFiles } from '../src/app/(admin)/personal/personal-folder-upload.ts';
+import { batchPersonalFiles, inspectPersonalFolderFiles } from '../src/app/(admin)/personal/personal-folder-upload.ts';
 
 const file = (name, webkitRelativePath, size = 1024) => ({ name, webkitRelativePath, size });
+
+test('personal multipart batches preserve order and stay within the server defaults', () => {
+  const files = [20, 20, 1, 1, 1, 1, 1, 1].map((size, index) => ({
+    file: file(`${index}.pdf`, '', size * 1024 * 1024),
+  }));
+  const batches = [...batchPersonalFiles(files)];
+  assert.deepEqual(batches.map((batch) => batch.length), [2, 5, 1]);
+  assert.deepEqual(batches.flat(), files);
+});
 
 test('folder upload keeps only supported documents and preserves nested folders', () => {
   const selected = inspectPersonalFolderFiles([

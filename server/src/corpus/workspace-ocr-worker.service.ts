@@ -39,7 +39,7 @@ const jobInclude = {
 type WorkspaceOcrJobWithSource = Prisma.WorkspaceOcrJobGetPayload<{
   include: typeof jobInclude;
 }>;
-type JobClaim = { id: string };
+type JobClaim = { id: string; startedAt: Date; attemptCount: number };
 
 @Injectable()
 export class WorkspaceOcrWorkerService
@@ -111,12 +111,16 @@ export class WorkspaceOcrWorkerService
         leaseExpiresAt: stale,
         attemptCount: { gte: 2 },
       },
-      select: { id: true },
+      select: { id: true, startedAt: true, attemptCount: true },
     });
     let failed = 0;
     for (const job of exhausted) {
       const result = await this.prisma.workspaceOcrJob.updateMany({
-        where: { id: job.id, status: 'RUNNING' },
+        where: {
+          ...ownedOcrAttempt(job),
+          queueName: this.queueName,
+          leaseExpiresAt: stale,
+        },
         data: {
           status: 'FAILED',
           completedAt: now,
@@ -147,7 +151,7 @@ export class WorkspaceOcrWorkerService
         () => {
           void this.prisma.workspaceOcrJob
             .updateMany({
-              where: { id: job.id, status: 'RUNNING' },
+              where: ownedOcrAttempt(job),
               data: {
                 leaseExpiresAt: new Date(Date.now() + LEASE_DURATION_MS),
               },
@@ -194,7 +198,7 @@ export class WorkspaceOcrWorkerService
       UPDATE "WorkspaceOcrJob" AS job
          SET "status" = 'RUNNING',
              "attemptCount" = job."attemptCount" + 1,
-             "startedAt" = CURRENT_TIMESTAMP,
+             "startedAt" = CURRENT_TIMESTAMP(3),
              "completedAt" = NULL,
              "leaseExpiresAt" = CURRENT_TIMESTAMP + INTERVAL '120 seconds',
              "errorCode" = NULL,
@@ -202,12 +206,12 @@ export class WorkspaceOcrWorkerService
              "updatedAt" = CURRENT_TIMESTAMP
         FROM next_job
        WHERE job."id" = next_job."id"
-      RETURNING job."id"
+      RETURNING job."id", job."startedAt", job."attemptCount"
     `);
-    const id = claimed[0]?.id;
-    if (!id) return null;
-    return this.prisma.workspaceOcrJob.findUnique({
-      where: { id },
+    const claim = claimed[0];
+    if (!claim) return null;
+    return this.prisma.workspaceOcrJob.findFirst({
+      where: ownedOcrAttempt(claim),
       include: jobInclude,
     });
   }
@@ -220,7 +224,7 @@ export class WorkspaceOcrWorkerService
       extraction.fileId !== job.fileId ||
       job.document.latestExtractionId !== extraction.id
     ) {
-      await this.cancelStaleJob(job.id, 'SOURCE_REPLACED');
+      await this.cancelStaleJob(job, 'SOURCE_REPLACED');
       return;
     }
     const requestedPages = parsePageNumbers(job.pageNumbers);
@@ -311,7 +315,7 @@ export class WorkspaceOcrWorkerService
         }),
       });
       const updated = await tx.workspaceOcrJob.updateMany({
-        where: { id: job.id, status: 'RUNNING' },
+        where: ownedOcrAttempt(job),
         data: {
           status: 'COMPLETE',
           completedAt: new Date(),
@@ -333,9 +337,9 @@ export class WorkspaceOcrWorkerService
     });
   }
 
-  private async cancelStaleJob(jobId: string, reason: string) {
+  private async cancelStaleJob(job: WorkspaceOcrJobWithSource, reason: string) {
     await this.prisma.workspaceOcrJob.updateMany({
-      where: { id: jobId, status: 'RUNNING' },
+      where: ownedOcrAttempt(job),
       data: {
         status: 'CANCELLED',
         completedAt: new Date(),
@@ -351,7 +355,7 @@ export class WorkspaceOcrWorkerService
       error instanceof LocalDocumentProcessingError &&
       error.code === 'SOURCE_REPLACED'
     ) {
-      await this.cancelStaleJob(job.id, error.code);
+      await this.cancelStaleJob(job, error.code);
       return;
     }
     const errorCode = safeErrorCode(error);
@@ -366,7 +370,7 @@ export class WorkspaceOcrWorkerService
       ) && job.attemptCount < job.maxAttempts;
     const safeDetail = errorCode.slice(0, MAX_ERROR_DETAIL);
     const updated = await this.prisma.workspaceOcrJob.updateMany({
-      where: { id: job.id, status: 'RUNNING' },
+      where: ownedOcrAttempt(job),
       data: {
         status: retry ? 'PENDING' : 'FAILED',
         completedAt: retry ? null : new Date(),
@@ -426,6 +430,19 @@ export class WorkspaceOcrWorkerService
       },
     });
   }
+}
+
+function ownedOcrAttempt(job: {
+  id: string;
+  startedAt: Date | null;
+  attemptCount: number;
+}) {
+  return {
+    id: job.id,
+    status: 'RUNNING' as const,
+    startedAt: job.startedAt,
+    attemptCount: job.attemptCount,
+  };
 }
 
 function parsePageNumbers(value: Prisma.JsonValue) {

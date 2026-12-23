@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Body,
   Controller,
   Delete,
@@ -19,18 +20,14 @@ import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { Roles } from '../auth/decorators/roles.decorator';
 import { ROLES } from '../auth/constants';
 import type { AuthenticatedUser } from '../auth/types/authenticated-user.type';
-import {
-  safeContentDisposition,
-  singleByteRange,
-  CorpusDocumentAccessService,
-} from './corpus-document-access.service';
+import { CorpusDocumentAccessService } from './corpus-document-access.service';
 import { WorkspaceDocumentService } from './workspace-document.service';
+import { SharePersonalDocumentDto } from './document-visibility.dto';
 
-const PERSONAL_DOCUMENT_UPLOAD_LIMITS = {
-  fileSize: 20 * 1024 * 1024,
-  files: 20,
-  fieldArrayIndexLimit: 20,
-};
+import {
+  boundedDocumentUpload,
+  DocumentUploadCapacityInterceptor,
+} from './bounded-document-upload';
 
 @ApiTags('personal-documents')
 @ApiBearerAuth()
@@ -78,20 +75,33 @@ export class PersonalDocumentController {
   documentsInPersonal(
     @CurrentUser() user: AuthenticatedUser,
     @Query('folderId') folderId?: string,
+    @Query('page') page?: string,
+    @Query('pageSize') pageSize?: string,
   ) {
+    if (
+      folderId !== undefined &&
+      (typeof folderId !== 'string' || folderId.length > 64)
+    )
+      throw new BadRequestException('Identificador de carpeta inválido.');
+    if (page === undefined && pageSize === undefined)
+      return this.documents.personalDocuments(
+        user,
+        folderId === 'ROOT' ? null : (folderId ?? null),
+      );
     return this.documents.personalDocuments(
       user,
       folderId === 'ROOT' ? null : (folderId ?? null),
+      {
+        page: pageNumber(page, 1, 1_000_000),
+        pageSize: pageNumber(pageSize, 25, 100),
+      },
     );
   }
 
   @Post('documents/upload')
   @UseInterceptors(
-    FilesInterceptor('files', 20, {
-      limits: PERSONAL_DOCUMENT_UPLOAD_LIMITS,
-      // Browsers encode multipart filenames as UTF-8; Multer otherwise defaults to Latin-1.
-      defParamCharset: 'utf8',
-    }),
+    DocumentUploadCapacityInterceptor,
+    FilesInterceptor('files', 20, boundedDocumentUpload),
   )
   @ApiOperation({
     summary:
@@ -113,11 +123,8 @@ export class PersonalDocumentController {
 
   @Post('documents/folder-upload')
   @UseInterceptors(
-    FilesInterceptor('files', 20, {
-      limits: PERSONAL_DOCUMENT_UPLOAD_LIMITS,
-      // Match the single-file upload and workspace endpoints: multipart filenames from browsers are UTF-8.
-      defParamCharset: 'utf8',
-    }),
+    DocumentUploadCapacityInterceptor,
+    FilesInterceptor('files', 20, boundedDocumentUpload),
   )
   @ApiOperation({
     summary:
@@ -179,12 +186,7 @@ export class PersonalDocumentController {
   share(
     @Param('id') id: string,
     @CurrentUser() user: AuthenticatedUser,
-    @Body()
-    body: {
-      workspaceId: string;
-      folderId?: string | null;
-      confirmAccessChange: boolean;
-    },
+    @Body() body: SharePersonalDocumentDto,
   ) {
     return this.documents.sharePersonalDocument(id, user, body);
   }
@@ -237,35 +239,31 @@ export class PersonalDocumentController {
     @CurrentUser() user: AuthenticatedUser,
     @Res() response: Response,
   ) {
-    const result = await this.documents.personalFile(id, user);
-    const byteRange = singleByteRange(range, result.content.length);
-    response.setHeader('X-Content-Type-Options', 'nosniff');
-    response.setHeader('Accept-Ranges', 'bytes');
-    response.setHeader('Cache-Control', 'private, no-store');
-    response.setHeader('Content-Type', result.mimeType);
-    response.setHeader(
-      'Content-Disposition',
-      safeContentDisposition(result.filename, download !== 'true'),
+    return this.corpusDocuments.streamFile(
+      id,
+      'RESTRICTED',
+      response,
+      range,
+      download === 'true',
+      undefined,
+      user.id,
     );
-    if (byteRange.status === 416) {
-      response.setHeader('Content-Range', `bytes */${result.content.length}`);
-      return response.status(416).send();
-    }
-    const content =
-      byteRange.status === 206
-        ? result.content.subarray(byteRange.start, byteRange.end + 1)
-        : result.content;
-    response.setHeader('Content-Length', String(content.length));
-    if (byteRange.status === 206)
-      response.setHeader(
-        'Content-Range',
-        `bytes ${byteRange.start}-${byteRange.end}/${result.content.length}`,
-      );
-    return response.status(byteRange.status).send(content);
   }
 }
 
 function positiveInt(value: string | undefined, fallback: number) {
   const parsed = Number(value);
   return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : fallback;
+}
+
+function pageNumber(value: unknown, fallback: number, maximum: number) {
+  if (value === undefined) return fallback;
+  if (
+    typeof value !== 'string' ||
+    !/^\d{1,7}$/u.test(value) ||
+    Number(value) < 1 ||
+    Number(value) > maximum
+  )
+    throw new BadRequestException('Parámetro de paginación inválido.');
+  return Number(value);
 }

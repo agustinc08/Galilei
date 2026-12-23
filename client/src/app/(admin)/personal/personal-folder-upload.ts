@@ -17,6 +17,7 @@ export type PersonalFolderSelection = {
 
 const SUPPORTED_EXTENSIONS = new Set([".pdf", ".doc", ".docx"]);
 const MAX_FILE_BYTES = 20 * 1024 * 1024;
+const MAX_BATCH_BYTES = 40 * 1024 * 1024;
 const SYSTEM_FILES = new Set([
   "desktop.ini",
   "thumbs.db",
@@ -88,4 +89,19 @@ export function inspectPersonalFolderFiles(files: File[]): PersonalFolderSelecti
   }
 
   return { files: accepted, omitted, errors };
+}
+
+export function* batchPersonalFiles<T extends { file: File }>(files: readonly T[]) {
+  let batch: T[] = [];
+  let bytes = 0;
+  for (const entry of files) {
+    if (batch.length && (batch.length >= 5 || bytes + entry.file.size > MAX_BATCH_BYTES)) {
+      yield batch;
+      batch = [];
+      bytes = 0;
+    }
+    batch.push(entry);
+    bytes += entry.file.size;
+  }
+  if (batch.length) yield batch;
 }

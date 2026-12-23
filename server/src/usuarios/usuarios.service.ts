@@ -137,6 +137,9 @@ export class UsuariosService {
     if (password) {
       updateData.passwordHash = await this.authService.hashContraseña(password);
     }
+    if (password || data.rolId !== undefined || data.activo !== undefined) {
+      updateData.sessionVersion = { increment: 1 };
+    }
 
     try {
       const usuario = await this.prisma.usuario.update({
@@ -211,6 +214,7 @@ export class UsuariosService {
       where: { id },
       data: {
         passwordHash: await this.authService.hashContraseña(dto.newPassword),
+        sessionVersion: { increment: 1 },
       },
     });
 

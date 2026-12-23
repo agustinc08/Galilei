@@ -4,7 +4,6 @@ import { EventosConsultaService } from './eventos-consulta.service';
 import { UsoStatsQueryDto } from './dto/uso-stats-query.dto';
 import { sentenciaTienePdfReal } from '../archivos/pdf-real.util';
 
-type EventoMetadata = Record<string, unknown> | null;
 type CountItem = { nombre: string; total: number };
 type AnnualReportData = Awaited<
   ReturnType<EstadisticasService['anual']>
@@ -473,177 +472,44 @@ export class EstadisticasService {
   }
 
   async usoResumen(query?: UsoStatsQueryDto) {
-    const eventos = await this.eventosConsultaService.getEventos(query);
-    const searchPublic = eventos.filter(
-      (item) => item.tipoEvento === 'search_public',
+    const [groups, busquedasSinResultados] = await Promise.all([
+      this.eventosConsultaService.groupedByTipo(undefined, query),
+      this.eventosConsultaService.countEmptySearches(query),
+    ]);
+    const count = new Map(
+      groups.map(({ tipoEvento, total }) => [tipoEvento, total]),
     );
-    const searchInternal = eventos.filter(
-      (item) => item.tipoEvento === 'search_internal',
-    );
-    const sinResultados = eventos.filter(
-      (item) =>
-        item.tipoEvento.startsWith('search_') &&
-        this.readNumber(item.metadata, 'cantidadResultados', 'total') === 0,
-    );
-
     return {
       data: {
-        busquedasPublicas: searchPublic.length,
-        busquedasInternas: searchInternal.length,
-        busquedasSinResultados: sinResultados.length,
-        sugerenciasClickeadas: eventos.filter(
-          (item) => item.tipoEvento === 'suggestion_click',
-        ).length,
-        impresionesResultados: eventos.filter(
-          (item) => item.tipoEvento === 'print_result',
-        ).length,
-        impresionesFicha: eventos.filter(
-          (item) => item.tipoEvento === 'print_ficha',
-        ).length,
-        exportaciones: eventos.filter(
-          (item) => item.tipoEvento === 'export_results',
-        ).length,
-        vistasDocumento: eventos.filter(
-          (item) => item.tipoEvento === 'view_documento',
-        ).length,
+        busquedasPublicas: count.get('search_public') ?? 0,
+        busquedasInternas: count.get('search_internal') ?? 0,
+        busquedasSinResultados,
+        sugerenciasClickeadas: count.get('suggestion_click') ?? 0,
+        impresionesResultados: count.get('print_result') ?? 0,
+        impresionesFicha: count.get('print_ficha') ?? 0,
+        exportaciones: count.get('export_results') ?? 0,
+        vistasDocumento: count.get('view_documento') ?? 0,
       },
     };
   }
 
-  async busquedasPopulares(query?: UsoStatsQueryDto) {
-    const eventos = await this.eventosConsultaService.getEventos(query);
-    const counter = new Map<string, number>();
-
-    for (const item of eventos) {
-      if (!item.tipoEvento.startsWith('search_')) {
-        continue;
-      }
-
-      const raw = this.readString(item.metadata, 'query', 'q');
-      const value = raw?.trim();
-      if (!value) {
-        continue;
-      }
-      counter.set(value, (counter.get(value) ?? 0) + 1);
-    }
-
-    return {
-      data: [...counter.entries()]
-        .map(([termino, total]) => ({ termino, total }))
-        .sort(
-          (left, right) =>
-            right.total - left.total ||
-            left.termino.localeCompare(right.termino),
-        )
-        .slice(0, 15),
-    };
+  busquedasPopulares(_query?: UsoStatsQueryDto) {
+    void _query;
+    return { data: [] };
   }
 
-  async busquedasSinResultados(query?: UsoStatsQueryDto) {
-    const eventos = await this.eventosConsultaService.getEventos(query);
-    const counter = new Map<string, number>();
-
-    for (const item of eventos) {
-      if (!item.tipoEvento.startsWith('search_')) {
-        continue;
-      }
-      const total = this.readNumber(
-        item.metadata,
-        'cantidadResultados',
-        'total',
-      );
-      if (total !== 0) {
-        continue;
-      }
-      const value = this.readString(item.metadata, 'query', 'q')?.trim();
-      if (!value) {
-        continue;
-      }
-      counter.set(value, (counter.get(value) ?? 0) + 1);
-    }
-
-    return {
-      data: [...counter.entries()]
-        .map(([termino, total]) => ({ termino, total }))
-        .sort(
-          (left, right) =>
-            right.total - left.total ||
-            left.termino.localeCompare(right.termino),
-        )
-        .slice(0, 15),
-    };
+  busquedasSinResultados(_query?: UsoStatsQueryDto) {
+    void _query;
+    return { data: [] };
   }
 
   async filtrosMasUsados(query?: UsoStatsQueryDto) {
-    const eventos = await this.eventosConsultaService.getEventos(query);
-    const counter = new Map<string, number>();
-
-    for (const item of eventos) {
-      if (!item.tipoEvento.startsWith('search_')) {
-        continue;
-      }
-      const filtros = this.readObject(
-        item.metadata,
-        'filtrosUsados',
-        'filtersUsed',
-      );
-      if (!filtros) {
-        continue;
-      }
-
-      for (const [key, value] of Object.entries(filtros)) {
-        if (
-          value === undefined ||
-          value === null ||
-          value === '' ||
-          value === false
-        ) {
-          continue;
-        }
-        counter.set(key, (counter.get(key) ?? 0) + 1);
-      }
-    }
-
-    return {
-      data: [...counter.entries()]
-        .map(([filtro, total]) => ({ filtro, total }))
-        .sort(
-          (left, right) =>
-            right.total - left.total || left.filtro.localeCompare(right.filtro),
-        )
-        .slice(0, 20),
-    };
+    return { data: await this.eventosConsultaService.filterUsage(query) };
   }
 
-  async sugerenciasClicks(query?: UsoStatsQueryDto) {
-    const eventos = await this.eventosConsultaService.getEventos(query);
-    const counter = new Map<string, number>();
-
-    for (const item of eventos) {
-      if (item.tipoEvento !== 'suggestion_click') {
-        continue;
-      }
-      const value = this.readString(
-        item.metadata,
-        'value',
-        'suggestion',
-      )?.trim();
-      if (!value) {
-        continue;
-      }
-      counter.set(value, (counter.get(value) ?? 0) + 1);
-    }
-
-    return {
-      data: [...counter.entries()]
-        .map(([termino, total]) => ({ termino, total }))
-        .sort(
-          (left, right) =>
-            right.total - left.total ||
-            left.termino.localeCompare(right.termino),
-        )
-        .slice(0, 15),
-    };
+  sugerenciasClicks(_query?: UsoStatsQueryDto) {
+    void _query;
+    return { data: [] };
   }
 
   async documentosMasConsultados(query?: UsoStatsQueryDto) {
@@ -667,49 +533,7 @@ export class EstadisticasService {
   }
 
   async actividadPorDia(query?: UsoStatsQueryDto) {
-    const eventos = await this.eventosConsultaService.getEventos(query);
-    const counter = new Map<string, number>();
-
-    for (const item of eventos) {
-      const day = item.createdAt.toISOString().slice(0, 10);
-      counter.set(day, (counter.get(day) ?? 0) + 1);
-    }
-
-    return {
-      data: [...counter.entries()]
-        .map(([fecha, total]) => ({ fecha, total }))
-        .sort((left, right) => left.fecha.localeCompare(right.fecha)),
-    };
-  }
-
-  private readString(metadata: EventoMetadata, ...keys: string[]) {
-    for (const key of keys) {
-      const value = metadata?.[key];
-      if (typeof value === 'string') {
-        return value;
-      }
-    }
-    return null;
-  }
-
-  private readNumber(metadata: EventoMetadata, ...keys: string[]) {
-    for (const key of keys) {
-      const value = metadata?.[key];
-      if (typeof value === 'number') {
-        return value;
-      }
-    }
-    return null;
-  }
-
-  private readObject(metadata: EventoMetadata, ...keys: string[]) {
-    for (const key of keys) {
-      const value = metadata?.[key];
-      if (value && typeof value === 'object' && !Array.isArray(value)) {
-        return value as Record<string, unknown>;
-      }
-    }
-    return null;
+    return { data: await this.eventosConsultaService.activityByDay(query) };
   }
 
   private countBy(values: Array<string | null | undefined>): CountItem[] {

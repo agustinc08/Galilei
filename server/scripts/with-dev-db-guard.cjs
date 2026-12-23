@@ -193,6 +193,8 @@ const actions = {
   'prisma-validate': 'pnpm.cmd exec prisma validate',
   'prisma-migrate-status': 'pnpm.cmd exec prisma migrate status',
   'prisma-migrate-deploy': 'pnpm.cmd exec prisma migrate deploy',
+  'final-stability-postgres-tests':
+    'node --experimental-vm-modules ./node_modules/jest/bin/jest.js --runInBand --testTimeout=120000 --testPathPatterns=final-stability.integration.spec.ts --testPathIgnorePatterns=NEVER_MATCH_FINAL_STABILITY',
   'collation-v4-db-audit': 'node scripts/dev/collation-v4-db-audit.cjs',
   'collation-v4-db-certification':
     'node scripts/dev/collation-v4-db-certification.cjs',
@@ -669,6 +671,19 @@ const commandLine = actions[action];
 if (!commandLine) {
   console.error(
     `Usage: node scripts/with-dev-db-guard.cjs <${Object.keys(actions).join('|')}>`,
+  );
+  process.exit(2);
+}
+if (
+  action === 'final-stability-postgres-tests' &&
+  (!allowSuite9PageAwareQa ||
+    suite9PageAwareDatabase !== 'galilei_page_aware_suite9_fresh' ||
+    !configuredEnvFile ||
+    path.resolve(configuredEnvFile).toLowerCase() !==
+      path.resolve(suite9PageAwareQaEnvFile).toLowerCase())
+) {
+  console.error(
+    'FINAL_STABILITY_DB_GUARD=ABORT; exact ephemeral PostgreSQL TEST configuration required.',
   );
   process.exit(2);
 }

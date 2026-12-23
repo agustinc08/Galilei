@@ -1,8 +1,9 @@
 import { LocalApiRateLimiter } from './rate-limit.middleware';
+import { of } from 'rxjs';
 
 function invoke(
   limiter: LocalApiRateLimiter,
-  path = '/api/busqueda/avanzada',
+  path = '/api/public/busqueda',
   method = 'GET',
 ) {
   const request = {
@@ -65,5 +66,26 @@ describe('LocalApiRateLimiter', () => {
     });
     expect(invoke(limiter).next).toBe(true);
     expect(invoke(limiter).next).toBe(true);
+  });
+
+  it('uses the verified user ID for private routes behind the same proxy', () => {
+    const limiter = new LocalApiRateLimiter({ API_RATE_LIMIT_SEARCH_MAX: '1' });
+    const next = { handle: () => of(true) };
+    const context = (id: number) =>
+      ({
+        switchToHttp: () => ({
+          getRequest: () => ({
+            path: '/api/workspaces/test/search/names',
+            method: 'GET',
+            ip: '127.0.0.1',
+            user: { id },
+          }),
+          getResponse: () => ({ setHeader: jest.fn() }),
+        }),
+      }) as never;
+    const interceptor = limiter.authenticated();
+    expect(() => interceptor.intercept(context(1), next)).not.toThrow();
+    expect(() => interceptor.intercept(context(2), next)).not.toThrow();
+    expect(() => interceptor.intercept(context(1), next)).toThrow();
   });
 });

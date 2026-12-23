@@ -1,0 +1,335 @@
+import { randomUUID } from 'node:crypto';
+import type { INestApplication } from '@nestjs/common';
+import { JwtModule } from '@nestjs/jwt';
+import { ConfigService } from '@nestjs/config';
+import { Test } from '@nestjs/testing';
+import { type Server } from 'node:http';
+import request from 'supertest';
+import { APP_GUARD } from '@nestjs/core';
+import { AuthController } from '../auth/auth.controller';
+import { AuthService } from '../auth/auth.service';
+import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
+import { JwtStrategy } from '../auth/strategies/jwt.strategy';
+import { PrismaService } from '../prisma/prisma.service';
+import { EventosConsultaService } from '../estadisticas/eventos-consulta.service';
+import { WorkspaceDocumentService } from './workspace-document.service';
+import type { AuthenticatedUser } from '../auth/types/authenticated-user.type';
+
+describe('Final stability · native isolated PostgreSQL', () => {
+  const prisma = new PrismaService();
+  const marker = randomUUID();
+  const password = randomUUID();
+  let id: number;
+  let editor: AuthenticatedUser;
+  let administrator: AuthenticatedUser;
+  let workspaceId: string;
+  let dependencyId: string;
+  let folderId: string;
+  let memberId: string;
+  const documentIds: string[] = [];
+  let authApp: INestApplication;
+  let documents: WorkspaceDocumentService;
+  let events: EventosConsultaService;
+
+  beforeAll(async () => {
+    const target = new URL(process.env.DATABASE_URL ?? '');
+    if (
+      process.env.BJC_SPRINT9_PAGE_AWARE_ALLOW_ISOLATED_DATABASE !== 'true' ||
+      target.hostname !== '127.0.0.1' ||
+      target.port !== '55435' ||
+      target.pathname !== '/galilei_page_aware_suite9_fresh' ||
+      target.username !== 'bjc_dev'
+    )
+      throw new Error('Isolated TEST database required.');
+    await prisma.$connect();
+    const secret = randomUUID() + randomUUID();
+    const module = await Test.createTestingModule({
+      imports: [
+        JwtModule.register({ secret, signOptions: { expiresIn: '5m' } }),
+      ],
+      controllers: [AuthController],
+      providers: [
+        AuthService,
+        JwtStrategy,
+        {
+          provide: ConfigService,
+          useValue: new ConfigService({ JWT_SECRET: secret }),
+        },
+        { provide: PrismaService, useValue: prisma },
+        { provide: APP_GUARD, useClass: JwtAuthGuard },
+      ],
+    }).compile();
+    authApp = module.createNestApplication();
+    await authApp.init();
+    const role = await prisma.rol.upsert({
+      where: { nombre: 'LECTOR' },
+      create: { nombre: 'LECTOR' },
+      update: {},
+    });
+    const adminRole = await prisma.rol.upsert({
+      where: { nombre: 'ADMIN' },
+      create: { nombre: 'ADMIN' },
+      update: {},
+    });
+    const passwordHash = await module.get(AuthService).hashContraseña(password);
+    const user = await prisma.usuario.create({
+      data: {
+        nombre: 'Synthetic editor',
+        email: `${marker}@example.invalid`,
+        passwordHash,
+        rolId: role.id,
+      },
+    });
+    const admin = await prisma.usuario.create({
+      data: {
+        nombre: 'Synthetic administrator',
+        email: `admin-${marker}@example.invalid`,
+        passwordHash,
+        rolId: adminRole.id,
+      },
+    });
+    id = user.id;
+    editor = { ...user, rol: { ...role, nombre: 'LECTOR' } };
+    administrator = { ...admin, rol: { ...adminRole, nombre: 'ADMIN' } };
+    const workspace = await prisma.documentWorkspace.create({
+      data: {
+        dependency: {
+          create: { name: 'Synthetic Sala', code: marker, type: 'SALA' },
+        },
+      },
+    });
+    workspaceId = workspace.id;
+    dependencyId = workspace.dependencyId;
+    const member = await prisma.workspaceMembership.create({
+      data: { workspaceId, userId: editor.id, role: 'EDITOR' },
+    });
+    memberId = member.id;
+    const folder = await prisma.workspaceFolder.create({
+      data: {
+        workspaceId,
+        name: 'Synthetic restricted',
+        visibilityScope: 'RESTRICTED',
+        createdById: administrator.id,
+      },
+    });
+    folderId = folder.id;
+    documents = new WorkspaceDocumentService(prisma, {} as never, {} as never);
+    events = new EventosConsultaService(prisma);
+  });
+
+  afterAll(async () => {
+    if (id) {
+      await prisma.eventoConsulta.deleteMany({ where: { usuarioId: id } });
+      await prisma.corpusDocument.deleteMany({
+        where: { id: { in: documentIds } },
+      });
+      if (workspaceId)
+        await prisma.documentWorkspace.deleteMany({
+          where: { id: workspaceId },
+        });
+      if (dependencyId)
+        await prisma.documentDependency.deleteMany({
+          where: { id: dependencyId },
+        });
+      await prisma.usuario.deleteMany({
+        where: {
+          id: { in: [id, ...(administrator ? [administrator.id] : [])] },
+        },
+      });
+    }
+    await authApp?.close();
+    await prisma.$disconnect();
+  });
+
+  it('denies an uploader after grant revocation, and permits only one concurrent conversion after restoration', async () => {
+    const doc = await prisma.corpusDocument.create({
+      data: {
+        title: 'Synthetic restricted PDF',
+        documentScope: 'PRIVATE_WORKSPACE',
+      },
+    });
+    documentIds.push(doc.id);
+    const link = await prisma.workspaceDocument.create({
+      data: {
+        workspaceId,
+        folderId,
+        uploadedById: editor.id,
+        documentId: doc.id,
+      },
+    });
+    const grant = await prisma.workspaceFolderGrant.create({
+      data: { folderId, membershipId: memberId },
+    });
+    const source = await prisma.documentSource.create({
+      data: {
+        workspaceId,
+        name: 'Synthetic source',
+        path: 'synthetic',
+        createdById: administrator.id,
+      },
+    });
+    const sourceFile = await prisma.sourceFile.create({
+      data: {
+        sourceId: source.id,
+        relativePath: 'restricted/fixture.pdf',
+        normalizedPath: 'restricted\\fixture.pdf',
+        fileName: 'fixture.pdf',
+        extension: '.pdf',
+        sizeBytes: 1n,
+        modifiedAt: new Date(),
+        documentId: doc.id,
+      },
+    });
+    await expect(
+      documents.searchSourceFolders(workspaceId, source.id, editor),
+    ).resolves.toMatchObject({
+      folders: [{ name: 'restricted', fileCount: 1 }],
+    });
+    await expect(documents.folders(workspaceId, editor)).resolves.toEqual([
+      expect.objectContaining({ id: folderId, authorizedCount: 1 }),
+    ]);
+    await prisma.workspaceFolderGrant.delete({ where: { id: grant.id } });
+    await expect(
+      documents.searchSourceFolders(workspaceId, source.id, editor),
+    ).resolves.toMatchObject({ folders: [] });
+    await expect(
+      documents.searchSources(workspaceId, editor),
+    ).resolves.toContainEqual(
+      expect.objectContaining({ id: source.id, fileCount: 0 }),
+    );
+    await expect(documents.folders(workspaceId, editor)).resolves.toEqual([]);
+    const convert = () =>
+      documents.makeDocumentPersonal(workspaceId, doc.id, editor, {
+        confirmAccessChange: true,
+      });
+    await expect(convert()).rejects.toMatchObject({ status: 404 });
+    await expect(
+      documents.makeDocumentPersonal(workspaceId, doc.id, administrator, {
+        confirmAccessChange: true,
+      }),
+    ).rejects.toMatchObject({ status: 404 });
+    await prisma.sourceFile.delete({ where: { id: sourceFile.id } });
+    await prisma.workspaceFolderGrant.create({
+      data: { folderId, membershipId: memberId },
+    });
+    const results = await Promise.allSettled([convert(), convert()]);
+    expect(results.map(({ status }) => status).sort()).toEqual([
+      'fulfilled',
+      'rejected',
+    ]);
+    expect(
+      await prisma.workspaceDocument.findUnique({ where: { id: link.id } }),
+    ).toMatchObject({ workspaceId: null, ownerUserId: editor.id });
+  });
+
+  it('paginates a personal folder without overlaps above 500, with no access for a different user', async () => {
+    const folder = await prisma.workspaceFolder.create({
+      data: {
+        name: 'Synthetic personal',
+        visibilityScope: 'PERSONAL',
+        createdById: id,
+        ownerUserId: id,
+      },
+    });
+    const before = documentIds.length;
+    try {
+      for (const target of [0, 1, 100, 101, 501]) {
+        const start = documentIds.length - before;
+        const ids = await prisma.corpusDocument.createManyAndReturn({
+          data: Array.from({ length: target - start }, () => ({
+            title: 'Synthetic document',
+            documentScope: 'PRIVATE_WORKSPACE',
+          })),
+          select: { id: true },
+        });
+        documentIds.push(...ids.map(({ id: docId }) => docId));
+        await prisma.workspaceDocument.createMany({
+          data: ids.map(({ id: documentId }) => ({
+            documentId,
+            folderId: folder.id,
+            ownerUserId: id,
+            uploadedById: id,
+          })),
+        });
+        const first = await documents.personalDocuments(editor, folder.id, {
+          page: 1,
+          pageSize: 100,
+        });
+        if (Array.isArray(first))
+          throw new Error('Expected a paginated result.');
+        expect(first.total).toBe(target);
+        expect(first.items).toHaveLength(Math.min(100, target));
+      }
+      const ids = new Set<string>();
+      for (let page = 1; page <= 6; page += 1) {
+        const result = await documents.personalDocuments(editor, folder.id, {
+          page,
+          pageSize: 100,
+        });
+        if (Array.isArray(result))
+          throw new Error('Expected a paginated result.');
+        result.items.forEach(({ documentId }) => ids.add(documentId));
+      }
+      expect(ids.size).toBe(501);
+      await expect(
+        documents.personalDocuments(administrator, folder.id, {
+          page: 1,
+          pageSize: 100,
+        }),
+      ).rejects.toMatchObject({ status: 404 });
+    } finally {
+      await prisma.workspaceFolder.delete({ where: { id: folder.id } });
+    }
+  });
+
+  it('aggregates 5,101 events and omits user text from new telemetry', async () => {
+    await prisma.eventoConsulta.createMany({
+      data: Array.from({ length: 5100 }, () => ({
+        usuarioId: id,
+        tipoEvento: 'search_internal',
+        metadata: { filtrosUsados: { sala: true }, cantidadResultados: 0 },
+      })),
+    });
+    const event = await events.track({
+      usuarioId: id,
+      tipoEvento: 'search_internal',
+      metadata: {
+        query: marker,
+        filtrosUsados: { q: marker, unexpected: marker },
+        cantidadResultados: 0,
+      },
+    });
+    expect(event.metadata).toEqual({
+      filtrosUsados: { q: true },
+      cantidadResultados: 0,
+    });
+    const query = { tipoEvento: 'search_internal' };
+    expect(await events.countEmptySearches(query)).toBe(5101);
+    expect(await events.filterUsage(query)).toEqual([
+      { filtro: 'sala', total: 5100 },
+      { filtro: 'q', total: 1 },
+    ]);
+    expect(
+      (await events.activityByDay(query)).reduce(
+        (sum, row) => sum + row.total,
+        0,
+      ),
+    ).toBe(5101);
+  });
+
+  it('authenticates with a real JWT and revokes it for every tab after logout', async () => {
+    const api = request(authApp.getHttpServer() as Server);
+    const login = await api
+      .post('/auth/login')
+      .send({ email: editor.email, password })
+      .expect(201);
+    const token = (login.body as { accessToken: string }).accessToken;
+    await api.get('/auth/me').auth(token, { type: 'bearer' }).expect(200);
+    await api.post('/auth/logout').auth(token, { type: 'bearer' }).expect(201);
+    await api.get('/auth/me').auth(token, { type: 'bearer' }).expect(401);
+    await api
+      .post('/auth/login')
+      .send({ email: editor.email, password })
+      .expect(201);
+  });
+});

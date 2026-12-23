@@ -25,18 +25,14 @@ import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { Roles } from '../auth/decorators/roles.decorator';
 import { ROLES } from '../auth/constants';
 import type { AuthenticatedUser } from '../auth/types/authenticated-user.type';
-import {
-  safeContentDisposition,
-  singleByteRange,
-  CorpusDocumentAccessService,
-} from './corpus-document-access.service';
+import { CorpusDocumentAccessService } from './corpus-document-access.service';
 import { WorkspaceDocumentService } from './workspace-document.service';
+import { MakeDocumentPersonalDto } from './document-visibility.dto';
 
-const WORKSPACE_DOCUMENT_UPLOAD_LIMITS = {
-  fileSize: 20 * 1024 * 1024,
-  files: 20,
-  fieldArrayIndexLimit: 20,
-};
+import {
+  boundedDocumentUpload,
+  DocumentUploadCapacityInterceptor,
+} from './bounded-document-upload';
 
 @ApiTags('document-workspaces')
 @ApiBearerAuth()
@@ -271,18 +267,15 @@ export class WorkspaceDocumentController {
     @Param('workspaceId') workspaceId: string,
     @Param('id') id: string,
     @CurrentUser() user: AuthenticatedUser,
-    @Body() body: { folderId?: string | null; confirmAccessChange: boolean },
+    @Body() body: MakeDocumentPersonalDto,
   ) {
     return this.workspaces.makeDocumentPersonal(workspaceId, id, user, body);
   }
 
   @Post(':workspaceId/documents/upload')
   @UseInterceptors(
-    FilesInterceptor('files', 20, {
-      limits: WORKSPACE_DOCUMENT_UPLOAD_LIMITS,
-      // Browsers encode multipart filenames as UTF-8; Multer otherwise defaults to Latin-1.
-      defParamCharset: 'utf8',
-    }),
+    DocumentUploadCapacityInterceptor,
+    FilesInterceptor('files', 20, boundedDocumentUpload),
   )
   upload(
     @Param('workspaceId') workspaceId: string,
@@ -456,31 +449,14 @@ export class WorkspaceDocumentController {
     @CurrentUser() user: AuthenticatedUser,
     @Res() response: Response,
   ) {
-    const result = await this.workspaces.file(workspaceId, id, user);
-    const byteRange = singleByteRange(range, result.content.length);
-    response.setHeader('X-Content-Type-Options', 'nosniff');
-    response.setHeader('Accept-Ranges', 'bytes');
-    response.setHeader('Cache-Control', 'private, no-store');
-    response.setHeader('Content-Type', result.mimeType);
-    response.setHeader(
-      'Content-Disposition',
-      safeContentDisposition(result.filename, download !== 'true'),
+    return this.workspaces.streamFile(
+      workspaceId,
+      id,
+      user,
+      response,
+      range,
+      download === 'true',
     );
-    if (byteRange.status === 416) {
-      response.setHeader('Content-Range', `bytes */${result.content.length}`);
-      return response.status(416).send();
-    }
-    const content =
-      byteRange.status === 206
-        ? result.content.subarray(byteRange.start, byteRange.end + 1)
-        : result.content;
-    response.setHeader('Content-Length', String(content.length));
-    if (byteRange.status === 206)
-      response.setHeader(
-        'Content-Range',
-        `bytes ${byteRange.start}-${byteRange.end}/${result.content.length}`,
-      );
-    return response.status(byteRange.status).send(content);
   }
 
   @Post(':workspaceId/members')

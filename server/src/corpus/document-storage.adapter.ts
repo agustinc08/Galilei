@@ -1,11 +1,12 @@
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import {
   access,
+  link,
   mkdir,
+  open,
   readFile,
-  rename,
   stat,
-  writeFile,
+  unlink,
 } from 'node:fs/promises';
 import { constants } from 'node:fs';
 import path from 'node:path';
@@ -25,6 +26,7 @@ export interface DocumentStorageAdapter {
 
 export class LocalDocumentStorageAdapter implements DocumentStorageAdapter {
   readonly root: string;
+  private readonly verified = new Map<string, string>();
   constructor(
     root = process.env.BJC_CORPUS_STORAGE_PATH ||
       path.resolve(process.cwd(), '../_dev-corpus-storage'),
@@ -43,30 +45,90 @@ export class LocalDocumentStorageAdapter implements DocumentStorageAdapter {
     const storageKey = `${sha256.slice(0, 2)}/${sha256}${ext}`;
     const target = this.resolveKey(storageKey);
     await mkdir(path.dirname(target), { recursive: true });
-    try {
+    const stored = { storageKey, sha256, sizeBytes: content.byteLength };
+    const verifyExisting = async () => {
       const existing = await readFile(target);
-      const existingHash = createHash('sha256').update(existing).digest('hex');
-      if (existingHash !== sha256)
-        throw new Error(`Storage integrity failure for ${storageKey}.`);
-    } catch {
-      const temporary = `${target}.${process.pid}.${Date.now()}.tmp`;
-      await writeFile(temporary, content, { flag: 'wx' });
-      try {
-        await rename(temporary, target);
-      } catch (error) {
-        // A concurrent writer may have committed the same content-addressed key.
-        try {
-          await readFile(target);
-        } catch {
-          throw error;
-        }
-      }
+      if (createHash('sha256').update(existing).digest('hex') !== sha256)
+        throw new Error('Storage integrity failure.');
+    };
+    try {
+      await verifyExisting();
+      return stored;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
     }
-    return { storageKey, sha256, sizeBytes: content.byteLength };
+
+    const temporary = `${target}.${randomUUID()}.tmp`;
+    const handle = await open(temporary, 'wx', 0o600);
+    try {
+      try {
+        await handle.writeFile(content);
+        await handle.sync();
+      } finally {
+        await handle.close();
+      }
+      try {
+        // A hard link publishes the complete file without replacing an existing key.
+        await link(temporary, target);
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+        await verifyExisting();
+      }
+    } finally {
+      await unlink(temporary);
+    }
+    return stored;
   }
 
   async get(storageKey: string) {
     return readFile(this.resolveKey(storageKey));
+  }
+
+  async openVerified(storageKey: string, expectedSha256: string) {
+    const target = this.resolveKey(storageKey);
+    const handle = await open(target, 'r');
+    const identity = async () => {
+      const info = await handle.stat({ bigint: true });
+      if (!info.isFile() || info.size > BigInt(Number.MAX_SAFE_INTEGER))
+        throw new Error('Invalid stored document.');
+      return {
+        fingerprint: [
+          expectedSha256,
+          info.dev,
+          info.ino,
+          info.size,
+          info.mtimeNs,
+          info.ctimeNs,
+        ].join(':'),
+        size: Number(info.size),
+      };
+    };
+    try {
+      const before = await identity();
+      if (this.verified.get(target) !== before.fingerprint) {
+        const hash = createHash('sha256');
+        for await (const chunk of handle.createReadStream({
+          start: 0,
+          autoClose: false,
+        }))
+          hash.update(chunk as Buffer);
+        if (
+          hash.digest('hex') !== expectedSha256 ||
+          (await identity()).fingerprint !== before.fingerprint
+        )
+          throw new Error('Storage integrity failure.');
+        this.verified.delete(target);
+        this.verified.set(target, before.fingerprint);
+        if (this.verified.size > 1024) {
+          const oldest = this.verified.keys().next().value;
+          if (oldest) this.verified.delete(oldest);
+        }
+      }
+      return { handle, size: before.size };
+    } catch (error) {
+      await handle.close();
+      throw error;
+    }
   }
 
   async isAvailable() {

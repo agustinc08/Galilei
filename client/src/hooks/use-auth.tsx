@@ -34,7 +34,7 @@ type AuthContextValue = {
   isLoading: boolean;
   authNotice: string | null;
   login: (payload: LoginPayload) => Promise<void>;
-  logout: () => void;
+  logout: () => Promise<void>;
   hydrate: () => Promise<AuthUser | null>;
   refreshUser: () => Promise<AuthUser | null>;
   changeContraseña: (payload: ChangePasswordPayload) => Promise<void>;
@@ -50,13 +50,33 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [isLoading, setIsLoading] = useState(true);
   const [authNotice, setAuthNoticeState] = useState<string | null>(null);
 
-  const logout = useCallback(() => {
+  const clearSession = useCallback(() => {
     clearAuth();
     setUser(null);
     setTokenState(null);
     setAuthNoticeState(null);
     router.replace('/login');
   }, [router]);
+
+  const logout = useCallback(async () => {
+    try {
+      if (getToken()) await api.post('/auth/logout', {});
+    } catch {
+      setAuthNotice('Se cerró la sesión en este navegador. No pudimos confirmar la revocación en el servidor.');
+    } finally {
+      clearSession();
+    }
+  }, [clearSession]);
+
+  useEffect(() => {
+    const listener = (event: StorageEvent) => {
+      if (event.storageArea !== window.localStorage || getToken()) return;
+      setUser(null);
+      setTokenState(null);
+    };
+    window.addEventListener('storage', listener);
+    return () => window.removeEventListener('storage', listener);
+  }, []);
 
   const refreshUser = useCallback(async () => {
     const storedToken = getToken();
@@ -195,8 +215,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         '/auth/change-password',
         payload,
       );
+      clearSession();
     },
-    [],
+    [clearSession],
   );
 
   const value = useMemo<AuthContextValue>(
