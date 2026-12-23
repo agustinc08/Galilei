@@ -7,7 +7,7 @@
 - Referencias protegidas `main` en `83947656420a9d6f6c3cfb12b353eb7f2c293a28` y `dev` en `b8cafc47a1fc0129466ad3b4474158477415ccc8`.
 - `Galilei CI` es el único workflow activo. Los cinco trabajos usan runners hospedados por GitHub y permiso `contents: read`. El trabajo real exige un push a esta rama. PostgreSQL, OpenSearch, API y proxy escuchan en loopback, con credenciales descartables y rutas bajo el directorio temporal del runner. El workflow publica únicamente el inventario de rutas y usa datos sintéticos.
 
-La referencia de recuperación es el SHA de partida. La candidata funcional, la corrida y las pruebas de este corte se registran en [estabilización TEST](GALILEI-FINAL-STABILITY-TEST.md). La decisión de uso institucional está documentada en [preparación institucional](GALILEI-INSTITUTIONAL-READINESS.md).
+La referencia de recuperación es el SHA de partida. La candidata funcional, la corrida y las pruebas de este corte se registran en [estabilización TEST](GALILEI-FINAL-STABILITY-TEST.md). Para identificar la revisión de entrega que contiene este informe, usar `git log -1 --format=%H -- docs/integracion/GALILEI-MAINTENANCE-CERTIFICATION.md` en esta rama y consultar la corrida asociada a ese SHA. La decisión de uso institucional está documentada en [preparación institucional](GALILEI-INSTITUTIONAL-READINESS.md).
 
 ## Hallazgos y correcciones
 
@@ -22,6 +22,7 @@ La referencia de recuperación es el SHA de partida. La candidata funcional, la 
 | P2 | Cuatro avisos moderados en dependencias auxiliares de patrones | Se actualizaron referencias de `glob` y `minimatch`. El riesgo residual de `tar` se registra por separado. |
 | P2 | La búsqueda mostraba un panel de filtros sin opciones y la UI de sesión aceptaba una respuesta incompleta como usuario | Se omite el panel vacío y se valida la identidad antes de iniciar sesión en el cliente. El simulador de navegación pública responde 401 en `/auth/me`, igual que la API cuando falta sesión. |
 | P3 | Ampliar pruebas visuales de accesibilidad, estado de carga, tema oscuro y resoluciones | Completar catálogo visual por ruta y rol, con teclado, foco y tamaño reducido. |
+| P3 | El selector de dependencias usa más espacio vertical que las demás pantallas a 390 px | Revisar la separación entre el encabezado y el selector dentro del layout móvil. |
 | P3 | Mejorar diagnóstico de latencia y capacidad | Agregar series de larga duración y métricas por servicio cuando exista el entorno dedicado. |
 
 ## Cobertura funcional
@@ -66,7 +67,7 @@ Cada celda muestra estado esperado y estado obtenido en el caso `the real API en
 
 ### Evidencia HTTP
 
-El inventario cruzó 335 operaciones de 33 archivos de controladores con las 335 operaciones reflejadas por Nest en TEST. Incluye método, ruta, controlador, DTO, permisos por decorador, guards declarados y códigos documentados. Las pruebas en vivo ejercitan 200, 201, 206, 400, 401, 403 y 404 en las rutas ampliadas. Las regresiones existentes incluyen límites de carga, rangos, cupos y el filtro de excepciones. Queda pendiente materializar por endpoint la matriz de 204, 409, 413, 416, 429, 500 y 503, y las combinaciones de parámetros y tipos de payload todavía sin prueba real.
+El inventario cruzó 335 operaciones de 33 archivos de controladores con las 335 operaciones reflejadas por Nest en TEST. Incluye método, ruta, controlador, DTO, permisos por decorador, guards declarados y códigos documentados. Las pruebas en vivo ejercitan 200, 201, 206, 400, 401, 403, 404 y 409 en las rutas ampliadas. Las regresiones existentes incluyen límites de carga, rangos, cupos y el filtro de excepciones. Queda pendiente materializar por endpoint la matriz de 204, 413, 416, 429, 500 y 503, y las combinaciones de parámetros y tipos de payload todavía sin prueba real. [Inventario generado](https://github.com/agustinc08/Galilei/actions/runs/51351898178/artifacts/17672065243)
 
 ## Corpus histórico
 
@@ -87,11 +88,11 @@ Las diez omisiones del trabajo backend incluyen seis casos que se ejecutan en el
 | `P1_STATUS` | `PARTIAL` | Correcciones de lease y membresía con regresión. Cobertura ACL integral pendiente. |
 | `P2_STATUS` | `PARTIAL` | Validación, retención y tooling corregidos dentro del alcance probado. Cobertura HTTP y visual incompletas. |
 | `P3_INVENTORY` | `DOCUMENTED` | Accesibilidad visual y observabilidad en el inventario anterior. |
-| `BACKEND_TESTS` | `SEE_CI` | Prisma, TypeScript, ESLint, Jest, build y lista de omisiones versionada. |
-| `FRONTEND_TESTS` | `SEE_CI` | TypeScript, ESLint, tests de Node, build y Playwright de investigación. |
-| `REAL_INTEGRATION_TESTS` | `SEE_CI` | PostgreSQL 16, OpenSearch V4 y OCR nativo efímeros. |
-| `REAL_E2E_TESTS` | `SEE_CI` | Frontend compilado, Chromium, backend, cookies, PostgreSQL, storage y V4. |
-| `VISUAL_TESTS` | `PARTIAL` | Browser sintético y visor real móvil. Falta revisión visual completa de rutas, resoluciones y roles. |
+| `BACKEND_TESTS` | `PASS` | 779 pruebas backend ordinarias, Prisma, TypeScript, ESLint, build y lista de omisiones versionada. |
+| `FRONTEND_TESTS` | `PASS` | 64 pruebas de Node y 29 Playwright de investigación, con TypeScript, ESLint y build. |
+| `REAL_INTEGRATION_TESTS` | `PASS` | 52 pruebas en 14 suites, más nueve del adaptador PostgreSQL, en el TEST de PostgreSQL 16, OpenSearch V4 y OCR nativo. |
+| `REAL_E2E_TESTS` | `PASS` | Cinco recorridos con frontend compilado, Chromium, backend, cookies, PostgreSQL, storage y V4. |
+| `VISUAL_TESTS` | `PARTIAL` | Once resoluciones para rutas públicas, muestras de navegación y dependencias en varias resoluciones, y visor real móvil. Falta el relevamiento de todas las pantallas y roles. |
 | `ACL_CERTIFICATION` | `PARTIAL` | Seis roles globales en una matriz acotada, escenarios independientes por membresía y revocación. Quedan combinaciones de permiso por recurso y operación. |
 | `HTTP_VALIDATION` | `PARTIAL` | Inventario estático cruzado con OpenAPI y pruebas reales de validación, sesión, rol, rangos y límites. Falta matriz completa por ruta y clase de error. |
 | `SESSION_SECURITY` | `PASS_TEST_SCOPE` | Cookie del mismo origen, expiración y revocación de sesión en los perfiles ensayados. |
@@ -105,11 +106,11 @@ Las diez omisiones del trabajo backend incluyen seis casos que se ejecutan en el
 | `RESIDUAL_RISK_STATUS` | `PENDING_ACCEPTANCE` | Herramientas nativas de SQLite. [Auditoría de dependencias](GALILEI-FINAL-STABILITY-DEPENDENCIES.md) |
 | `SYNTHETIC_SEARCH_CERTIFICATION` | `PASS_TEST_SCOPE` | PostgreSQL y SQLite con fixtures y V4 con paridad de fuentes. |
 | `HISTORICAL_CORPUS_PARITY` | `PENDING_EXTERNAL` | Cuatro casos exigen corpus histórico autorizado. |
-| `FULL_BACKUP_RESTORE_TEST` | `SEE_CI` | Dump, storage, hashes, FK, ACL, cola, OCR y alias V4 en TEST, con PostgreSQL restaurado en clúster independiente. |
-| `SAFE_ROLLBACK_TEST` | `SEE_CI` | Candidata y referencia compiladas contra los datos restaurados. Validación de esquema, API y login desde el navegador. |
+| `FULL_BACKUP_RESTORE_TEST` | `PASS_TEST_SCOPE` | Dump, storage, hashes, FK, ACL, cola, OCR y alias V4 en TEST. PostgreSQL restaurado en clúster independiente en cinco segundos para este fixture. |
+| `SAFE_ROLLBACK_TEST` | `PASS_TEST_SCOPE` | Candidata y referencia compiladas contra los datos restaurados. Validación de esquema, API, login y Mis documentos desde Chromium. |
 | `PERFORMANCE_CERTIFICATION` | `PARTIAL` | Percentiles, conteos, planes y métricas del cliente en el benchmark sintético. Falta telemetría integrada por servicio y concurrencia representativa. |
 | `CAPACITY_500_USERS` | `CAPACITY_NOT_CERTIFIED` | Falta entorno dedicado y representativo. |
-| `GITHUB_CI` | `SEE_CI` | Cinco trabajos para el SHA publicado. |
+| `GITHUB_CI` | `VERIFICAR_SHA_DE_ENTREGA` | Los trabajos se verifican por SHA. El último código funcional medido en `84c8254` pasó los cuatro trabajos no visuales y obtuvo 56/57 en la suite visual ampliada. La corrección del último caso se verifica en la corrida de entrega. [Corridas de la rama](https://github.com/agustinc08/Galilei/actions/workflows/ci.yml?query=branch%3Afeature%2Fgalilei-final-stability-certification) |
 | `DOCUMENTATION_STATUS` | `COMPLETE_FOR_HANDOFF` | Informe TEST, auditoría de dependencias, runbook y criterios institucionales enlazados. |
 | `MAINTENANCE_READINESS` | `CONDITIONAL` | Candidata publicable en la rama autorizada. Los gates técnicos parciales requieren más evidencia para `READY`. |
 | `TEST_STABILITY_STATUS` | `PARTIAL` | Las regresiones ensayadas y sus límites se registran por separado. |

@@ -598,8 +598,14 @@ test.describe('Search user-facing states @public @state', () => {
     await expect.poll(() => suggestionQueries).toEqual(['acc']);
     const raceSuggestion = page.getByRole('button').filter({ hasText: /ACCIDENTE DE TRANSITO/iu }).first();
     await expect(raceSuggestion).toBeVisible();
+    const selectedQuery = 'ACCIDENTE DE TRANSITO. DAÑOS. Incapacidad sobreviniente';
+    const selectedResults = page.waitForResponse((response) => {
+      const url = new URL(response.url());
+      return url.pathname === '/api/public/busqueda' && url.searchParams.get('q') === selectedQuery;
+    });
     await raceSuggestion.click();
-    await expect(page).toHaveURL((url) => url.pathname === '/consulta' && url.searchParams.get('q') === 'ACCIDENTE DE TRANSITO. DAÑOS. Incapacidad sobreviniente');
+    await expect(page).toHaveURL((url) => url.pathname === '/consulta' && url.searchParams.get('q') === selectedQuery);
+    expect((await selectedResults).status()).toBe(200);
 
     await input.fill('sin coincidencias');
     await expect.poll(() => suggestionQueries.at(-1)).toBe('sin coincidencias');

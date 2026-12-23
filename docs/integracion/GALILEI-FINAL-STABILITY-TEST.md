@@ -20,6 +20,20 @@ Ambas corridas conservaron los conteos exactos en el término común. La segunda
 
 El SHA `7a87f8c62a32947bd33142ba6e03f53e1f4fd8ae` aprobó la integración real, los cinco Playwright reales y la recuperación completa. El PostgreSQL independiente restauró el fixture en cinco segundos. Chromium verificó el login y Mis documentos sobre la referencia y la candidata, y ambas comprobaron los mismos datos restaurados. Los p95 de ese ensayo, de 100 a 10.000 documentos, fueron 13,7, 16,3, 18,5, 59,2 y 121,9 ms. La ampliación visual simulada obtuvo 22/57. Las fallas públicas compartían una respuesta sintética de sesión incorrecta. También se detectó un panel de facetas vacío y una comprobación de fechas que empezaba antes de cargar el nuevo resultado. [Integración y recuperación](https://github.com/agustinc08/Galilei/actions/runs/51351898178/job/158649401516), [regresión visual](https://github.com/agustinc08/Galilei/actions/runs/51351898178/job/158649401585)
 
+El corte `84c82547c2d0319ce4b02aaf645b40ec6cd306a1` elevó la suite visual a 56/57. El único fallo restante llenaba el autocompletado inmediatamente después de que cambiara la URL. La prueba ahora sincroniza la siguiente entrada con la respuesta de búsqueda de la selección anterior y conserva las aserciones sobre navegación, Unicode y resultados vacíos. [Corrida de `84c8254`](https://github.com/agustinc08/Galilei/actions/runs/51354060165), [capturas y resultados visuales](https://github.com/agustinc08/Galilei/actions/runs/51354060165/artifacts/17670868580)
+
+Ese SHA funcional aprobó 52 pruebas en las 14 suites de integración, nueve del adaptador PostgreSQL, cinco Playwright reales y ambos navegadores del rollback. La regresión de usuarios verificó protección del rol de sistema, un administrador global activo tras cambios concurrentes y un solo registro de auditoría. Los 64 casos frontend ordinarios y 29 de investigación aprobaron. En el benchmark los conteos volvieron a ser exactos, sin espera observada en el pool de búsqueda. [Validación del frontend](https://github.com/agustinc08/Galilei/actions/runs/51354060165/job/158656861306), [validación real y benchmark](https://github.com/agustinc08/Galilei/actions/runs/51354060165/job/158656861278)
+
+| Documentos | Muestras | p50 funcional (ms) | p95 funcional (ms) | p99 funcional (ms) |
+| ---: | ---: | ---: | ---: | ---: |
+| 100 | 10 | 7,9 | 9,8 | 9,8 |
+| 500 | 10 | 10,6 | 11,4 | 11,4 |
+| 1.000 | 30 | 13,5 | 15,2 | 15,4 |
+| 5.000 | 30 | 44,5 | 50,3 | 52,3 |
+| 10.000 | 10 | 99,5 | 115,8 | 115,8 |
+
+Las mediciones pertenecen al SHA indicado. Los resultados de una corrida posterior deben consultarse en el job aislado de su propio SHA para preservar la comparación. [Corridas TEST de esta rama](https://github.com/agustinc08/Galilei/actions/workflows/ci.yml?query=branch%3Afeature%2Fgalilei-final-stability-certification)
+
 ### Criterios de interpretación
 
 - La suite PostgreSQL aislada incluye seis casos del adaptador que se omiten en el trabajo backend ordinario. Cuatro pruebas históricas conservan su omisión explícita y requieren el corpus de referencia. [Inventario de pruebas históricas](GALILEI-MAINTENANCE-CERTIFICATION.md#corpus-histórico)
