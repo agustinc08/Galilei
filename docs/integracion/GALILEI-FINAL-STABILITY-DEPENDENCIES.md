@@ -6,6 +6,8 @@ El lockfile anterior resolvía `tar` 7.5.24 por dos caminos de desarrollo, `sqli
 
 `pnpm audit --prod` y la auditoría completa informaron cero avisos en el lockfile actualizado. La matriz GitHub de Linux y Windows comprueba instalación reproducible, un binario precompilado, el extractor original sobre el archivo SQLite distribuido, compilación forzada desde fuentes, escritura y lectura en SQLite sintética, consulta literal y paginación. Después ejecuta las regresiones y builds. `prebuild-install` conserva su propio extractor `tar-fs`, que queda en el árbol auditado. La verificación de compilación se registra en los dos jobs `Native SQLite` de cada SHA. Las cuatro pruebas históricas siguen sujetas al corpus autorizado.
 
+La corrida `51368238051` encontró en ambos sistemas que el archivo `VERSION` quedaba después de extraer el código fuente. Con `tar` 8.1.12, la llamada antigua a `extract({ sync: true })` devuelve una promesa. La limpieza ejecutada inmediatamente después corre antes de que se instale el archivo. El parche versionado de SQLite llama a `extractSync` para conservar el orden original. Se verificó la extracción del archivo distribuido con esa API. El parche carece de reglas de supresión de avisos. [API de tar](https://github.com/isaacs/node-tar/blob/main/README.md), [corrida de incompatibilidad](https://github.com/agustinc08/Galilei/actions/runs/51368238051)
+
 ## Auditoría del corte anterior
 
 La auditoría de la candidata de mantenimiento registró **0 avisos de producción** con `pnpm audit --prod`. El árbol completo registró **21 altos, 1 moderado, 0 bajos y 0 críticos**, todos en `tar`. El corte de partida `2a5c854` registraba 21 altos y 5 moderados. El anterior `b5ee51c` registraba 23 altos, 5 moderados y 1 bajo. El gate de CI exige cero avisos de producción de cualquier severidad.
@@ -19,7 +21,7 @@ La auditoría de la candidata de mantenimiento registró **0 avisos de producci�
 | [GHSA-c859-jr93-m5j4](https://github.com/advisories/GHSA-c859-jr93-m5j4) | minimatch | moderate | >=11.0.8 |
 | [GHSA-g3hv-75wg-m249](https://github.com/advisories/GHSA-g3hv-75wg-m249) | minimatch | moderate | >=11.0.1 |
 
-## Riesgo residual de desarrollo
+## Avisos de desarrollo del corte anterior
 
 | Aviso | Paquete | Severidad | Versión corregida |
 | --- | --- | --- | --- |
@@ -46,7 +48,7 @@ La auditoría de la candidata de mantenimiento registró **0 avisos de producci�
 | [GHSA-wpwg-r92p-fjjh](https://github.com/advisories/GHSA-wpwg-r92p-fjjh) | tar | high | >=8.0.0 |
 | [GHSA-xm6h-2993-3ch9](https://github.com/advisories/GHSA-xm6h-2993-3ch9) | tar | high | >=8.0.0 |
 
-## Exposición y mitigación
+## Exposición y mitigación del corte anterior
 
 - `@prisma/config` recibe Effect 3.22.1 y `prisma` recibe mysql2 3.25.0. Los avisos [GHSA-7589-6fvf-x4pw](https://github.com/advisories/GHSA-7589-6fvf-x4pw) y [GHSA-f763-mv98-7rv9](https://github.com/advisories/GHSA-f763-mv98-7rv9) desaparecieron de la auditoría. Prisma, el generador y el adaptador PostgreSQL siguen en 7.10.1.
 - `@typescript-eslint/typescript-estree` ya recibía `minimatch` 11.0.10 y había eliminado [GHSA-3924-r96c-gp9w](https://github.com/advisories/GHSA-3924-r96c-gp9w). El corte de mantenimiento lleva a 11.0.10 también las referencias 9.0.9 y 10.2.6 del tooling.

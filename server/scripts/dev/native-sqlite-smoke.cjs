@@ -37,7 +37,10 @@ async function certify() {
   assert.equal(gyp.version, '13.2.0');
   assert.equal(sqliteTar, '8.1.12');
   assert.equal(compilerTar, sqliteTar);
-  assert.equal(existsSync(path.join(sqliteRoot, 'build', 'config.gypi')), mode === 'source');
+  assert.equal(
+    existsSync(path.join(sqliteRoot, 'build', 'config.gypi')), mode === 'source',
+    'Only the source build should have a node-gyp configuration',
+  );
   const binding = Object.keys(require.cache).find((entry) =>
     entry.endsWith(path.sep + 'node_sqlite3.node'),
   );
@@ -53,8 +56,11 @@ async function certify() {
       path.join(deps, `${archive}.tar.gz`),
       directory,
     ]);
-    assert.ok(existsSync(path.join(directory, archive, 'sqlite3.c')));
-    assert.equal(existsSync(path.join(directory, archive, 'VERSION')), false);
+    assert.ok(existsSync(path.join(directory, archive, 'sqlite3.c')), 'SQLite source archive was not extracted');
+    assert.equal(
+      existsSync(path.join(directory, archive, 'VERSION')), false,
+      'The upstream extractor must remove the conflicting VERSION file after extraction',
+    );
 
     const dbPath = path.join(directory, 'synthetic.sqlite');
     const writer = await sqlite.open({ filename: dbPath, driver: sqlite3.Database });
