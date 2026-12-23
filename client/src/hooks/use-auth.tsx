@@ -7,17 +7,18 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from 'react';
 import { api, ApiError } from '@/lib/api';
 import {
   consumeAuthNotice,
   clearAuth,
-  getCurrentUser,
-  getToken,
+  clearLegacyAuthKeys,
   setCurrentUser,
   setAuthNotice,
-  setToken,
+  sessionRevisionKey,
+  signalSessionChange,
 } from '@/lib/auth';
 import type {
   AuthUser,
@@ -29,7 +30,6 @@ import type { ApiResponse } from '@/types/common';
 
 type AuthContextValue = {
   user: AuthUser | null;
-  token: string | null;
   isAuthenticated: boolean;
   isLoading: boolean;
   authNotice: string | null;
@@ -46,21 +46,22 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const pathname = usePathname();
   const [user, setUser] = useState<AuthUser | null>(null);
-  const [token, setTokenState] = useState<string | null>(null);
+  const sessionRevision = useRef(0);
   const [isLoading, setIsLoading] = useState(true);
   const [authNotice, setAuthNoticeState] = useState<string | null>(null);
 
   const clearSession = useCallback(() => {
+    sessionRevision.current += 1;
     clearAuth();
+    signalSessionChange();
     setUser(null);
-    setTokenState(null);
     setAuthNoticeState(null);
     router.replace('/login');
   }, [router]);
 
   const logout = useCallback(async () => {
     try {
-      if (getToken()) await api.post('/auth/logout', {});
+      await api.post('/auth/logout', {});
     } catch {
       setAuthNotice('Se cerró la sesión en este navegador. No pudimos confirmar la revocación en el servidor.');
     } finally {
@@ -68,45 +69,32 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   }, [clearSession]);
 
+  const refreshUser = useCallback(async () => {
+    const revision = ++sessionRevision.current;
+    clearLegacyAuthKeys();
+    try {
+      const currentUser = await api.get<AuthUser>('/auth/me', { quietUnauthorized: true });
+      if (revision !== sessionRevision.current) return null;
+      setCurrentUser(currentUser);
+      setUser(currentUser);
+      return currentUser;
+    } catch {
+      if (revision === sessionRevision.current) setUser(null);
+      return null;
+    }
+  }, []);
+
   useEffect(() => {
     const listener = (event: StorageEvent) => {
-      if (event.storageArea !== window.localStorage || getToken()) return;
-      setUser(null);
-      setTokenState(null);
+      if (event.storageArea === window.localStorage && event.key === sessionRevisionKey) {
+        setUser(null);
+        setIsLoading(true);
+        void refreshUser().finally(() => setIsLoading(false));
+      }
     };
     window.addEventListener('storage', listener);
     return () => window.removeEventListener('storage', listener);
-  }, []);
-
-  const refreshUser = useCallback(async () => {
-    const storedToken = getToken();
-    const storedUser = getCurrentUser();
-
-    if (!storedToken || !storedUser) {
-      clearAuth();
-      setUser(null);
-      setTokenState(null);
-      return null;
-    }
-
-    setUser(storedUser);
-    setTokenState(storedToken);
-
-    try {
-      const currentUser = await api.get<AuthUser>('/auth/me');
-      setCurrentUser(currentUser);
-      setUser(currentUser);
-      setTokenState(storedToken);
-      return currentUser;
-    } catch (error) {
-      if (error instanceof ApiError && error.status === 401) {
-        clearAuth();
-      }
-      setUser(null);
-      setTokenState(null);
-      return null;
-    }
-  }, []);
+  }, [refreshUser]);
 
   useEffect(() => {
     let active = true;
@@ -134,7 +122,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const notice = consumeAuthNotice();
       clearAuth();
       setUser(null);
-      setTokenState(null);
       setAuthNoticeState(notice ?? 'Sesión expirada. Iniciá sesión nuevamente.');
       if (pathname !== '/login') {
         router.replace('/login');
@@ -192,16 +179,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     async (payload: LoginPayload) => {
       const response = await api.post<LoginResponse>('/auth/login', payload, {
         skipAuth: true,
+        browserLogin: true,
       });
 
-      if (!response.accessToken || !response.user) {
-        throw new ApiError('Respuesta de login invalida: falta accessToken o user.', 0);
+      if (!response.user) {
+        throw new ApiError('Respuesta de login invalida: falta el usuario.', 0);
       }
 
-      setToken(response.accessToken);
+      sessionRevision.current += 1;
+      signalSessionChange();
       setCurrentUser(response.user);
       setUser(response.user);
-      setTokenState(response.accessToken);
       setAuthNoticeState(null);
       setIsLoading(false);
       router.replace(landingForRole());
@@ -223,7 +211,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const value = useMemo<AuthContextValue>(
     () => ({
       user,
-      token,
       isAuthenticated: Boolean(user),
       isLoading,
       authNotice,
@@ -233,7 +220,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       refreshUser,
       changeContraseña,
     }),
-    [authNotice, changeContraseña, isLoading, login, logout, refreshUser, token, user],
+    [authNotice, changeContraseña, isLoading, login, logout, refreshUser, user],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

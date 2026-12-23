@@ -47,15 +47,22 @@ if ! curl --retry 30 --retry-delay 2 --retry-connrefused --max-time 8 --fail --s
 fi
 sudo apt-get update -qq
 sudo apt-get install -y -qq tesseract-ocr tesseract-ocr-spa poppler-utils libreoffice-writer
+export OCR_ENGINE_PATH="$(command -v tesseract)" OCR_RENDERER_PATH="$(command -v pdftoppm)"
+export DOC_EXTRACTOR_PATH="$(command -v libreoffice)"
+export OCR_TESSDATA_DIR="$(dirname "$(find /usr/share/tesseract-ocr -name spa.traineddata -print -quit)")"
+[[ -f "$OCR_TESSDATA_DIR/spa.traineddata" ]]
+export SPRINT10_CREDENTIALS_PATH="$root/pilot-credentials.json"
+export JWT_SECRET="$(node -p "require('node:crypto').randomBytes(48).toString('hex')")"
+echo "::add-mask::$JWT_SECRET"
 
 export BJC_DEPLOYMENT_ENV=development BJC_SPRINT9_PAGE_AWARE_ALLOW_ISOLATED_DATABASE=true
 export BJC_SPRINT9_PAGE_AWARE_DATABASE=galilei_page_aware_suite9_fresh
 export BJC_QA_ROOT="$root" BJC_CORPUS_STORAGE_PATH="$root/storage" OCR_TEMP_DIR="$root/ocr"
 export OPENSEARCH_NODE=http://127.0.0.1:19239 OPENSEARCH_ALLOW_INSECURE_LOCAL=true
 export OPENSEARCH_INDEX_ALIAS=galilei-ci-active OPENSEARCH_INDEX_PREFIX=galilei-ci
-export OPENSEARCH_SEARCH_SCHEMA_VERSION=3
+export OPENSEARCH_SEARCH_SCHEMA_VERSION=3 SEARCH_ENGINE=opensearch
 export BJC_DEV_DB_GUARD_ENV_FILE="$PWD/_recovery-work/galilei-page-aware-ocr-research-suite9/qa.env"
-mkdir -p "$(dirname "$BJC_DEV_DB_GUARD_ENV_FILE")"
+mkdir -p "$(dirname "$BJC_DEV_DB_GUARD_ENV_FILE")/evidence"
 (umask 077; printf 'DATABASE_URL=postgresql://bjc_dev:%s@127.0.0.1:55435/galilei_page_aware_suite9_fresh\n' "$password" > "$BJC_DEV_DB_GUARD_ENV_FILE")
 unset password
 cd server

@@ -1,31 +1,20 @@
 import type { AuthUser } from '@/types/auth';
 
-const TOKEN_KEY = 'jurisprudencia_token';
 const USER_KEY = 'jurisprudencia_user';
 const AUTH_NOTICE_KEY = 'jurisprudencia_auth_notice';
+export const sessionRevisionKey = 'jurisprudencia_session_revision';
+
+export function signalSessionChange() {
+  const nonce = crypto.getRandomValues(new Uint32Array(4)).join('-');
+  localStorage.setItem(sessionRevisionKey, nonce);
+}
 const LEGACY_AUTH_KEYS = [
+  'jurisprudencia_token',
   'token',
   'accessToken',
   'auth_token',
   'jurisprudenciaToken',
 ];
-
-export function getToken() {
-  if (typeof window === 'undefined') {
-    return null;
-  }
-
-  return localStorage.getItem(TOKEN_KEY);
-}
-
-export function setToken(token: string) {
-  if (typeof window === 'undefined') {
-    return;
-  }
-
-  clearLegacyAuthKeys();
-  localStorage.setItem(TOKEN_KEY, token);
-}
 
 export function getCurrentUser() {
   if (typeof window === 'undefined') {
@@ -59,12 +48,11 @@ export function clearAuth() {
     return;
   }
 
-  localStorage.removeItem(TOKEN_KEY);
   localStorage.removeItem(USER_KEY);
   clearLegacyAuthKeys();
 }
 
-function clearLegacyAuthKeys() {
+export function clearLegacyAuthKeys() {
   for (const key of LEGACY_AUTH_KEYS) {
     localStorage.removeItem(key);
   }

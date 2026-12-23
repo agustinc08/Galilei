@@ -1,4 +1,4 @@
-import { clearAuth, getToken, setAuthNotice } from './auth';
+import { clearAuth, sessionRevisionKey, setAuthNotice } from './auth';
 import { buildApiUrl } from './env';
 
 export class ApiError extends Error {
@@ -17,15 +17,14 @@ export class ApiError extends Error {
 type RequestOptions = RequestInit & {
   query?: Record<string, string | number | boolean | string[] | undefined | null>;
   skipAuth?: boolean;
+  browserLogin?: boolean;
+  quietUnauthorized?: boolean;
 };
 
 async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
   const headers = new Headers(options.headers);
-  const token = options.skipAuth ? null : getToken();
-
-  if (token) {
-    headers.set('Authorization', `Bearer ${token}`);
-  }
+  const sessionAtRequest = localStorage.getItem(sessionRevisionKey);
+  if (options.browserLogin) headers.set('X-Galilei-Session', 'cookie');
 
   const isFormData =
     typeof FormData !== 'undefined' && options.body instanceof FormData;
@@ -39,6 +38,7 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
   try {
     response = await fetch(buildApiUrl(path, options.query), {
       ...options,
+      credentials: options.skipAuth && !options.browserLogin ? 'omit' : 'same-origin',
       headers,
     });
   } catch {
@@ -54,7 +54,7 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
     : await response.text().catch(() => '');
 
   if (!response.ok) {
-    if (response.status === 401 && !options.skipAuth) {
+    if (response.status === 401 && !options.skipAuth && !options.quietUnauthorized && sessionAtRequest === localStorage.getItem(sessionRevisionKey)) {
       clearAuth();
       if (typeof window !== 'undefined') {
         setAuthNotice('Sesión expirada. Iniciá sesión nuevamente.');
@@ -84,17 +84,14 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
 
 async function download(path: string, options: RequestOptions = {}) {
   const headers = new Headers(options.headers);
-  const token = options.skipAuth ? null : getToken();
-
-  if (token) {
-    headers.set('Authorization', `Bearer ${token}`);
-  }
+  const sessionAtRequest = localStorage.getItem(sessionRevisionKey);
 
   let response: Response;
 
   try {
     response = await fetch(buildApiUrl(path, options.query), {
       ...options,
+      credentials: options.skipAuth && !options.browserLogin ? 'omit' : 'same-origin',
       headers,
     });
   } catch {
@@ -105,7 +102,7 @@ async function download(path: string, options: RequestOptions = {}) {
   }
 
   if (!response.ok) {
-    if (response.status === 401 && !options.skipAuth) {
+    if (response.status === 401 && !options.skipAuth && sessionAtRequest === localStorage.getItem(sessionRevisionKey)) {
       clearAuth();
       if (typeof window !== 'undefined') {
         setAuthNotice('Sesión expirada. Iniciá sesión nuevamente.');

@@ -2,6 +2,8 @@ import { ExecutionContext, Injectable } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { AuthGuard } from '@nestjs/passport';
 import { IS_PUBLIC_KEY } from '../constants';
+import type { Request } from 'express';
+import { assertBrowserOrigin, browserSessionToken } from '../browser-session';
 
 @Injectable()
 export class JwtAuthGuard extends AuthGuard('jwt') {
@@ -18,6 +20,13 @@ export class JwtAuthGuard extends AuthGuard('jwt') {
     if (isPublic) {
       return true;
     }
+    const request = context.switchToHttp().getRequest<Request>();
+    if (
+      !request.headers.authorization &&
+      browserSessionToken(request) &&
+      !['GET', 'HEAD', 'OPTIONS'].includes(request.method)
+    )
+      assertBrowserOrigin(request);
 
     return super.canActivate(context);
   }

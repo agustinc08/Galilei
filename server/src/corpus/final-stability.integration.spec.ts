@@ -13,6 +13,8 @@ import { JwtStrategy } from '../auth/strategies/jwt.strategy';
 import { PrismaService } from '../prisma/prisma.service';
 import { EventosConsultaService } from '../estadisticas/eventos-consulta.service';
 import { WorkspaceDocumentService } from './workspace-document.service';
+import { CorpusDocumentAccessService } from './corpus-document-access.service';
+import { WorkspaceDocumentController } from './workspace-document.controller';
 import type { AuthenticatedUser } from '../auth/types/authenticated-user.type';
 
 describe('Final stability · native isolated PostgreSQL', () => {
@@ -47,7 +49,7 @@ describe('Final stability · native isolated PostgreSQL', () => {
       imports: [
         JwtModule.register({ secret, signOptions: { expiresIn: '5m' } }),
       ],
-      controllers: [AuthController],
+      controllers: [AuthController, WorkspaceDocumentController],
       providers: [
         AuthService,
         JwtStrategy,
@@ -56,6 +58,15 @@ describe('Final stability · native isolated PostgreSQL', () => {
           useValue: new ConfigService({ JWT_SECRET: secret }),
         },
         { provide: PrismaService, useValue: prisma },
+        CorpusDocumentAccessService,
+        {
+          provide: WorkspaceDocumentService,
+          useFactory: (
+            client: PrismaService,
+            access: CorpusDocumentAccessService,
+          ) => new WorkspaceDocumentService(client, {} as never, access),
+          inject: [PrismaService, CorpusDocumentAccessService],
+        },
         { provide: APP_GUARD, useClass: JwtAuthGuard },
       ],
     }).compile();
@@ -115,6 +126,101 @@ describe('Final stability · native isolated PostgreSQL', () => {
     folderId = folder.id;
     documents = new WorkspaceDocumentService(prisma, {} as never, {} as never);
     events = new EventosConsultaService(prisma);
+  });
+
+  const hostedUpload =
+    process.env.RUNNER_ENVIRONMENT === 'github-hosted' ? it : it.skip;
+  hostedUpload(
+    'imports and deduplicates 1, 20, 100 and 500 synthetic files over authenticated HTTP',
+    async () => {
+      const api = request(authApp.getHttpServer() as Server);
+      const principal = await api
+        .post('/auth/login')
+        .send({ email: editor.email, password })
+        .expect(201);
+      const token = (principal.body as { accessToken: string }).accessToken;
+      const upload = (count: number, start: number, length: number) => {
+        let call = api
+          .post(`/workspaces/${workspaceId}/documents/upload`)
+          .auth(token, { type: 'bearer' });
+        for (let i = start; i < start + length; i += 1) {
+          const bytes = Buffer.from(
+            `Galilei synthetic fixture ${count}-${i} ` +
+              'texto de prueba reproducible. '.repeat(128),
+          );
+          call = call.attach('files', bytes, `synthetic-${count}-${i}.txt`);
+        }
+        return call.expect(201);
+      };
+      for (const count of [1, 20, 100, 500]) {
+        for (let start = 0; start < count; start += 20) {
+          const result = await upload(
+            count,
+            start,
+            Math.min(20, count - start),
+          );
+          const files = (
+            result.body as {
+              results: {
+                documentId?: string;
+                duplicate: boolean;
+                status: string;
+              }[];
+            }
+          ).results;
+          documentIds.push(
+            ...files.flatMap(({ documentId }) =>
+              documentId ? [documentId] : [],
+            ),
+          );
+          expect(files).toHaveLength(Math.min(20, count - start));
+          expect(
+            files.every(
+              (file) =>
+                file.documentId && !file.duplicate && file.status !== 'ERROR',
+            ),
+          ).toBe(true);
+        }
+        const repeated = await upload(count, 0, 1);
+        expect(repeated.body).toMatchObject({ results: [{ duplicate: true }] });
+      }
+      await expect(
+        prisma.workspaceDocument.count({
+          where: { workspaceId, folderId: null },
+        }),
+      ).resolves.toBe(621);
+    },
+  );
+
+  it('uses an HttpOnly same-origin cookie without giving browser JavaScript a token', async () => {
+    const browser = request.agent(authApp.getHttpServer() as Server);
+    const login = await browser
+      .post('/auth/login')
+      .set('X-Galilei-Session', 'cookie')
+      .set('Sec-Fetch-Site', 'same-origin')
+      .send({ email: editor.email, password })
+      .expect(201);
+    expect(login.body).not.toHaveProperty('accessToken');
+    expect(String(login.headers['set-cookie'])).toMatch(
+      /HttpOnly; SameSite=Strict/u,
+    );
+    await browser.get('/auth/me').expect(200);
+    await browser
+      .post('/auth/logout')
+      .set('Sec-Fetch-Site', 'same-site')
+      .expect(403);
+    await browser.get('/auth/me').expect(200);
+    await browser
+      .post('/auth/logout')
+      .set('Sec-Fetch-Site', 'same-origin')
+      .expect(201);
+    await browser.get('/auth/me').expect(401);
+    await request(authApp.getHttpServer() as Server)
+      .post('/auth/login')
+      .set('X-Galilei-Session', 'cookie')
+      .set('Sec-Fetch-Site', 'cross-site')
+      .send({ email: editor.email, password })
+      .expect(403);
   });
 
   afterAll(async () => {

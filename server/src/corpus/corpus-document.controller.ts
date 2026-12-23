@@ -14,11 +14,7 @@ import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { Public } from '../auth/decorators/public.decorator';
 import { Roles } from '../auth/decorators/roles.decorator';
 import type { AuthenticatedUser } from '../auth/types/authenticated-user.type';
-import {
-  safeContentDisposition,
-  singleByteRange,
-  CorpusDocumentAccessService,
-} from './corpus-document-access.service';
+import { CorpusDocumentAccessService } from './corpus-document-access.service';
 
 @ApiTags('corpus')
 @ApiBearerAuth()
@@ -129,14 +125,12 @@ export class CorpusDocumentController {
     @CurrentUser() user: AuthenticatedUser,
     @Res() response: Response,
   ) {
-    return sendDocument(
+    return this.documents.streamFile(
+      id,
+      user.rol.nombre === ROLES.ADMIN ? 'ADMIN' : 'INTERNAL',
       response,
-      await this.documents.file(
-        id,
-        user.rol.nombre === ROLES.ADMIN ? 'ADMIN' : 'INTERNAL',
-      ),
-      download === 'true',
       range,
+      download === 'true',
     );
   }
 }
@@ -170,11 +164,12 @@ export class PublicCorpusDocumentController {
     @Headers('range') range: string | undefined,
     @Res() response: Response,
   ) {
-    return sendDocument(
+    return this.documents.streamFile(
+      id,
+      'PUBLIC',
       response,
-      await this.documents.file(id, 'PUBLIC'),
-      download === 'true',
       range,
+      download === 'true',
     );
   }
 }
@@ -192,39 +187,4 @@ function parseOptionalPage(value?: string) {
     throw new BadRequestException('La página debe ser un entero positivo.');
   }
   return page;
-}
-
-export function sendDocument(
-  response: Response,
-  file: { content: Buffer; filename: string; mimeType: string },
-  download: boolean,
-  rangeHeader?: string,
-) {
-  const range = singleByteRange(rangeHeader, file.content.length);
-  response.setHeader('X-Content-Type-Options', 'nosniff');
-  response.setHeader('Accept-Ranges', 'bytes');
-  response.setHeader('Cache-Control', 'private, no-store');
-  response.setHeader('Content-Type', file.mimeType);
-  response.setHeader(
-    'Content-Disposition',
-    safeContentDisposition(
-      file.filename,
-      !download && file.mimeType === 'application/pdf',
-    ),
-  );
-  if (range.status === 416) {
-    response.setHeader('Content-Range', `bytes */${file.content.length}`);
-    return response.status(416).send();
-  }
-  const body =
-    range.status === 206
-      ? file.content.subarray(range.start, range.end + 1)
-      : file.content;
-  response.setHeader('Content-Length', String(body.length));
-  if (range.status === 206)
-    response.setHeader(
-      'Content-Range',
-      `bytes ${range.start}-${range.end}/${file.content.length}`,
-    );
-  return response.status(range.status).send(body);
 }
