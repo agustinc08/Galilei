@@ -20,7 +20,7 @@ if (inputs.has('--check-coverage')) {
   const { sha, summary } = inputs.get('--check-coverage');
   if (inputs.size !== 1 || sha !== process.env.GITHUB_SHA || !summary?.inventoryMatch ||
       summary.withoutRealHttp || summary.withoutPositiveHttp || summary.withoutValidationEvidence ||
-      summary.withoutNegativeAcl || summary.unmappedCases) {
+      summary.withoutNegativeAcl || summary.unmappedCases || summary.conflictingAuthorization) {
     console.error('HTTP_ACL_GATE=FAIL', JSON.stringify(summary));
     process.exit(1);
   }
@@ -137,10 +137,12 @@ function routeInventory() {
         ([401, 403, 404].includes(code) ? 'DENY' : code < 300 ? 'ALLOW' : null) : null;
       if (permission !== null && !['ALLOW', 'DENY'].includes(permission)) throw new Error(`Permiso inválido: ${id}`);
       const scenario = permission === 'DENY' ? 'authorization-denied' : permission === 'ALLOW' ? 'authorization-allowed' :
-        code >= 500 ? 'controlled-dependency' : code >= 400 ? 'negative-contract' : 'positive-contract';
+        code === 501 ? 'unsupported-contract' :
+          code >= 500 ? 'controlled-dependency' : code >= 400 ? 'negative-contract' : 'positive-contract';
       const evidence = {
         id, sha, method, route: route?.url ?? null, suite, test, kind, environment, scenario,
-        role: role ?? null, membership: membership ?? null, permission, expected, observed: code, result: 'PASS',
+        role: role ?? null, membership: membership ?? null, resource: route?.handler ?? null,
+        resourceState: observed.resourceState ?? null, permission, expected, observed: code, result: 'PASS',
         artifact: 'galilei-http-contract-inventory',
       };
       if (route) route.executedCases.push(evidence);
@@ -160,8 +162,8 @@ function routeInventory() {
         validationRequired: route.inputs.length > 0,
         validationEvidence: has(real, (code, entry) =>
           [400, 404, 409, 413, 416, 429].includes(code) && entry.scenario !== 'authorization-denied'),
-        authorization: route.public ? 'NO_APLICABLE' : acl.length ? 'OBSERVED' : 'MISSING',
-        authorizationReason: route.public ? 'El decorador Public omite el requisito de sesión.' : null,
+        authorization: route.public && !route.roles.length ? 'NO_APLICABLE' : acl.length ? 'OBSERVED' : 'MISSING',
+        authorizationReason: route.public && !route.roles.length ? 'La operación declara acceso público y carece de un requisito de rol.' : null,
         negativeAcl: acl.some((entry) => entry.permission === 'DENY'),
       };
     }
@@ -174,9 +176,10 @@ function routeInventory() {
       withoutPositiveHttp: missing((c) => !c.positiveHttp),
       withoutValidationEvidence: missing((c) => c.validationRequired && !c.validationEvidence),
       negativeHttpOperations: missing((c) => c.negativeHttp),
-      protectedOperations: missing((_, r) => !r.public),
+      protectedOperations: missing((c) => c.authorization !== 'NO_APLICABLE'),
       protectedWithObservedAcl: missing((c) => c.authorization === 'OBSERVED'),
-      withoutNegativeAcl: missing((c, r) => !r.public && !c.negativeAcl),
+      withoutNegativeAcl: missing((c) => c.authorization !== 'NO_APLICABLE' && !c.negativeAcl),
+      conflictingAuthorization: missing((_, r) => r.public && r.roles.length > 0),
       notApplicableAuthorization: missing((c) => c.authorization === 'NO_APLICABLE'),
       unmappedCases: unmapped.length,
     };

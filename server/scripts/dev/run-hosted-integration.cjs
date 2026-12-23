@@ -120,6 +120,8 @@ async function main() {
     'src/health/health-http.spec.ts',
     'src/busqueda/public-busqueda-query.validation.spec.ts',
     'src/corpus/personal-document-upload.encoding.spec.ts',
+    'src/corpus/digesto-catalog-http.spec.ts',
+    'src/estadisticas/estadisticas-http.spec.ts',
   ]) {
     const name = path.basename(file);
     const result = spawnSync(process.execPath, [

@@ -7,7 +7,12 @@ import {
   Query,
   Res,
 } from '@nestjs/common';
-import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import {
+  ApiBearerAuth,
+  ApiNotImplementedResponse,
+  ApiOperation,
+  ApiTags,
+} from '@nestjs/swagger';
 import type { Response } from 'express';
 import { ROLES } from '../auth/constants';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
@@ -19,6 +24,10 @@ import { EventosConsultaService } from './eventos-consulta.service';
 import { TrackEventoDto } from './dto/track-evento.dto';
 import { TrackShareLinkDto } from './dto/track-share-link.dto';
 import { UsoStatsQueryDto } from './dto/uso-stats-query.dto';
+import {
+  ExportarInformeAnualQueryDto,
+  InformeAnualQueryDto,
+} from './dto/informe-anual-query.dto';
 
 @ApiTags('estadisticas')
 @ApiBearerAuth()
@@ -56,22 +65,22 @@ export class EstadisticasController {
 
   @Get('anual')
   @ApiOperation({ summary: 'Informe anual de carga jurisprudencial' })
-  anual(@Query('anio') anio?: string) {
-    return this.estadisticasService.anual(
-      anio ? Number(anio) : new Date().getFullYear(),
-    );
+  anual(@Query() query: InformeAnualQueryDto) {
+    return this.estadisticasService.anual(query.anio);
   }
 
   @Get('anual/exportar')
-  @ApiOperation({ summary: 'Exporta el informe anual en PDF o DOCX' })
+  @ApiOperation({ summary: 'Exporta el informe anual en PDF' })
+  @ApiNotImplementedResponse({
+    description: 'La exportación DOCX está pendiente.',
+  })
   async exportarAnual(
-    @Query('anio') anio: string | undefined,
-    @Query('formato') formato: 'pdf' | 'docx' = 'pdf',
+    @Query() query: ExportarInformeAnualQueryDto,
     @Res() response: Response,
   ) {
     const exportResult = await this.estadisticasService.exportarAnual(
-      anio ? Number(anio) : new Date().getFullYear(),
-      formato,
+      query.anio ?? new Date().getFullYear(),
+      query.formato ?? 'pdf',
     );
 
     if (exportResult.notImplemented) {
@@ -233,6 +242,7 @@ export class EstadisticasController {
   }
 
   @Public()
+  @Roles()
   @Post('eventos/share-link')
   @ApiOperation({ summary: 'Registra un evento de enlace compartido' })
   shareLink(

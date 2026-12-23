@@ -21,7 +21,8 @@ if ! curl --retry 30 --retry-delay 1 --retry-connrefused --max-time 5 --fail --s
   exit 1
 fi
 curl --fail --silent --show-error http://127.0.0.1:4618/api/docs-json > "$root/openapi.json"
-pnpm --filter front exec playwright test --config playwright.certification.config.ts
+browser_status=0
+pnpm --filter front exec playwright test --config playwright.certification.config.ts || browser_status=$?
 node scripts/dev/http-contract-inventory.cjs --openapi "$root/openapi.json" \
   --playwright "$root/e2e-artifacts/report.json" \
   --jest "$root/jest-http-evidence.ndjson" > "$root/http-inventory.json"
@@ -37,5 +38,6 @@ node -e '
 ' "$root/http-inventory.json"
 node -e '
   const { stats } = require(process.argv[1]);
-  if (stats.expected !== 11 || stats.skipped || stats.unexpected || stats.flaky) process.exit(1);
+  if (stats.expected !== 12 || stats.skipped || stats.unexpected || stats.flaky) process.exit(1);
 ' "$root/e2e-artifacts/report.json"
+exit "$browser_status"

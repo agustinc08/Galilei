@@ -19,4 +19,12 @@ La exportación de evidencia ocurre antes del gate para que las brechas puedan r
 
 ## Alcance pendiente
 
+### Hallazgos P2 reproducidos
+
+El informe anual aceptaba `anio=dos mil` y devolvía 200 con el año actual. La exportación también aceptaba un formato ajeno a PDF y DOCX y generaba PDF. La causa estaba en la conversión manual de parámetros y la ausencia de validación de valores en Estadísticas. Los DTO usan el pipeline de Nest para rechazar años y formatos inválidos con 400 antes de consultar la base. La regresión conserva el JSON, el PDF y el 501 que documenta DOCX pendiente. [Prueba](../../server/src/estadisticas/estadisticas-http.spec.ts)
+
+El evento público de enlace compartido respondía 403 a una solicitud ordinaria sin sesión. El guard de roles aplicaba los roles editoriales del controlador pese a que el endpoint figuraba en la política pública. El handler ahora declara explícitamente su contrato sin roles y la prueba confirma la recepción del evento y el rechazo de acceso a estadísticas internas. [Política pública](../../server/src/auth/public-api-policy.spec.ts), [prueba del guard](../../server/src/estadisticas/estadisticas-http.spec.ts)
+
+Enviar el formulario de catálogo de Digesto sin nombre devolvía 500. El parámetro del controlador carecía de un DTO de runtime y el servicio intentaba normalizar un valor ausente. La validación rechaza con 400 los datos mal formados de colecciones, temas y etiquetas. El recorrido móvil comprueba creación, lectura y denegación de edición para LECTOR. [Prueba](../../server/src/corpus/digesto-catalog-http.spec.ts)
+
 El estado técnico sigue condicionado mientras falten escenarios HTTP y ACL aplicables. La paridad histórica, la aprobación de retención, la capacidad de 500 usuarios, la aceptación institucional y la autorización de beta tienen procedimientos propios. [Preparación institucional](GALILEI-INSTITUTIONAL-READINESS.md)

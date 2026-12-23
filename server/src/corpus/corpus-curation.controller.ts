@@ -13,6 +13,7 @@ import { Roles } from '../auth/decorators/roles.decorator';
 import { ROLES } from '../auth/constants';
 import type { AuthenticatedUser } from '../auth/types/authenticated-user.type';
 import { CorpusCurationService } from './corpus-curation.service';
+import { DigestoCatalogDto, DigestoNameDto } from './dto/digesto-catalog.dto';
 
 @ApiTags('corpus-curation')
 @ApiBearerAuth()
@@ -198,7 +199,7 @@ export class CorpusCurationController {
   @Post('digesto/collections')
   @Roles(ROLES.ADMIN, ROLES.DIGESTO)
   createCollection(
-    @Body() body: { name: string; description?: string },
+    @Body() body: DigestoCatalogDto,
     @CurrentUser() user: AuthenticatedUser,
   ) {
     return this.curation.createCollection(body.name, body.description, user.id);
@@ -207,7 +208,7 @@ export class CorpusCurationController {
   @Post('digesto/topics')
   @Roles(ROLES.ADMIN, ROLES.DIGESTO)
   createTopic(
-    @Body() body: { name: string; description?: string },
+    @Body() body: DigestoCatalogDto,
     @CurrentUser() user: AuthenticatedUser,
   ) {
     return this.curation.createTopic(body.name, body.description, user.id);
@@ -216,7 +217,7 @@ export class CorpusCurationController {
   @Post('digesto/tags')
   @Roles(ROLES.ADMIN, ROLES.DIGESTO)
   createTag(
-    @Body() body: { name: string },
+    @Body() body: DigestoNameDto,
     @CurrentUser() user: AuthenticatedUser,
   ) {
     return this.curation.createTag(body.name, user.id);

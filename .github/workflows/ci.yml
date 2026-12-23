@@ -184,6 +184,7 @@ jobs:
       - name: Start ephemeral TEST services and run integration suites
         run: bash server/scripts/dev/hosted-test-services.sh
       - name: Save HTTP contract inventory
+        if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7
         with:
           name: galilei-http-contract-inventory

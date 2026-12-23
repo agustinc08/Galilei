@@ -15,12 +15,12 @@ async function apiSession(request: APIRequestContext, account: string) {
 async function recordContract(
   id: string, method: string, route: string, role: string, membership: string,
   response: Pick<APIResponse, 'status'>, expected: number[],
-  permission?: 'ALLOW' | 'DENY',
+  context?: { permission?: 'ALLOW' | 'DENY'; resourceState?: string },
 ) {
   const observed = response.status();
   await test.info().attach('http-contract', {
     contentType: 'application/json',
-    body: JSON.stringify({ id, method, route, role, membership, expected, observed, permission }),
+    body: JSON.stringify({ id, method, route, role, membership, expected, observed, ...context }),
   });
   expect(expected, id).toContain(observed);
 }
@@ -450,7 +450,7 @@ test('a Juzgado viewer loses inherited access to the same document URL after rev
     'ADMIN', 'administrador de dependencia', revocation, [200]);
   const search = await page.request.get(`${base}/search`, { params: { q: term } });
   await recordContract('ACL-juzgado-revoked-search', 'GET', '/api/workspaces/{workspaceId}/search',
-    'LECTOR', 'VIEWER con permiso revocado, índice existente', search, [200], 'DENY');
+    'LECTOR', 'VIEWER con permiso revocado', search, [200], { permission: 'DENY', resourceState: 'indexado' });
   expect(await search.json()).toMatchObject({ total: 0, results: [] });
   for (const operation of ['', '/file', '/matches']) {
     await recordContract(`ACL-juzgado-revoked-${operation || 'metadata'}`, 'GET', metadataRoute + operation,
@@ -502,6 +502,10 @@ test('editorial users retain their archived ruling while public catalog reads re
     await recordContract(`HTTP-public-catalog-${name}`, 'GET', route, 'ANONIMO', 'catálogo público', catalog, [200]);
     expect(await catalog.json()).toMatchObject({ data: expect.any(Array) });
   }
+  const shareEvent = '/api/estadisticas/eventos/share-link';
+  const shared = await request.post(shareEvent, { data: {} });
+  await recordContract('HTTP-public-share-event', 'POST', shareEvent, 'ANONIMO', 'evento público', shared, [201]);
+  expect(await shared.json()).toMatchObject({ data: { tracked: true } });
   const [editor, reader] = await Promise.all([apiSession(request, 'jurisprudencia'), apiSession(request, 'reader')]);
   const route = '/api/sentencias';
   const detail = `${route}/{id}`;
@@ -513,12 +517,14 @@ test('editorial users retain their archived ruling while public catalog reads re
   const { data: { id } } = await created.json() as { data: { id: number } };
   const path = `${route}/${id}`;
   const archive = await request.patch(`${path}/archivar`, { headers: editor.headers });
-  await recordContract('ACL-editorial-archive', 'PATCH', `${detail}/archivar`, 'JURISPRUDENCIA', 'editorial', archive, [200]);
+  await recordContract('ACL-editorial-archive', 'PATCH', `${detail}/archivar`, 'JURISPRUDENCIA', 'editorial', archive, [200],
+    { resourceState: 'borrador' });
   const archived = await request.get(path, { headers: editor.headers });
-  await recordContract('ACL-editorial-archived-detail', 'GET', detail, 'JURISPRUDENCIA', 'editorial, archivada', archived, [200]);
+  await recordContract('ACL-editorial-archived-detail', 'GET', detail, 'JURISPRUDENCIA', 'editorial', archived, [200],
+    { resourceState: 'archivada' });
   expect(await archived.json()).toMatchObject({ data: { id, activo: false, publicado: false, estadoCarga: 'ARCHIVADA' } });
-  await recordContract('ACL-reader-archived-detail', 'GET', detail, 'LECTOR', 'sin rol editorial, archivada',
-    await request.get(path, { headers: reader.headers }), [403]);
+  await recordContract('ACL-reader-archived-detail', 'GET', detail, 'LECTOR', 'sin rol editorial',
+    await request.get(path, { headers: reader.headers }), [403], { resourceState: 'archivada' });
   const listing = await request.get(route, { headers: editor.headers, params: {
     activo: false, numeroSentencia: number, page: 1, pageSize: 10,
   } });
@@ -528,4 +534,59 @@ test('editorial users retain their archived ruling while public catalog reads re
   });
   await recordContract('HTTP-rulings-page-limit', 'GET', route, 'JURISPRUDENCIA', 'editorial',
     await request.get(route, { headers: editor.headers, params: { page: 0 } }), [400]);
+
+  const operator = await apiSession(request, 'operator');
+  const annual = '/api/estadisticas/anual';
+  const exportAnnual = `${annual}/exportar`;
+  const report = await request.get(annual, { headers: operator.headers, params: { anio: '2026' } });
+  await recordContract('ACL-operator-annual-report', 'GET', annual, 'OPERADOR', 'rol editorial', report, [200]);
+  expect(await report.json()).toMatchObject({ data: { anio: 2026 } });
+  await recordContract('HTTP-annual-report-invalid-year', 'GET', annual, 'OPERADOR', 'rol editorial',
+    await request.get(annual, { headers: operator.headers, params: { anio: 'dos mil' } }), [400]);
+  const pdf = await request.get(exportAnnual, { headers: operator.headers, params: { anio: '2026', formato: 'pdf' } });
+  await recordContract('ACL-operator-annual-pdf', 'GET', exportAnnual, 'OPERADOR', 'rol editorial', pdf, [200]);
+  expect(pdf.headers()['content-type']).toContain('application/pdf');
+  expect((await pdf.body()).subarray(0, 5).toString('ascii')).toBe('%PDF-');
+  await recordContract('HTTP-annual-unsupported-format', 'GET', exportAnnual, 'OPERADOR', 'rol editorial',
+    await request.get(exportAnnual, { headers: operator.headers, params: { formato: 'csv' } }), [400]);
+  await recordContract('ACL-reader-annual-export', 'GET', exportAnnual, 'LECTOR', 'sin rol editorial',
+    await request.get(exportAnnual, { headers: reader.headers }), [403]);
+});
+
+test('Digesto creates a catalog collection from its mobile form and validates the API input', async ({ page, request }) => {
+  const base = '/api/corpus/curation/digesto';
+  const route = `${base}/collections`;
+  const name = 'Colección sintética ' + randomUUID();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await login(page, accounts.digesto, true);
+  await page.goto('/digesto');
+  await expect(page.getByRole('heading', { name: 'Digesto', exact: true })).toBeVisible();
+  await page.getByLabel('Nombre', { exact: true }).fill(name);
+  const submitted = page.waitForResponse((response) =>
+    new URL(response.url()).pathname === route && response.request().method() === 'POST');
+  await page.getByRole('button', { name: 'Crear colección' }).press('Enter');
+  const created = await submitted;
+  await recordContract('ACL-digesto-create-collection', 'POST', route, 'DIGESTO', 'editor de catálogos', created, [201]);
+  const { id } = await created.json() as { id: string };
+  await expect(page.getByRole('heading', { name, exact: true })).toBeVisible();
+  const detail = await page.request.get(`${route}/${id}`);
+  await recordContract('ACL-digesto-collection-detail', 'GET', `${route}/{id}`, 'DIGESTO', 'editor de catálogos', detail, [200]);
+  expect(await detail.json()).toMatchObject({ id, name, total: 0, documents: [] });
+  for (const resource of ['collections', 'topics', 'tags']) {
+    const operation = `${base}/${resource}`;
+    await recordContract(`HTTP-digesto-invalid-${resource}`, 'POST', operation, 'DIGESTO', 'editor de catálogos',
+      await page.request.post(operation, { data: { name: null } }), [400]);
+  }
+  for (const resource of ['topics', 'tags']) {
+    const operation = `${base}/${resource}`;
+    const label = `${resource} ${name}`;
+    const item = await page.request.post(operation, { data: { name: label } });
+    await recordContract(`ACL-digesto-create-${resource}`, 'POST', operation, 'DIGESTO', 'editor de catálogos', item, [201]);
+    const listed = await page.request.get(operation);
+    await recordContract(`ACL-digesto-list-${resource}`, 'GET', operation, 'DIGESTO', 'editor de catálogos', listed, [200]);
+    expect(await listed.json()).toEqual(expect.arrayContaining([expect.objectContaining({ name: label })]));
+  }
+  const reader = await apiSession(request, 'reader');
+  await recordContract('ACL-reader-digesto-create', 'POST', route, 'LECTOR', 'sin permiso de edición',
+    await request.post(route, { headers: reader.headers, data: { name } }), [403]);
 });
