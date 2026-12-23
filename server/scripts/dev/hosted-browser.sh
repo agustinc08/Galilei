@@ -32,5 +32,5 @@ node -e '
 pnpm --filter front exec playwright test --config playwright.certification.config.ts
 node -e '
   const { stats } = require(process.argv[1]);
-  if (stats.expected !== 5 || stats.skipped || stats.unexpected || stats.flaky) process.exit(1);
+  if (stats.expected !== 7 || stats.skipped || stats.unexpected || stats.flaky) process.exit(1);
 ' "$root/e2e-artifacts/report.json"

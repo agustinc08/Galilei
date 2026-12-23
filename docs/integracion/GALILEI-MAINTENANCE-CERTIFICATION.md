@@ -12,6 +12,18 @@ La referencia de recuperación es el SHA de partida. La candidata funcional, la 
 
 ## Hallazgos y correcciones
 
+### Parche 1 — ACL
+
+La revisión estática del traslado de documentos personales encontró que las comprobaciones de membresía, propietario y carpeta precedían a la transacción. El traslado y su auditoría ahora comparten una sola transacción serializable con las comprobaciones. Un cambio concurrente se comunica con el mismo contrato de conflicto usado en el traslado inverso.
+
+| Caso | Rol y membresía | Recurso y operación | Esperado | Prueba |
+| --- | --- | --- | --- | --- |
+| `ACL-personal-*`, `ACL-collections-*`, `ACL-saved-*` | Seis roles globales | Listar carpetas personales, colecciones y búsquedas guardadas | 200 para carpetas y colecciones. Para búsquedas guardadas 200 con ADMIN, OPERADOR y JURISPRUDENCIA, 403 con los demás. | Matriz real de roles |
+| `ACL-collection-*`, `ACL-saved-*` | OPERADOR propietario y sesion JURISPRUDENCIA independiente | Crear, listar, editar y quitar recursos propios. Descargar el ZIP de una colección. | La lista se limita al titular. La exportación del propietario devuelve ZIP. | Ciclo real de investigación privada |
+| `ACL-personal-share*`, `ACL-shared-download` | OPERADOR con EDITOR, LECTOR con VIEWER | Mover a Sala, reintentar simultáneamente, descargar y encontrar en la búsqueda del espacio | Un traslado, segundo intento 404 o 409, descarga 200 y un resultado. | Ciclo real de compartición |
+
+Los casos registran el código observado junto a cada `http-contract` en el reporte de Playwright. La matriz previa de Juzgado, revocación, sesión y protección de administradores sigue activa. La cobertura de recursos archivados y de todas las operaciones protegidas continúa por comprobar.
+
 | Prioridad | Hallazgo | Corrección y regresión |
 | --- | --- | --- |
 | P0 | La revisión acotada carece de hallazgos confirmados | La cobertura que falta está indicada en la tabla de gates. |

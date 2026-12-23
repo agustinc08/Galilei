@@ -1,8 +1,27 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type APIRequestContext, type APIResponse, type Page } from '@playwright/test';
 import { loadE2eCredentials } from './qa-credentials';
 
 const { accounts } = loadE2eCredentials();
 const cookieName = 'galilei_session';
+
+async function apiSession(request: APIRequestContext, account: string) {
+  const response = await request.post('/api/auth/login', { data: accounts[account] });
+  expect(response.status()).toBe(201);
+  const body = await response.json() as { accessToken: string; user: { id: number } };
+  return { id: body.user.id, headers: { Authorization: `Bearer ${body.accessToken}` } };
+}
+
+async function recordContract(
+  id: string, method: string, route: string, role: string, membership: string,
+  response: APIResponse, expected: number[],
+) {
+  const observed = response.status();
+  await test.info().attach('http-contract', {
+    contentType: 'application/json',
+    body: JSON.stringify({ id, method, route, role, membership, expected, observed }),
+  });
+  expect(expected, id).toContain(observed);
+}
 
 async function login(page: Page, account: typeof accounts[string], mobile = false) {
   await page.goto('/login');
@@ -163,6 +182,15 @@ test('the real API enforces global permissions for all six roles', async ({ requ
       headers,
       params: { q: 'galilei', page: 1, pageSize: 10 },
     })).status()).toBe(role === 'JURISPRUDENCIA' ? 200 : 403);
+    const researchRoutes = [
+      ['personal', '/api/personal/folders', true],
+      ['collections', '/api/research/collections', true],
+      ['saved', '/api/busquedas-guardadas', ['ADMIN', 'OPERADOR', 'JURISPRUDENCIA'].includes(role)],
+    ] as const;
+    for (const [caseId, route, allowed] of researchRoutes) {
+      await recordContract(`ACL-${caseId}-${role}`, 'GET', route, role, 'personal',
+        await request.get(route, { headers }), [allowed ? 200 : 403]);
+    }
   }
   const administrator = sessions.get('admin')!;
   const operator = sessions.get('operator')!;
@@ -180,6 +208,87 @@ test('the real API enforces global permissions for all six roles', async ({ requ
   } finally {
     expect((await changeRole(operator.roleId)).status()).toBe(200);
   }
+});
+
+test('private research lists stay scoped to their owners and an owner can export a collection', async ({ request }) => {
+  const [owner, other] = await Promise.all([apiSession(request, 'operator'), apiSession(request, 'jurisprudencia')]);
+  const cases = [
+    { id: 'collection', route: '/api/research/collections', data: { nombre: 'Colección sintética ACL' } },
+    { id: 'saved', route: '/api/busquedas-guardadas', data: {
+      nombre: 'Búsqueda sintética ACL', queryJson: { q: 'contrato sintético' }, alertasActivas: false,
+    } },
+  ];
+  for (const item of cases) {
+    const created = await request.post(item.route, { headers: owner.headers, data: item.data });
+    await recordContract(`ACL-${item.id}-create`, 'POST', item.route, 'OPERADOR', 'owner', created, [201]);
+    const { data: { id } } = await created.json() as { data: { id: number } };
+    try {
+      const ownerList = await request.get(item.route, { headers: owner.headers });
+      const otherList = await request.get(item.route, { headers: other.headers });
+      await recordContract(`ACL-${item.id}-owner-list`, 'GET', item.route, 'OPERADOR', 'owner', ownerList, [200]);
+      await recordContract(`ACL-${item.id}-own-list`, 'GET', item.route, 'JURISPRUDENCIA', 'separate owner', otherList, [200]);
+      expect(await ownerList.json()).toMatchObject({ data: expect.arrayContaining([expect.objectContaining({ id })]) });
+      expect(await otherList.json()).not.toMatchObject({ data: expect.arrayContaining([expect.objectContaining({ id })]) });
+
+      const rename = await request.patch(`${item.route}/${id}`, { headers: owner.headers, data: { nombre: `${item.data.nombre} editada` } });
+      await recordContract(`ACL-${item.id}-edit`, 'PATCH', `${item.route}/{id}`, 'OPERADOR', 'owner', rename, [200]);
+      if (item.id === 'collection') {
+        const exported = await request.post(`${item.route}/${id}/export`, { headers: owner.headers });
+        await recordContract('ACL-collection-export', 'POST', `${item.route}/{id}/export`, 'OPERADOR', 'owner', exported, [201]);
+        expect(exported.headers()['content-type']).toContain('application/zip');
+        expect((await exported.body()).length).toBeGreaterThan(0);
+      }
+    } finally {
+      const removed = await request.delete(`${item.route}/${id}`, { headers: owner.headers });
+      await recordContract(`ACL-${item.id}-remove`, 'DELETE', `${item.route}/{id}`, 'OPERADOR', 'owner', removed, [200]);
+    }
+  }
+});
+
+test('an owner can move a personal document into a Sala once and a viewer receives the shared file', async ({ request }) => {
+  const [admin, owner, viewer] = await Promise.all([
+    apiSession(request, 'admin'), apiSession(request, 'operator'), apiSession(request, 'reader'),
+  ]);
+  const room = await request.post('/api/workspaces', { headers: admin.headers, data: {
+    code: 'HOSTED-ACL-SHARE', name: 'Sala sintética de compartición', type: 'SALA',
+  } });
+  expect(room.status()).toBe(201);
+  const { id: workspaceId } = await room.json() as { id: string };
+  const workspace = `/api/workspaces/${workspaceId}`;
+  const memberships = await Promise.all([
+    request.post(`${workspace}/members`, { headers: admin.headers, data: { userId: owner.id, role: 'EDITOR' } }),
+    request.post(`${workspace}/members`, { headers: admin.headers, data: { userId: viewer.id, role: 'VIEWER' } }),
+  ]);
+  expect(memberships.map((response) => response.status())).toEqual([201, 201]);
+  const content = 'registrocompartidodesalaparaacl';
+  const upload = await request.post('/api/personal/documents/upload', { headers: owner.headers, multipart: {
+    files: { name: 'comparticion-sintetica.txt', mimeType: 'text/plain', buffer: Buffer.from(content) },
+  } });
+  expect(upload.status()).toBe(201);
+  const { results: [{ documentId }] } = await upload.json() as { results: Array<{ documentId: string }> };
+  expect(documentId).toBeTruthy();
+  const personal = `/api/personal/documents/${documentId}`;
+  const personalFile = await request.get(`${personal}/file`, { headers: owner.headers });
+  await recordContract('ACL-personal-download', 'GET', '/api/personal/documents/{id}/file', 'OPERADOR', 'owner', personalFile, [200]);
+  expect(await personalFile.text()).toBe(content);
+  const shared = await Promise.all(Array.from({ length: 2 }, () =>
+    request.patch(`${personal}/share`, {
+      headers: owner.headers, data: { workspaceId, confirmAccessChange: true },
+    }),
+  ));
+  const successful = shared.filter((response) => response.status() === 200);
+  expect(successful).toHaveLength(1);
+  await recordContract('ACL-personal-share', 'PATCH', '/api/personal/documents/{id}/share', 'OPERADOR', 'owner and editor', successful[0], [200]);
+  await recordContract('ACL-personal-share-repeat', 'PATCH', '/api/personal/documents/{id}/share', 'OPERADOR', 'owner and editor',
+    shared.find((response) => response !== successful[0])!, [404, 409]);
+  const sharedFile = await request.get(`${workspace}/documents/${documentId}/file`, { headers: viewer.headers });
+  await recordContract('ACL-shared-download', 'GET', '/api/workspaces/{workspaceId}/documents/{id}/file', 'LECTOR', 'viewer', sharedFile, [200]);
+  expect(await sharedFile.text()).toBe(content);
+  await expect.poll(async () => {
+    const response = await request.get(`${workspace}/search`, { headers: viewer.headers, params: { q: content } });
+    expect(response.status()).toBe(200);
+    return (await response.json() as { total: number }).total;
+  }, { timeout: 8000 }).toBe(1);
 });
 
 test('a Juzgado viewer loses inherited access to the same document URL after revocation', async ({ page, request }) => {

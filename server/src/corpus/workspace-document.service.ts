@@ -1652,8 +1652,11 @@ export class WorkspaceDocumentService {
     `);
   }
 
-  private async effectiveFolderScope(folderId: string) {
-    const rows = await this.prisma.$queryRaw<
+  private async effectiveFolderScope(
+    folderId: string,
+    db: Pick<PrismaService, '$queryRaw'> = this.prisma,
+  ) {
+    const rows = await db.$queryRaw<
       Array<{ scope: WorkspaceVisibilityScope }>
     >(Prisma.sql`
       WITH RECURSIVE folder_chain AS (
@@ -2257,75 +2260,88 @@ export class WorkspaceDocumentService {
       throw new BadRequestException(
         'Al mover este documento, las personas autorizadas de la dependencia podrán verlo. Confirmá el cambio para continuar.',
       );
-    const membership = await this.requireMembership(input.workspaceId, user);
-    this.requireRole(membership.role, [
-      WorkspaceRole.ADMIN,
-      WorkspaceRole.EDITOR,
-    ]);
-    const document = await this.prisma.workspaceDocument.findFirst({
-      where: { documentId, workspaceId: null, ownerUserId: user.id },
-      select: {
-        id: true,
-        folderId: true,
-        document: {
-          select: { sourceFiles: { select: { id: true }, take: 1 } },
+    try {
+      return await this.prisma.$transaction(
+        async (tx) => {
+          const membership = await this.requireMembership(
+            input.workspaceId,
+            user,
+            tx,
+          );
+          this.requireRole(membership.role, [
+            WorkspaceRole.ADMIN,
+            WorkspaceRole.EDITOR,
+          ]);
+          const document = await tx.workspaceDocument.findFirst({
+            where: { documentId, workspaceId: null, ownerUserId: user.id },
+            select: {
+              id: true,
+              document: {
+                select: { sourceFiles: { select: { id: true }, take: 1 } },
+              },
+            },
+          });
+          if (!document)
+            throw new NotFoundException('Documento no encontrado.');
+          if (document.document.sourceFiles.length)
+            throw new ForbiddenException(
+              'Un documento sincronizado de una carpeta de red no se puede cambiar a personal ni compartir desde acá.',
+            );
+          const targetFolderId = input.folderId || null;
+          let visibility: WorkspaceVisibilityScope =
+            WorkspaceVisibilityScope.DEPENDENCY_SHARED;
+          if (targetFolderId) {
+            const readableIds = await readableFolderIds(tx, {
+              kind: 'WORKSPACE',
+              workspaceId: input.workspaceId,
+              userId: user.id,
+            });
+            if (!readableIds.includes(targetFolderId))
+              throw new NotFoundException('Carpeta no encontrada.');
+            visibility = await this.effectiveFolderScope(targetFolderId, tx);
+            if (visibility === WorkspaceVisibilityScope.PERSONAL)
+              throw new BadRequestException(
+                'El destino personal pertenece a otra persona.',
+              );
+          }
+          await tx.workspaceDocument.update({
+            where: { id: document.id },
+            data: {
+              workspaceId: input.workspaceId,
+              ownerUserId: null,
+              folderId: targetFolderId,
+            },
+          });
+          await tx.accionLog.create({
+            data: {
+              usuarioId: user.id,
+              entidad: 'WorkspaceDocument',
+              entidadId: null,
+              accion: 'VISIBILITY_CHANGED',
+              descripcion:
+                'Documento personal compartido explícitamente con una dependencia.',
+              datosAntes: { scope: 'PERSONAL' },
+              datosDespues: {
+                scope: targetFolderId ? 'FOLDER_SCOPE' : 'DEPENDENCY_SHARED',
+                workspaceId: input.workspaceId,
+                folderId: targetFolderId,
+              },
+            },
+          });
+          return { documentId, visibility };
         },
-      },
-    });
-    if (!document) throw new NotFoundException('Documento no encontrado.');
-    if (document.document.sourceFiles.length)
-      throw new ForbiddenException(
-        'Un documento sincronizado de una carpeta de red no se puede cambiar a personal ni compartir desde acá.',
+        { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
       );
-    const targetFolderId = input.folderId || null;
-    if (targetFolderId) {
-      const readableIds = await readableFolderIds(this.prisma, {
-        kind: 'WORKSPACE',
-        workspaceId: input.workspaceId,
-        userId: user.id,
-      });
-      if (!readableIds.includes(targetFolderId))
-        throw new NotFoundException('Carpeta no encontrada.');
+    } catch (error) {
       if (
-        (await this.effectiveFolderScope(targetFolderId)) ===
-        WorkspaceVisibilityScope.PERSONAL
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        error.code === 'P2034'
       )
-        throw new BadRequestException(
-          'El destino personal pertenece a otra persona.',
+        throw new ConflictException(
+          'El documento o sus permisos cambiaron. Volvé a intentar.',
         );
+      throw error;
     }
-    await this.prisma.$transaction(async (tx) => {
-      await tx.workspaceDocument.update({
-        where: { id: document.id },
-        data: {
-          workspaceId: input.workspaceId,
-          ownerUserId: null,
-          folderId: targetFolderId,
-        },
-      });
-      await tx.accionLog.create({
-        data: {
-          usuarioId: user.id,
-          entidad: 'WorkspaceDocument',
-          entidadId: null,
-          accion: 'VISIBILITY_CHANGED',
-          descripcion:
-            'Documento personal compartido explícitamente con una dependencia.',
-          datosAntes: { scope: 'PERSONAL' },
-          datosDespues: {
-            scope: targetFolderId ? 'FOLDER_SCOPE' : 'DEPENDENCY_SHARED',
-            workspaceId: input.workspaceId,
-            folderId: targetFolderId,
-          },
-        },
-      });
-    });
-    return {
-      documentId,
-      visibility: targetFolderId
-        ? await this.effectiveFolderScope(targetFolderId)
-        : WorkspaceVisibilityScope.DEPENDENCY_SHARED,
-    };
   }
 
   async makeDocumentPersonal(
