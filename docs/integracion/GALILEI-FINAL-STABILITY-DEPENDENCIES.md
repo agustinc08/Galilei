@@ -1,5 +1,13 @@
 # Auditoría de dependencias del cierre TEST
 
+## Parche 4 — extracción y compilación nativa
+
+El lockfile anterior resolvía `tar` 7.5.24 por dos caminos de desarrollo, `sqlite3@6.0.1 → tar` y `sqlite3@6.0.1 → node-gyp@12.4.0 → tar`. La auditoría de partida devolvió 21 altos y uno moderado. El paquete SQLite vigente conserva los rangos anteriores. Se mantiene ese addon y se fijan únicamente sus rutas de compilación y extracción a `node-gyp@13.2.0` y `tar@8.1.12`. El compilador 13.2.0 ya usa `tar` 8 y admite el Node 24 del repositorio. [Manifiesto de SQLite3](https://github.com/TryGhost/node-sqlite3/blob/master/package.json), [release de node-gyp](https://github.com/nodejs/node-gyp/releases/tag/v13.2.0)
+
+`pnpm audit --prod` y la auditoría completa informaron cero avisos en el lockfile actualizado. La matriz GitHub de Linux y Windows comprueba instalación reproducible, un binario precompilado, el extractor original sobre el archivo SQLite distribuido, compilación forzada desde fuentes, escritura y lectura en SQLite sintética, consulta literal y paginación. Después ejecuta las regresiones y builds. `prebuild-install` conserva su propio extractor `tar-fs`, que queda en el árbol auditado. La verificación de compilación se registra en los dos jobs `Native SQLite` de cada SHA. Las cuatro pruebas históricas siguen sujetas al corpus autorizado.
+
+## Auditoría del corte anterior
+
 La auditoría de la candidata de mantenimiento registró **0 avisos de producción** con `pnpm audit --prod`. El árbol completo registró **21 altos, 1 moderado, 0 bajos y 0 críticos**, todos en `tar`. El corte de partida `2a5c854` registraba 21 altos y 5 moderados. El anterior `b5ee51c` registraba 23 altos, 5 moderados y 1 bajo. El gate de CI exige cero avisos de producción de cualquier severidad.
 
 ## Avisos corregidos en mantenimiento

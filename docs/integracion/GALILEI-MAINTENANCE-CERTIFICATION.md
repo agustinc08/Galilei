@@ -115,7 +115,30 @@ El inventario cruzó 335 operaciones de 33 archivos de controladores con las 335
 
 Las diez omisiones del trabajo backend incluyen seis casos que se ejecutan en el trabajo aislado PostgreSQL con datos sintéticos. Los cuatro anteriores requieren corpus de referencia. La suite SQLite sintética cubre paginación, filtros, publicación y consultas literales, y las nueve pruebas PostgreSQL del trabajo aislado incluyen seis casos optativos y tres del adaptador. El reporter falla si se agrega una omisión fuera de la lista permitida. El corpus histórico requiere autorización y procesamiento en un entorno institucional separado de GitHub Actions.
 
-## Puertas de calidad
+## Matriz de los cuatro parches
+
+Base de recuperación `1f06a5305174ae680c18caf7fb6b84478c03ee7c`. El SHA certificado de la entrega se identifica con el commit de publicación y la corrida que coincide con su `headSha`. La tabla anterior y la evidencia histórica describen la base y los casos preexistentes. [Corridas de la rama](https://github.com/agustinc08/Galilei/actions/workflows/ci.yml?query=branch%3Afeature%2Fgalilei-final-stability-certification)
+
+| Gate | Estado y evidencia |
+| --- | --- |
+| `PATCH_1_ACL`, `ACL_CERTIFICATION`, `SECURITY_REGRESSIONS` | Cobertura parcial. Se amplía la matriz de roles, propiedad, compartición y exportación. Faltan combinaciones por recurso, operación y estado, en particular archivado. |
+| `PATCH_2_HTTP_FUNCTIONAL_VISUAL`, `HTTP_VALIDATION`, `VISUAL_TESTS`, `FUNCTIONAL_REGRESSIONS` | Cobertura parcial. El inventario distingue rutas observadas y añade los casos HTTP y visuales indicados arriba. Quedan pantallas y combinaciones sin prueba real. |
+| `PATCH_3_OCR_CORPUS`, `OCR_CORPUS_MULTIWORKER`, `OCR_LEASE_RENEWAL`, `OCR_STALE_WRITE_PROTECTION`, `QUEUE_RECOVERY` | Ejecución verificable en el log del job aislado con marcador `HOSTED_CORPUS_OCR`. Sólo fixtures sintéticos en este ensayo. |
+| `OCR_WORKSPACE_MULTIWORKER`, `OCR_MULTIWORKER_CERTIFICATION` | La prueba de Workspace se ejecuta en el mismo job. El alcance es TEST. |
+| `PATCH_4_TAR_NATIVE_DEPENDENCIES`, `NATIVE_WINDOWS_CERTIFICATION`, `NATIVE_LINUX_CERTIFICATION` | La matriz remota registra `NATIVE_SQLITE` para binario precompilado y compilado desde fuentes. [Cadena y auditoría](GALILEI-FINAL-STABILITY-DEPENDENCIES.md) |
+| `PRODUCTION_DEPENDENCY_AUDIT`, `DEVELOPMENT_DEPENDENCY_AUDIT` | Cero avisos en la auditoría del lockfile nuevo. El job de auditoría verifica ambos árboles. |
+| `RESIDUAL_RISK_STATUS` | Las omisiones históricas siguen explícitas. La compatibilidad del salto de compilador se acredita en la matriz nativa. |
+| `P0_STATUS`, `P1_STATUS`, `P2_STATUS`, `P1_ACL_OPEN` | Registro acotado a los cuatro parches. Las brechas de cobertura pendientes impiden certificar ausencia total de defectos. |
+| `BACKEND_TESTS`, `FRONTEND_TESTS`, `REAL_INTEGRATION_TESTS`, `REAL_E2E_TESTS` | Validación por SHA en CI. La prueba aislada retiene los casos de la base y las omisiones justificadas. |
+| `FULL_BACKUP_RESTORE_TEST`, `SAFE_ROLLBACK_TEST`, `PERFORMANCE_REGRESSION` | Log del job aislado, con restore en el segundo clúster, referencia anterior comprobada y percentiles con el número de muestras. |
+| `GITHUB_CI` | La corrida de entrega debe acreditar los cinco jobs existentes y los dos nativos en el mismo SHA. |
+| `HISTORICAL_CORPUS_PARITY`, `RETENTION_INSTITUTIONAL_APPROVAL`, `INSTITUTIONAL_READINESS` | Pendientes externos. [Preparación institucional](GALILEI-INSTITUTIONAL-READINESS.md) |
+| `CAPACITY_500_USERS` | `CAPACITY_NOT_CERTIFIED`. Hay un procedimiento k6 para un entorno representativo. |
+| `MAINTENANCE_READINESS`, `TEST_STABILITY_STATUS`, `OPEN_BETA_READINESS` | `CONDITIONAL`, `PARTIAL` y `BLOCKED` por alcance y condiciones institucionales. |
+| `OFFICE_UNTOUCHED`, `PRODUCTION_UNTOUCHED`, `NO_DEPLOYMENT_EXECUTED` | Operaciones limitadas al clon dedicado y al corredor efímero de pruebas. |
+| `MAIN_UNCHANGED`, `DEV_UNCHANGED`, `WORKTREE_CLEAN` | Se comprueban las dos referencias remotas de partida y el estado del clon al publicar la entrega. |
+
+## Puertas de calidad de la base
 
 | Gate | Estado | Evidencia y límite |
 | --- | --- | --- |

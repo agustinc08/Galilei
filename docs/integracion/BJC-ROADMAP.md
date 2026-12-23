@@ -2,7 +2,7 @@
 
 ## Estabilización final en TEST
 
-Completar la matriz real de ACL por recurso y operación, los casos HTTP por clase de error y la revisión visual por rol. Certificar el salto de `tar` en las rutas nativas de SQLite de Windows y Linux. Las políticas operativas de retención, la paridad histórica, la capacidad y la aceptación de usuarios requieren decisiones e infraestructura institucionales. [Certificación técnica](GALILEI-MAINTENANCE-CERTIFICATION.md), [runbook](GALILEI-MAINTENANCE.md), [preparación institucional](GALILEI-INSTITUTIONAL-READINESS.md)
+Los cuatro parches agregan regresiones a la compartición, los límites HTTP, la administración de usuarios y el worker Corpus. Linux y Windows tienen un gate propio para SQLite y `tar`. La matriz de certificación enumera las operaciones y pantallas que todavía requieren evidencia. La retención operativa, la paridad histórica, la capacidad y la aceptación de usuarios requieren decisiones e infraestructura institucionales. [Certificación técnica](GALILEI-MAINTENANCE-CERTIFICATION.md), [runbook](GALILEI-MAINTENANCE.md), [preparación institucional](GALILEI-INSTITUTIONAL-READINESS.md)
 
 ## Office SYTEC10 — cuatro cuentas beta temporales (2026-10-28)
 

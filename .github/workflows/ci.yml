@@ -112,6 +112,49 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Require zero production advisories
         run: pnpm audit --prod
+      - name: Require zero workspace dependency advisories
+        run: pnpm audit
+
+  native-sqlite:
+    name: Native SQLite (${{ matrix.os }})
+    if: github.event_name == 'push' && github.ref == 'refs/heads/feature/galilei-final-stability-certification'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6.1.1
+        with:
+          version: 12.15.0
+          run_install: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Clean frozen install
+        run: pnpm install --frozen-lockfile
+      - name: Verify prebuilt SQLite and upstream archive extraction
+        run: pnpm --filter back exec node scripts/dev/native-sqlite-smoke.cjs prebuilt
+      - name: Rebuild SQLite from bundled C and C++ sources
+        env:
+          npm_config_build_from_source: "true"
+          npm_config_jobs: "2"
+        run: pnpm --filter back rebuild sqlite3
+      - name: Verify the rebuilt native SQLite addon
+        run: pnpm --filter back exec node scripts/dev/native-sqlite-smoke.cjs source
+      - name: Run backend regressions with source-built SQLite
+        run: pnpm --filter back run test --reporters=default '--reporters=<rootDir>/../scripts/dev/certification-jest-reporter.cjs'
+      - run: pnpm --filter back run typecheck
+      - run: pnpm --filter back run build
+      - run: pnpm --filter front run test
+      - run: pnpm --filter front run build
 
   isolated-integration:
     name: PostgreSQL, OpenSearch and OCR integration

@@ -1,5 +1,11 @@
 # Galilei — estabilización y certificación TEST
 
+## Cuatro parches sobre la base certificada `1f06a53`
+
+La corrida de referencia `51359747348` aprobó cinco trabajos. Sus p95 para 5.000 y 10.000 documentos fueron 59,0 y 140,5 ms, con 30 y 10 muestras respectivamente. La nueva corrida conserva los cinco trabajos, agrega Windows y Linux para SQLite y ejecuta backup y rollback contra `1f06a5305174ae680c18caf7fb6b84478c03ee7c` en TEST.
+
+Los nuevos casos se identifican en Playwright y en el inventario HTTP del mismo SHA. La prueba de OCR Corpus publica la línea `HOSTED_CORPUS_OCR`. Los jobs nativos registran por separado `NATIVE_SQLITE` en los modos `prebuilt` y `source`. Para atribuir métricas y resultados a la candidata, consultar el SHA exacto del job aislado. [CI de referencia](https://github.com/agustinc08/Galilei/actions/runs/51359747348), [CI de certificación](https://github.com/agustinc08/Galilei/actions/workflows/ci.yml?query=branch%3Afeature%2Fgalilei-final-stability-certification)
+
 ## Cierre de mantenimiento
 
 El SHA funcional definitivo `f1807690932b4ee69c7de7da3cadc81acb211e44` aprobó los cinco trabajos. Pasaron 779 pruebas backend ordinarias, 64 pruebas frontend, 52 integraciones en 14 suites, nueve casos del adaptador PostgreSQL, cinco Playwright reales y 110 casos con API simulada, incluidos los 57 de la matriz visual ampliada. El navegador confirmó el canvas visible y con contenido en la secuencia OCR de páginas 1, 2, 1, 7 y 1 tras recargar. La restauración del fixture tomó cuatro segundos y ambos builds recuperados aprobaron su comprobación de sesión y uso. [CI definitivo](https://github.com/agustinc08/Galilei/actions/runs/51358374960), [inventario HTTP](https://github.com/agustinc08/Galilei/actions/runs/51358374960/artifacts/17673957450), [evidencia visual](https://github.com/agustinc08/Galilei/actions/runs/51358374960/artifacts/17672842982)
