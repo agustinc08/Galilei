@@ -49,6 +49,7 @@ async function main() {
   let attempts = 0;
   try {
     const limiter = new LocalApiRateLimiter();
+    app.set('json replacer',require('../../dist/src/http-json-value').httpJsonValue);
     app.use(limiter.middleware());
     app.useGlobalInterceptors(limiter.authenticated());
     app.useGlobalFilters(new SafeExceptionFilter());
@@ -92,6 +93,9 @@ async function main() {
         throw new Error('Unexpected HTTP status');
       }
       if (!route.public) assert.match(res.headers['cache-control'] ?? '', /\bno-store\b/u);
+      if (res.type==='application/json' && /"(?:rutaArchivo|legacyPath|absolutePath|storageKey|passwordHash)"\s*:/u.test(res.text)) {
+        throw new Error('Unexpected internal field in JSON response');
+      }
       if (opts.check) await opts.check(res);
       const permission = opts.deny ? 'DENY' : !route.public && status < 300 && role ? 'ALLOW' : null;
       const entry = {

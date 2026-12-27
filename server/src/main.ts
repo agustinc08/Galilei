@@ -4,6 +4,7 @@ import { type NestExpressApplication } from '@nestjs/platform-express';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import type { NextFunction, Request, Response } from 'express';
 import { isIP } from 'node:net';
+import { httpJsonValue } from './http-json-value';
 import { AppModule } from './app.module';
 import { SafeExceptionFilter } from './safe-exception.filter';
 import { LocalApiRateLimiter } from './rate-limit.middleware';
@@ -21,6 +22,7 @@ async function bootstrap() {
     await createApplicationAfterPreflight(process.env, () =>
       NestFactory.create<NestExpressApplication>(AppModule),
     );
+  app.set('json replacer', httpJsonValue);
   app.enableShutdownHooks();
   app.use((_request: Request, response: Response, next: NextFunction) => {
     response.setHeader('X-Content-Type-Options', 'nosniff');
