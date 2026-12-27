@@ -378,6 +378,45 @@ describe('Sprint 15 private workspace PostgreSQL isolation', () => {
       const rootDocumentId = firstRootCopy.results[0].documentId;
       documentIds.push(rootDocumentId);
       expect(rootDocumentId).not.toBe(restrictedDocumentId);
+      const child = await service.createFolder(duplicateWorkspace.id, adminA, {
+        name: 'Hereda restricción ' + suffix,
+        parentId: restrictedFolder.id,
+      });
+      await service.moveDocument(
+        duplicateWorkspace.id,
+        restrictedDocumentId,
+        adminA,
+        child.id,
+        true,
+      );
+      const listed = await service.documentsInWorkspace(
+        duplicateWorkspace.id,
+        adminA,
+        undefined,
+        1,
+        100,
+      );
+      if (Array.isArray(listed))
+        throw new Error('Expected a page of authorized rows');
+      expect(
+        listed.results.find((row) => row.documentId === restrictedDocumentId),
+      ).toMatchObject({
+        visibilityLabel: 'Restringido',
+        folder: { id: child.id, visibilityLabel: 'Restringido' },
+      });
+      expect(
+        listed.results.find((row) => row.documentId === rootDocumentId),
+      ).toMatchObject({ visibilityLabel: 'Compartido' });
+      await expect(
+        service.documentsInWorkspace(duplicateWorkspace.id, editor, child.id),
+      ).rejects.toMatchObject({ status: 404 });
+      await service.moveDocument(
+        duplicateWorkspace.id,
+        restrictedDocumentId,
+        adminA,
+        restrictedFolder.id,
+        true,
+      );
 
       const sameRootCopy = await service.upload(duplicateWorkspace.id, editor, [
         scopedUpload,

@@ -66,6 +66,7 @@ module.exports = async function measureSessions({ server, tokens, root }) {
       }
       assert.equal(new Set(sessions).size, n);
     };
+    const { getPrismaPoolDiagnostics } = require('../../dist/src/prisma/create-prisma-client');
     const sample = async () => {
       const row = (await db.query(`SELECT
         (SELECT count(*)::int FROM pg_stat_activity WHERE datname = current_database()) AS connections,
@@ -75,7 +76,7 @@ module.exports = async function measureSessions({ server, tokens, root }) {
       const { body } = await search.nodes.stats({ metric: 'jvm,process,fs' });
       const node = Object.values(body.nodes)[0];
       const drive = fs.statfsSync(root);
-      return { ...row, freeDisk: drive.bavail * drive.bsize, freeRam: os.freemem(),
+      return { ...row, pool:getPrismaPoolDiagnostics(), freeDisk: drive.bavail * drive.bsize, freeRam: os.freemem(),
         node: process.memoryUsage(), cpu: process.cpuUsage(), searchHeapPct: node.jvm.mem.heap_used_percent,
         searchCpuMs: node.process.cpu.total_in_millis, io: node.fs.io_stats?.total,
         pgSizeBytes: +(await db.query('SELECT pg_database_size(current_database()) AS bytes')).rows[0].bytes };
@@ -101,6 +102,11 @@ module.exports = async function measureSessions({ server, tokens, root }) {
       if (pressure(before)) { report.stopped = 'resource guard'; persist(); return false; }
       const values = [], statuses = {}, times = {};
       let inFlight = 0, peak = 0;
+      const poolPeak = {active:0,waiting:0,total:0};
+      const observePool = () => {
+        const pool = getPrismaPoolDiagnostics();
+        if(pool) for(const key of Object.keys(poolPeak)) poolPeak[key] = Math.max(poolPeak[key],pool[key]);
+      };
       const started = performance.now();
       const one = async (i) => {
         const [name, url] = profiles[i % profiles.length];
@@ -113,6 +119,7 @@ module.exports = async function measureSessions({ server, tokens, root }) {
           if (res.status === 200 && name === 'pdf') assert.ok(pdf.equals(res.body));
           if (res.status === 200 && name === 'metadata') assert.equal(res.body.id, docId);
         } finally {
+          observePool();
           const ms = performance.now() - time;
           inFlight--;
           values.push(ms);
@@ -145,7 +152,7 @@ module.exports = async function measureSessions({ server, tokens, root }) {
       const elapsed = performance.now() - started;
       const after = await sample();
       const errors = values.length - (statuses[200] ?? 0);
-      const row = { mode, n, peak, missed, elapsedMs: Math.round(elapsed), errors, statuses,
+      const row = { mode, n, peak, poolPeak, missed, elapsedMs: Math.round(elapsed), errors, statuses,
         ...distribution(values, elapsed), before, after, byProfile: Object.fromEntries(Object.entries(times)
           .map(([name, samples]) => [name, distribution(samples, elapsed)])) };
       report.runs.push(row);

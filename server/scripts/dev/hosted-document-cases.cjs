@@ -341,6 +341,25 @@ module.exports = async function documents({ run, get, post, patch, call, server,
       console.log('HOSTED_DOCUMENT_BATCH', JSON.stringify(row));
       save('uploads', volumes);
     }
+    const pageMeasurements = [];
+    let reference;
+    for (const pageSize of [100, 1, 10, 20, 50, 100]) {
+      const start = performance.now();
+      const {results,total} = await get(workspace + '/documents',admin,{
+        params,query:{folderId,page:1,pageSize},membership:'ADMIN',state:'shared',
+      });
+      const durationMs = +(performance.now()-start).toFixed(2);
+      assert.ok(total >= 100);
+      assert.equal(results.length,pageSize);
+      const ids = results.map((row)=>row.documentId);
+      reference ??= ids;
+      assert.deepEqual(ids,reference.slice(0,pageSize));
+      assert.equal(new Set(ids).size,pageSize);
+      assert.ok(results.every((row)=>row.folder.id===folderId &&
+        row.visibilityLabel==='Compartido' && row.folder.visibilityLabel===row.visibilityLabel));
+      pageMeasurements.push({pageSize,durationMs,total});
+    }
+    save('pages',pageMeasurements);
   } finally {
     await db.end();
   }

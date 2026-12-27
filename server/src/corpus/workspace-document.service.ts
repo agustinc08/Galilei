@@ -54,6 +54,7 @@ import { obtenerPdfsReales } from '../archivos/pdf-real.util';
 import {
   canReadWorkspaceDocument,
   readableFolderIds,
+  readableFolders,
   workspaceVisibilityLabel,
 } from './workspace-document-acl';
 
@@ -2530,12 +2531,15 @@ export class WorkspaceDocumentService {
     filters?: { type?: string; dateFrom?: string; dateTo?: string },
   ): Promise<WorkspaceDocumentListItem[] | WorkspaceDocumentListPage> {
     const membership = await this.requireMembership(workspaceId, user);
-    const readableIds = await readableFolderIds(this.prisma, {
+    const folders = await readableFolders(this.prisma, {
       kind: 'WORKSPACE',
       workspaceId,
       userId: user.id,
     });
-    if (folderId && !readableIds.includes(folderId))
+    const labels = new Map(
+      folders.map(({ id, scope }) => [id, workspaceVisibilityLabel(scope)]),
+    );
+    if (folderId && !labels.has(folderId))
       throw new NotFoundException('Carpeta no encontrada.');
     const dateRange = validateSearchDateRange(
       filters?.dateFrom,
@@ -2568,7 +2572,9 @@ export class WorkspaceDocumentService {
         : {}),
       ...(folderId !== undefined
         ? { folderId }
-        : { OR: [{ folderId: null }, { folderId: { in: readableIds } }] }),
+        : {
+            OR: [{ folderId: null }, { folderId: { in: [...labels.keys()] } }],
+          }),
     };
     const paginated = page !== undefined || pageSize !== undefined;
     const normalizedPage = paginated ? Math.max(1, page ?? 1) : 1;
@@ -2618,8 +2624,11 @@ export class WorkspaceDocumentService {
         ? this.prisma.workspaceDocument.count({ where })
         : Promise.resolve(0),
     ]);
-    const results = await Promise.all(
-      links.map(async ({ document, folder, ...link }) => ({
+    const results = links.map(({ document, folder, ...link }) => {
+      const visibilityLabel = folder ? labels.get(folder.id) : 'Compartido';
+      if (!visibilityLabel)
+        throw new NotFoundException('Carpeta no encontrada.');
+      return {
         ...link,
         document: {
           ...document,
@@ -2649,16 +2658,12 @@ export class WorkspaceDocumentService {
           ? {
               id: folder.id,
               name: folder.name,
-              visibilityLabel: workspaceVisibilityLabel(
-                await this.effectiveFolderScope(folder.id),
-              ),
+              visibilityLabel,
             }
           : null,
-        visibilityLabel: folder
-          ? workspaceVisibilityLabel(await this.effectiveFolderScope(folder.id))
-          : 'Compartido',
-      })),
-    );
+        visibilityLabel,
+      };
+    });
     return paginated
       ? {
           page: normalizedPage,

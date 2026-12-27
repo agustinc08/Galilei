@@ -13,11 +13,22 @@ export async function readableFolderIds(
   prisma: Pick<PrismaService, '$queryRaw'>,
   scope: WorkspaceDocumentAclScope,
 ): Promise<string[]> {
+  return (await readableFolders(prisma, scope)).map((row) => row.id);
+}
+
+/** The same ancestors used for authorization also determine the visibility
+ * label. Take the closest explicit scope, including a restricted ancestor. */
+export async function readableFolders(
+  prisma: Pick<PrismaService, '$queryRaw'>,
+  scope: WorkspaceDocumentAclScope,
+) {
   const targetPredicate =
     scope.kind === 'WORKSPACE'
       ? Prisma.sql`folder."workspaceId" = ${scope.workspaceId} AND folder."ownerUserId" IS NULL`
       : Prisma.sql`folder."workspaceId" IS NULL AND folder."ownerUserId" = ${scope.userId}`;
-  const rows = await prisma.$queryRaw<Array<{ id: string }>>(Prisma.sql`
+  return prisma.$queryRaw<
+    Array<{ id: string; scope: WorkspaceVisibilityScope }>
+  >(Prisma.sql`
     WITH RECURSIVE folder_chain AS (
       SELECT folder."id" AS "targetId", folder."id" AS "ancestorId",
              folder."parentId", folder."workspaceId", folder."ownerUserId",
@@ -33,7 +44,12 @@ export async function readableFolderIds(
        WHERE parent."workspaceId" IS NOT DISTINCT FROM chain."workspaceId"
          AND parent."ownerUserId" IS NOT DISTINCT FROM chain."ownerUserId"
     )
-    SELECT chain."targetId" AS id
+    SELECT chain."targetId" AS id,
+           COALESCE(
+             (array_agg(chain."visibilityScope"::text ORDER BY chain.depth)
+               FILTER (WHERE chain."visibilityScope" <> 'INHERIT'))[1],
+             'DEPENDENCY_SHARED'
+           ) AS scope
       FROM folder_chain chain
      GROUP BY chain."targetId"
     HAVING bool_and(
@@ -58,7 +74,6 @@ export async function readableFolderIds(
       END
     )
   `);
-  return rows.map((row) => row.id);
 }
 
 /** Live DB check shared by Viewer, matches and download. No ACL cache is used. */

@@ -309,3 +309,52 @@ describe('Workspace move revalidates the association at write time', () => {
     },
   );
 });
+
+describe('Workspace document list query budget', () => {
+  it('resolves inherited labels for a full page with a single ACL query', async () => {
+    const folders = [
+      { id: 'private-child', scope: 'RESTRICTED' },
+      { id: 'shared-child', scope: 'DEPENDENCY_SHARED' },
+    ];
+    const raw = jest.fn(() => Promise.resolve(folders));
+    const db = {
+      $queryRaw: raw,
+      workspaceMembership: {
+        findFirst: resolvedMock({ role: WorkspaceRole.EDITOR }),
+      },
+      workspaceDocument: {
+        count: resolvedMock(100),
+        findMany: resolvedMock(
+          Array.from({ length: 100 }, (_, i) => ({
+            id: String(i),
+            uploadedById: editor.id,
+            document: { files: [], sourceFiles: [], latestExtraction: null },
+            folder: { id: folders[i % 2].id, name: 'Carpeta ' + i },
+          })),
+        ),
+      },
+    };
+    const service = new WorkspaceDocumentService(
+      db as unknown as PrismaService,
+      {} as BusquedaService,
+      {} as CorpusDocumentAccessService,
+      {} as DocumentStorageAdapter,
+    );
+    const page = await service.documentsInWorkspace(
+      'sala-qa',
+      editor,
+      undefined,
+      1,
+      100,
+    );
+    expect(raw).toHaveBeenCalledTimes(1);
+    if (Array.isArray(page)) throw new Error('Expected a paginated response');
+    expect(page.results).toHaveLength(100);
+    for (const [i, row] of page.results.entries()) {
+      expect(row.visibilityLabel).toBe(i % 2 ? 'Compartido' : 'Restringido');
+      expect(row.folder).toMatchObject({
+        visibilityLabel: row.visibilityLabel,
+      });
+    }
+  });
+});
