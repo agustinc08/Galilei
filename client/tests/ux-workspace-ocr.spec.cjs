@@ -67,6 +67,7 @@ async function mountWorkspaceOcr(page, role, options = {}) {
       return json(route, { state: 'PENDING', canRetry: false });
     }
     if (pathname === `/api/workspaces/${workspaceId}/documents/${documentId}`) {
+      if (state.revoked) return json(route, { message: 'Documento no disponible' }, 404);
       if (state.startCalls && state.ocr !== 'COMPLETED') {
         state.metadataReadsAfterStart += 1;
         if (state.metadataReadsAfterStart >= 1) state.ocr = 'COMPLETED';
@@ -317,4 +318,15 @@ test('workspace OCR displays persisted failure guidance in the full viewer @work
   await expect(page.getByText(guidance, { exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Reintentar OCR' })).toHaveCount(0);
   await expect(page.getByText(/El PDF original sigue disponible/)).toBeVisible();
+});
+
+test('revocation closes the selected PDF when focus returns @workspace-ocr @workspace', async ({ page }) => {
+  const state = await mountWorkspaceOcr(page, 'VIEWER');
+  state.revoked = true;
+  const denied = page.waitForResponse((r) => r.status() === 404 && r.url().includes('/documents/synthetic-private-scan?'));
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await denied;
+  await expect(page.locator('[data-testid="pdf-viewer-ready"]')).toHaveCount(0);
+  await expect(page.getByText('contrato-escaneado.pdf', { exact: true })).toHaveCount(0);
+  expect(page.__uxQaDiagnostics.pageErrors).toEqual([]);
 });

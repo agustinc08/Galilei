@@ -11,6 +11,7 @@ import type { ReactNode, KeyboardEvent as ReactKeyboardEvent } from "react";
 import dynamic from "@/lib/router-compat"
 import { Link } from "@/lib/router-compat";
 import { useRouter, useSearchParams } from "@/lib/router-compat";
+import { useWorkspaceDocumentRefresh } from "@/lib/use-workspace-document-refresh";
 import { api, ApiError } from "@/lib/api";
 import { normalizeWorkspaceListResponse } from "@/lib/workspace-list-response";
 import { corpusDocumentStatusLabel } from "@/lib/corpus-document-status";
@@ -885,48 +886,34 @@ export function CopernicWorkspaceSearch() {
     };
   }, [workspaceId, selectedDocumentId, selectedPage, committedQuery]);
 
-  useEffect(() => {
-    const documentId = preview?.document.id;
-    const state = preview?.document.workspaceOcr?.state;
-    if (
-      !workspaceId ||
-      !documentId ||
-      (state !== "PENDING" && state !== "PROCESSING")
-    ) return;
-
-    let live = true;
-    let timer: ReturnType<typeof setTimeout>;
-    const refreshStatus = async () => {
-      try {
-        const document = await api.get<DocumentInfo>(
-          `/workspaces/${workspaceId}/documents/${documentId}`,
-          { query: { pageNumber: previewPage } },
-        );
-        if (!live) return;
-        const nextState = document.workspaceOcr?.state;
-        setPreview((current) => {
-          if (!current || current.document.id !== documentId) return current;
-          if (
-            current.document.workspaceOcr?.state === nextState &&
-            current.document.status === document.status &&
-            current.document.extraction?.status === document.extraction?.status
-          ) return current;
-          return { ...current, document };
-        });
-        if (nextState === "COMPLETED") {
-          setWorkspaceSearchRefresh((value) => value + 1);
-        }
-      } catch {
-        // Keep polling the persisted job state through transient network errors.
+  useWorkspaceDocumentRefresh<DocumentInfo>({
+    workspaceId,
+    documentId: preview?.document.id,
+    page: previewPage,
+    ocrState: preview?.document.workspaceOcr?.state,
+    onRefresh(document) {
+      const nextState = document.workspaceOcr?.state;
+      if (nextState === "COMPLETED" && preview?.document.workspaceOcr?.state !== "COMPLETED") {
+        setWorkspaceSearchRefresh((value) => value + 1);
       }
-      if (live) timer = setTimeout(() => void refreshStatus(), 1500);
-    };
-    timer = setTimeout(() => void refreshStatus(), 1500);
-    return () => {
-      live = false;
-      clearTimeout(timer);
-    };
-  }, [workspaceId, preview?.document.id, preview?.document.workspaceOcr?.state, previewPage]);
+      setPreview((current) => {
+        if (!current || current.document.id !== document.id) return current;
+        if (current.document.workspaceOcr?.state === nextState &&
+            current.document.status === document.status &&
+            current.document.extraction?.status === document.extraction?.status) return current;
+        return { ...current, document };
+      });
+    },
+    onUnavailable(cause) {
+      setPreview(null);
+      setSearchPage(null);
+      setNamePage(null);
+      setWorkspaceListPage(null);
+      setSearchError(safeError(cause));
+      setResultsAnnouncement("Se cerró la vista previa.");
+      navigate({ selected: null, match: null }, true);
+    },
+  });
 
   const setSelection = useCallback(
     (documentId: string | null, matchOrdinal?: number) => {

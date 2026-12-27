@@ -458,6 +458,14 @@ test('a Juzgado viewer loses inherited access to the same document URL after rev
       'LECTOR', 'VIEWER con permiso revocado', await page.request.get(metadata + operation,
         operation === '/matches' ? { params: { q: term } } : undefined), [404]);
   }
+  const recheck = page.waitForResponse((response) =>
+    new URL(response.url()).pathname === metadata && response.request().method() === 'GET',
+  );
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  expect((await recheck).status()).toBe(404);
+  await expect(page.getByRole('alert').filter({ hasText: 'no tenés acceso' })).toBeVisible();
+  await expect(page.getByLabel('Texto extraído del documento')).toHaveCount(0);
+  await expect(page.getByText(term, { exact: false })).toHaveCount(0);
   const denied = page.waitForResponse((response) =>
     new URL(response.url()).pathname === metadata && response.request().method() === 'GET',
   );

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import dynamic from "@/lib/router-compat"
 import { Link } from "@/lib/router-compat";
 import { useParams, useSearchParams } from "@/lib/router-compat";
+import { lostDocumentAccess, useWorkspaceDocumentRefresh } from "@/lib/use-workspace-document-refresh";
 import { api, ApiError } from "@/lib/api";
 import { downloadBlob } from "@/lib/utils";
 import { clampPdfPage, parsePdfPageParam } from "@/lib/pdf-page";
@@ -118,6 +119,27 @@ function workspaceOcrError(cause: unknown) {
 
 export default function WorkspaceDocumentViewer() {
   const params = useParams<{ workspaceId: string; id: string }>();
+  return <DocumentSession key={`${params.workspaceId}/${params.id}`} />;
+}
+
+function DocumentSession() {
+  const [unavailable, setUnavailable] = useState("");
+  const close = useCallback((cause: unknown) => {
+    setUnavailable(viewerError(cause, "No pudimos comprobar el acceso. Revisá tu conexión y volvé a abrir el documento."));
+  }, []);
+  if (unavailable) {
+    return (
+      <>
+        <Link href="/spaces">← Volver a los documentos</Link>
+        <p className={styles.viewerError} role="alert">{unavailable}</p>
+      </>
+    );
+  }
+  return <OpenDocument onUnavailable={close} />;
+}
+
+function OpenDocument({ onUnavailable }: { onUnavailable: (cause: unknown) => void }) {
+  const params = useParams<{ workspaceId: string; id: string }>();
   const searchParams = useSearchParams();
   const initialQuery = searchParams.get("q") ?? "";
   const workspaceName = searchParams.get("workspaceName");
@@ -184,40 +206,23 @@ export default function WorkspaceDocumentViewer() {
         }
       })
       .catch((cause: unknown) => {
-        if (alive)
-          setError(viewerError(cause, "No se pudo abrir este documento."));
+        if (!alive) return;
+        if (lostDocumentAccess(cause)) return onUnavailable(cause);
+        setError(viewerError(cause, "No se pudo abrir este documento."));
       });
     return () => {
       alive = false;
     };
-  }, [params.workspaceId, params.id, page]);
+  }, [params.workspaceId, params.id, page, onUnavailable]);
 
-  useEffect(() => {
-    if (
-      !ocrDocumentId ||
-      (ocrState !== "PENDING" && ocrState !== "PROCESSING")
-    ) return;
-
-    let alive = true;
-    let timer: ReturnType<typeof setTimeout>;
-    const refreshStatus = async () => {
-      try {
-        const next = await api.get<DocumentInfo>(
-          `/workspaces/${params.workspaceId}/documents/${params.id}`,
-          { query: { pageNumber: page } },
-        );
-        if (alive) setDocument(next);
-      } catch {
-        // Keep polling through transient network errors.
-      }
-      if (alive) timer = setTimeout(() => void refreshStatus(), 1500);
-    };
-    timer = setTimeout(() => void refreshStatus(), 1500);
-    return () => {
-      alive = false;
-      clearTimeout(timer);
-    };
-  }, [ocrDocumentId, ocrState, params.workspaceId, params.id, page]);
+  useWorkspaceDocumentRefresh<DocumentInfo>({
+    workspaceId: params.workspaceId,
+    documentId: ocrDocumentId,
+    page,
+    ocrState,
+    onRefresh: setDocument,
+    onUnavailable,
+  });
 
   useEffect(() => {
     let alive = true;
@@ -231,14 +236,15 @@ export default function WorkspaceDocumentViewer() {
         setPdf(objectUrl);
       })
       .catch((cause: unknown) => {
-        if (alive)
-          setError(viewerError(cause, "No se pudo abrir este documento."));
+        if (!alive) return;
+        if (lostDocumentAccess(cause)) return onUnavailable(cause);
+        setError(viewerError(cause, "No se pudo abrir este documento."));
       });
     return () => {
       alive = false;
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
-  }, [params.workspaceId, params.id]);
+  }, [params.workspaceId, params.id, onUnavailable]);
 
   const findMatches = useCallback(async () => {
     if (!query.trim()) {
@@ -260,9 +266,10 @@ export default function WorkspaceDocumentViewer() {
       setActive(nextIndex);
       if (data.matches[nextIndex]) setPage(data.matches[nextIndex].page);
     } catch (cause) {
+      if (lostDocumentAccess(cause)) return onUnavailable(cause);
       setError(viewerError(cause, "No se pudo buscar dentro del documento."));
     }
-  }, [params.id, params.workspaceId, query, searchParams]);
+  }, [params.id, params.workspaceId, query, searchParams, onUnavailable]);
   async function downloadPdf() {
     try {
       const blob = await api.download(
@@ -270,6 +277,7 @@ export default function WorkspaceDocumentViewer() {
       );
       downloadBlob(blob, document?.file?.filename ?? "documento");
     } catch (cause) {
+      if (lostDocumentAccess(cause)) return onUnavailable(cause);
       setError(viewerError(cause, "No se pudo descargar este documento."));
     }
   }
@@ -297,6 +305,7 @@ export default function WorkspaceDocumentViewer() {
       } : current);
       setOcrConfirming(false);
     } catch (cause) {
+      if (cause instanceof ApiError && [401, 404].includes(cause.status)) return onUnavailable(cause);
       setOcrActionError(workspaceOcrError(cause));
     } finally {
       setOcrSubmitting(false);
