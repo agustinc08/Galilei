@@ -104,7 +104,7 @@ addition=server/prisma/migrations/20261227133000_document_maintenance/migration.
 [[ "$(git -C "$repo" rev-parse HEAD:server/prisma/schema.prisma)" == 0e5842f703ab762b0f5cf50494b3b607ac44eccc ]]
 [[ "$(git -C "$repo" rev-parse HEAD:"$addition")" == c8cf1888ca85a0f313f0034b6353ed3d6ae38978 ]]
 [[ "$(git -C "$repo" diff --name-status "$base" HEAD -- server/prisma/migrations)" == $(printf 'A\t%s' "$addition") ]]
-git -C "$repo" diff --exit-code "$base" HEAD -- server/prisma/migrations ":(exclude)$addition"
+git -C "$repo" diff --exit-code "$base" HEAD -- pnpm-lock.yaml server/prisma/migrations ":(exclude)$addition"
 previous="$drill/previous-app"
 mkdir "$previous"
 git -C "$repo" archive --format=tar "$base" | tar -xf - -C "$previous"
