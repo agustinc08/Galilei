@@ -233,6 +233,11 @@ test.describe('public Search and Viewer journey @public @responsive @search @vie
       expect(pdfResponse.headers()['content-type']).toContain('application/pdf');
       expect(await pdfResponse.request().headerValue('authorization')).toBeNull();
       await expect(page.getByRole('heading', { name: 'Pérez c/ Gutiérrez s/ daños', exact: true })).toBeVisible();
+      if (viewport.width <= 640) {
+        const toggle = page.getByRole('button', { name: 'Mostrar panel', exact: true });
+        await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+        await toggle.click();
+      }
       await expect(page.getByText('No hay citas verificadas entre fallos publicados para mostrar.', { exact: true })).toBeVisible();
       await expect(page.getByRole('button', { name: 'Ocultar panel', exact: true })).toBeVisible();
       await expect(page.getByLabel('Página')).toBeVisible();

@@ -880,7 +880,16 @@ test.describe('connected case file', () => {
           if (name === 'corpus-detalle') {
             await expect.soft(page.getByText('La revisión no está disponible para este documento.')).toBeVisible();
           }
+          if (['consulta-documento', 'sentencia-documento', 'fallo-publico'].includes(name)) {
+            const viewer = page.getByRole('region', { name: 'Visor del documento' });
+            await expect.soft(viewer).toBeVisible();
+            expect.soft((await viewer.boundingBox())?.height ?? 0).toBeGreaterThan(320);
+            const panel = page.getByRole('button', { name: width <= 640 ? 'Mostrar panel' : 'Ocultar panel', exact: true });
+            await expect.soft(panel).toHaveAttribute('aria-expanded', String(width > 640));
+          }
           if (name === 'sala-documento') {
+            await expect.soft(page.getByRole('complementary', { name: 'Fallos seleccionados para evolución' })).toHaveCount(0);
+            expect.soft(await page.evaluate(() => JSON.parse(sessionStorage.getItem('galilei.public-evolution-selection.v1') ?? '[]') as unknown[])).toHaveLength(2);
             await expect.soft(page.getByLabel('Texto extraído del documento')).toContainText('responsabilidad civil');
           }
         }

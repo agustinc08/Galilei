@@ -1100,7 +1100,7 @@ test('public Search results can be added to the compact evolution tray', async (
   await expect(addButton).toBeVisible();
   await addButton.click();
   await expect(page.getByRole('complementary', { name: 'Fallos seleccionados para evolución' })).toContainText('1 de 50 fallos');
-  await expect(page.getByRole('button', { name: 'Abrir evolución' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Abrir evolución' })).toBeVisible();
 });
 
 test('evolution workspace orders dates, separates undated cases and shows only directed verified evidence', async ({ page }) => {

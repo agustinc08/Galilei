@@ -1,8 +1,9 @@
 'use client';
 
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { Link } from "@/lib/router-compat";
 import { Button } from '@/components/ui/Button';
+import ui from '@/components/ui/ui.module.css';
 import styles from './documento.module.css';
 
 type Props = {
@@ -26,7 +27,10 @@ export function DocumentoViewerLayout({
   sidePanel,
   viewer,
 }: Props) {
-  const [panelOpen, setPanelOpen] = useState(true);
+  const panelId = useId();
+  const [panelOpen, setPanelOpen] = useState(
+    () => typeof window === 'undefined' || !window.matchMedia?.('(max-width: 640px)').matches,
+  );
 
   return (
     <div
@@ -40,11 +44,13 @@ export function DocumentoViewerLayout({
           {subtitle ? <p>{subtitle}</p> : null}
         </div>
         <div className={styles.topbarActions}>
-          <Link href={backHref}>
-            <Button variant="secondary">{backLabel}</Button>
+          <Link className={`${ui.button} ${ui.secondary}`} href={backHref}>
+            {backLabel}
           </Link>
           <Button
             variant="secondary"
+            aria-controls={panelId}
+            aria-expanded={panelOpen}
             onClick={() => setPanelOpen((current) => !current)}
           >
             {panelOpen ? 'Ocultar panel' : 'Mostrar panel'}
@@ -53,10 +59,10 @@ export function DocumentoViewerLayout({
       </header>
 
       <div className={panelOpen ? styles.body : `${styles.body} ${styles.bodyPanelClosed}`}>
-        <aside className={panelOpen ? styles.sidePanel : styles.sidePanelHidden}>
+        <aside id={panelId} className={panelOpen ? styles.sidePanel : styles.sidePanelHidden}>
           {sidePanel}
         </aside>
-        <section className={styles.viewerArea}>{viewer}</section>
+        <section className={styles.viewerArea} aria-label="Visor del documento">{viewer}</section>
       </div>
     </div>
   );

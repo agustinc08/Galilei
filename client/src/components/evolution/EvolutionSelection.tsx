@@ -10,6 +10,7 @@ import {
 } from 'react';
 import { Link, usePathname, useRouter, useSearchParams } from '@/lib/router-compat';
 import { Button } from '@/components/ui/Button';
+import ui from '@/components/ui/ui.module.css';
 import { publicEvolutionHref } from '@/lib/evolution-utils';
 import styles from './evolution-selection.module.css';
 
@@ -109,12 +110,17 @@ export function EvolutionSelectionProvider({ children }: { children: React.React
     if (pathname === '/evolucion') router.replace('/evolucion');
   }, [pathname, router]);
 
+  // Keep the selection for the research journey without covering a reader,
+  // private documents, printouts, sign-in or administration.
+  const showTray = /^\/(consulta|colecciones|favoritos|comparar|evolucion)(?:\/|$)/u.test(pathname)
+    && !/\/(documento|imprimir|ficha)\/?$/u.test(pathname);
+
   const value = useMemo(() => ({ items, message, toggle, replace, clear }), [items, message, toggle, replace, clear]);
 
   return (
     <EvolutionSelectionContext.Provider value={value}>
       {children}
-      {items.length > 0 ? (
+      {showTray && items.length > 0 ? (
         <aside className={styles.tray} aria-label="Fallos seleccionados para evolución">
           <div className={styles.summary}>
             <strong>Evolución jurisprudencial</strong>
@@ -134,8 +140,8 @@ export function EvolutionSelectionProvider({ children }: { children: React.React
           <div className={styles.actions}>
             {message ? <span role="status" className={styles.message}>{message}</span> : null}
             <Button variant="ghost" onClick={clear}>Vaciar</Button>
-            <Link href={publicEvolutionHref(items.map((item) => item.slug))} state={{ evolutionReturnTo: returnTo }}>
-              <Button variant="secondary">Abrir evolución</Button>
+            <Link className={`${ui.button} ${ui.secondary}`} href={publicEvolutionHref(items.map((item) => item.slug))} state={{ evolutionReturnTo: returnTo }}>
+              Abrir evolución
             </Link>
           </div>
         </aside>
