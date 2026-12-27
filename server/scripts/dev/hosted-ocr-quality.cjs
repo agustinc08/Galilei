@@ -129,4 +129,4 @@ async function measure(root) {
   assert.deepEqual(fs.readdirSync(temp), []);
   return samples;
 }
-module.exports = { errorRate, measure, scanned };
+module.exports = { errorRate, measure, scanned, pdf, lines };

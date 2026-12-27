@@ -222,7 +222,15 @@ module.exports = async function documents({ run, get, post, patch, call, server,
   await db.connect();
   const volumes = [];
   try {
-    for (const count of [1, 10, 20, 50, 100]) {
+    for (const count of [1, 10, 20, 50, 100, 500]) {
+      if (count > 100) {
+        const { bavail, bsize } = fs.statfsSync(out);
+        if (process.memoryUsage.rss() >= 1024 ** 3 || require('node:os').freemem() < 1024 ** 3 ||
+          bavail * bsize < 2 * 1024 ** 3 || volumes.at(-1).ms > 10000) {
+          console.log('HOSTED_DOCUMENT_BATCH_STOP=resource_guard');
+          break;
+        }
+      }
       const items = Array.from({ length: count }, (_, i) =>
         entry('Resolución año ' + count + ' Nº ' + i + '.txt', 'Prueba sintética de lote ' + count + ' índice ' + i));
       const started = performance.now();

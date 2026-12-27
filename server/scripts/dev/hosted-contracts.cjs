@@ -69,7 +69,7 @@ async function main() {
       } catch (error) {
         // Do not serialize response bodies, request arguments, headers, or tokens.
         failures.push(name);
-        console.error('CONTRACT_FAILURE', name, error.code ?? error.name, error.stack?.split('\n').find((s) => s.includes('hosted-contracts.cjs:')));
+        console.error('CONTRACT_FAILURE', name, error.code ?? error.name, error.stack?.split('\n').find((s) => /hosted-.*cjs:/u.test(s)));
       }
     };
     const call = async (key, role, status, opts = {}) => {
@@ -301,6 +301,9 @@ async function main() {
         },
       });
     });
+    await run('ingestion fixtures', () => require('./hosted-ingestion-cases.cjs')({
+      run, get, post, patch, call,
+    }));
     await run('curation fixtures', () => require('./hosted-curation-cases.cjs')({
       prisma: app.get(require('../../dist/src/prisma/prisma.service').PrismaService),
       run, get, post, patch, remove, call,
@@ -311,6 +314,7 @@ async function main() {
     await run('editorial workflow', () => require('./hosted-editorial-cases.cjs')({
       run, get, post, patch, remove, call,
     }));
+    await run('capacity fixture', () => require('./hosted-user-capacity.cjs')({ server, tokens, root }));
     await run('logout', async () => {
       await post('auth/logout', admin, {});
       await call('GET /api/auth/me', admin, 401, { deny: true, state: 'logged out' });
