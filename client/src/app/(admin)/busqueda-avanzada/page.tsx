@@ -139,19 +139,39 @@ export default function BusquedaAvanzadaPage() {
     ? (corpusOnlySearch ? Math.max(1, Math.ceil(displayedTotal / displayedPageSize)) : (result?.meta.pageCount ?? 1))
     : (result?.meta.page ?? 1) + (displayedHasMore ? 1 : 0);
 
+  const requestId = useRef(0);
+  const [formRevision, setFormRevision] = useState(0);
+
+  function clearResults() {
+    requestId.current++;
+    clearSearchHistoryState();
+    setResult(null);
+    setError(null);
+    setFeedback(null);
+    setIsLoading(false);
+  }
+
+  function selectTaxonomy(key: 'digestoCollectionId' | 'digestoTopicId' | 'digestoTagId', value: string) {
+    clearResults();
+    setFilters(current => ({ ...current, [key]: value, page: 1 }));
+  }
+
   const load = useCallback(async (nextFilters = filters) => {
+    const id = ++requestId.current;
     saveSearchHistoryState(nextFilters);
+    setResult(null);
     setIsLoading(true);
     setError(null);
     try {
       const response = await api.get<AdvancedResponse>('/busqueda/avanzada', {
         query: limpiarFiltrosBusqueda(nextFilters),
       });
-      setResult(response);
+      if (requestId.current === id) setResult(response);
     } catch (loadError) {
+      if (requestId.current !== id) return;
       setError(loadError instanceof Error ? loadError.message : 'No se pudo ejecutar la búsqueda.');
     } finally {
-      setIsLoading(false);
+      if (requestId.current === id) setIsLoading(false);
     }
   }, [filters]);
 
@@ -202,7 +222,7 @@ export default function BusquedaAvanzadaPage() {
           const corpus=event.target.value==='CORPUS';
           setFilters(current=>({...current,fuenteDocumental:corpus?'CORPUS':undefined,page:1,
             ...(!corpus?{digestoCollectionId:'',digestoTopicId:'',digestoTagId:''}:{})}));
-          setResult(null);
+          clearResults();
         }}>
           <option value="SENTENCIAS">Sentencias</option>
           <option value="CORPUS">Corpus general</option>
@@ -210,6 +230,7 @@ export default function BusquedaAvanzadaPage() {
       </Card>
 
       <BusquedaJurisprudenciaForm
+        key={formRevision}
         modo="admin"
         valoresIniciales={filters}
         temas={[]}
@@ -222,9 +243,9 @@ export default function BusquedaAvanzadaPage() {
           void load(next);
         }}
         onLimpiar={() => {
-          clearSearchHistoryState();
+          clearResults();
           setFilters(defaultFilters);
-          setResult(null);
+          setFormRevision(value => value + 1);
         }}
         onGuardarBusqueda={canAdministerSearch ? () => void saveSearch() : undefined}
         onExportar={canExportAdvancedSearch ? exportResults : undefined}
@@ -235,17 +256,17 @@ export default function BusquedaAvanzadaPage() {
 
       <Card>
         <label htmlFor="digestoCollectionId">Colección Digesto</label>{' '}
-        <select id="digestoCollectionId" value={filters.digestoCollectionId ?? ''} onChange={(event) => setFilters((current) => ({ ...current, digestoCollectionId: event.target.value, page: 1 }))}>
+        <select id="digestoCollectionId" value={filters.digestoCollectionId ?? ''} onChange={(event) => selectTaxonomy('digestoCollectionId', event.target.value)}>
           <option value="">Todas las colecciones</option>
           {collections.map((collection) => <option key={collection.id} value={collection.id}>{collection.name}{collection._count ? ` (${collection._count.memberships})` : ''}</option>)}
         </select>
         {' '}<label htmlFor="digestoTopicId">Tema Digesto</label>{' '}
-        <select id="digestoTopicId" value={filters.digestoTopicId ?? ''} onChange={(event) => setFilters((current) => ({ ...current, digestoTopicId: event.target.value, page: 1 }))}>
+        <select id="digestoTopicId" value={filters.digestoTopicId ?? ''} onChange={(event) => selectTaxonomy('digestoTopicId', event.target.value)}>
           <option value="">Todos los temas</option>
           {topics.map((topic) => <option key={topic.id} value={topic.id}>{topic.name}</option>)}
         </select>
         {' '}<label htmlFor="digestoTagId">Etiqueta Digesto</label>{' '}
-        <select id="digestoTagId" value={filters.digestoTagId ?? ''} onChange={(event) => setFilters((current) => ({ ...current, digestoTagId: event.target.value, page: 1 }))}>
+        <select id="digestoTagId" value={filters.digestoTagId ?? ''} onChange={(event) => selectTaxonomy('digestoTagId', event.target.value)}>
           <option value="">Todas las etiquetas</option>
           {tags.map((tag) => <option key={tag.id} value={tag.id}>{tag.name}</option>)}
         </select>

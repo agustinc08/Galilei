@@ -1318,3 +1318,36 @@ test('collection export shows a safe error when the download fails', async ({ pa
   await expect(page.getByRole('alert')).toContainText('No se pudo exportar la colección');
   await expect(page.getByText('internal error')).toHaveCount(0);
 });
+
+test('delayed Corpus search cannot replace the selected source after switching or clearing filters', async ({page}) => {
+  await installApiMocks(page, true, 'JURISPRUDENCIA', { pageAwareCorpusResult: true });
+  await page.goto('/busqueda-avanzada');
+  const source=page.locator('#search-source');
+  const query=page.getByLabel('Buscar jurisprudencia');
+  const search=page.getByRole('button',{name:'Buscar',exact:true});
+  const results=page.getByRole('region',{name:'Documentos del Corpus'});
+  for(const action of ['switch','clear']){
+    await source.selectOption('CORPUS');
+    await query.fill('sentencia de prueba');
+    let release!:()=>void;
+    const gate=new Promise<void>(resolve=>{release=resolve});
+    const path=/\/api\/busqueda\/avanzada\?/;
+    await page.route(path,async route=>{await gate;await route.fallback()},{times:1});
+    const pending=page.waitForRequest(path);
+    const done=page.waitForResponse(path);
+    await search.click();
+    try {
+      expect(new URL((await pending).url()).searchParams.get('fuenteDocumental')).toBe('CORPUS');
+      if(action==='switch')await source.selectOption('SENTENCIAS');
+      else await page.getByRole('button',{name:'Limpiar filtros',exact:true}).click();
+    } finally {release();}
+    const response=await done;
+    expect(response.status()).toBe(200);
+    await response.finished();
+    await expect(page.getByText('Buscando...', {exact:true})).toHaveCount(0);
+    await expect(source).toHaveValue('SENTENCIAS');
+    await expect.soft(results).toHaveCount(0);
+    await expect.soft(query).toHaveValue(action==='switch'?'sentencia de prueba':'');
+    expect.soft(await page.evaluate(()=>window.history.state?.__bjcAdvancedSearchFilters)).toBeUndefined();
+  }
+});
