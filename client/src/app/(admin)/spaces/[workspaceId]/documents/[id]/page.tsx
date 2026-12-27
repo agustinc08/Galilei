@@ -40,7 +40,7 @@ type DocumentInfo = {
     searchable: boolean;
     failureMessage?: string;
   };
-  selectedPage?: { pageNumber: number; text: string; textKind?: 'NATIVE' | 'OCR' };
+  selectedPage?: { pageNumber: number; text: string; textKind?: 'NATIVE' | 'OCR'; ocrConfidence?: number | null };
 };
 type Matches = {
   total: number;
@@ -508,6 +508,14 @@ function OpenDocument({ onUnavailable }: { onUnavailable: (cause: unknown) => vo
           <>
           {document?.selectedPage?.textKind === 'OCR' && (
             <p role="status">Texto reconocido automáticamente. La navegación está disponible; el resaltado visual no está disponible para texto reconocido.</p>
+          )}
+          {document?.selectedPage?.textKind === 'OCR' && (
+            <p className={styles.workspaceOcrStatus}>
+              {typeof document.selectedPage.ocrConfidence === 'number' && Number.isFinite(document.selectedPage.ocrConfidence)
+                ? 'Confianza del motor en esta página: ' + document.selectedPage.ocrConfidence.toLocaleString('es-AR', { maximumFractionDigits: 1 }) + ' sobre 100. '
+                : ''}
+              Antes de citar, cotejá el texto, las fechas y el número de expediente con el PDF original.
+            </p>
           )}
           {useOriginalPdfViewer ? (
             <iframe

@@ -87,7 +87,7 @@ async function mountWorkspaceOcr(page, role, options = {}) {
           failureMessage: state.ocr === 'ERROR' ? options.failureMessage : undefined,
         },
         selectedPage: completed
-          ? { pageNumber: 1, text: 'Frase OCR QA exclusiva de la Sala', textKind: 'OCR' }
+          ? { pageNumber: 1, text: 'Frase OCR QA exclusiva de la Sala', textKind: 'OCR', ocrConfidence: 45.63 }
           : undefined,
       });
     }
@@ -240,6 +240,7 @@ test('full viewer offers retry only for retryable OCR errors and eligible roles 
 
 test('full viewer does not offer OCR again after recognition completes @workspace-ocr @workspace', async ({ page }) => {
   await mountWorkspaceOcr(page, 'EDITOR', { fullViewer: true, initialOcr: 'COMPLETED' });
+  await expect(page.getByText(/Confianza del motor en esta página: 45,6 sobre 100.*Antes de citar.*PDF original/u)).toBeVisible();
   await expect(page.getByRole('status').filter({ hasText: 'Listo para buscar dentro de este documento' })).toBeVisible();
   await expect(page.getByRole('button', { name: /Reconocer texto|Iniciar OCR|Reintentar OCR/u })).toHaveCount(0);
 });
