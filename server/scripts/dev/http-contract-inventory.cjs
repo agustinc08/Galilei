@@ -3,6 +3,7 @@ const { readFileSync, readdirSync } = require('node:fs');
 const path = require('node:path');
 const ts = require('typescript');
 
+const { policy, preserved } = require('./preservation-contract.cjs');
 const project = path.resolve(__dirname, '../..');
 const source = path.join(project, 'src');
 const http = new Set(['Get', 'Post', 'Put', 'Patch', 'Delete', 'Options', 'Head', 'All']);
@@ -105,7 +106,11 @@ function routeInventory() {
             return result;
           });
           const operation = openApi?.paths?.[url]?.[verb.toLowerCase()];
+          const extension = metadata.get('ApiExtension');
+          const policyId = extension?.[0]?.text === 'x-galilei-contract' ? literalPath(extension[1]) : null;
           routes.push({
+            policy: policyId,
+            runtimePolicy: operation?.['x-galilei-contract'] ?? null,
             method: verb.toUpperCase(),
             url,
             handler: `${declaration.name?.text}.${method.name.getText(tree)}`,
@@ -155,14 +160,15 @@ function routeInventory() {
       const acl = (kind === 'e2e-real' || fullApplication) && id.startsWith('ACL-') && Boolean(role);
       const permission = acl ? observed.permission ??
         ([401, 403, 404].includes(code) ? 'DENY' : code < 300 ? 'ALLOW' : null) : null;
-      if (permission !== null && !['ALLOW', 'DENY'].includes(permission)) throw new Error(`Permiso inválido: ${id}`);
-      const scenario = permission === 'DENY' ? 'authorization-denied' : permission === 'ALLOW' ? 'authorization-allowed' :
-        code === 501 ? 'unsupported-contract' :
+      if (permission !== null && !['ALLOW', 'DENY', 'REACH_POLICY'].includes(permission)) throw new Error(`Permiso inválido: ${id}`);
+      const scenario = permission === 'REACH_POLICY' ? 'preservation-policy' : permission === 'DENY' ? 'authorization-denied' : permission === 'ALLOW' ? 'authorization-allowed' :
+        code === 409 ? 'state-conflict' : code === 501 ? 'unsupported-contract' :
           code >= 500 ? 'controlled-dependency' : code >= 400 ? 'negative-contract' : 'positive-contract';
       const evidence = {
         id, sha, method, route: route?.url ?? null, suite, test, kind, environment, scenario,
         role: role ?? null, membership: membership ?? null, resource: route?.handler ?? null,
         resourceState: observed.resourceState ?? null, permission, expected, observed: code, result: 'PASS',
+        ...(observed.preservation ? { preservation: observed.preservation } : {}),
         artifact: 'galilei-http-contract-inventory',
       };
       if (route) route.executedCases.push(evidence);
@@ -173,29 +179,36 @@ function routeInventory() {
     for (const route of routes) {
       route.coverage = measureCoverage(route);
     }
-    const missing = (predicate) => routes.filter((route) => predicate(route.coverage, route)).length;
-    const summary = {
-      inventoryMatch: Boolean(openApi) && onlyInOpenApi.length === 0 && routes.every((route) => route.inRuntimeOpenApi),
-      totalOperations: routes.length,
-      observedOperations: missing((c) => c.realHttp),
-      withoutRealHttp: missing((c) => !c.realHttp),
-      withoutPositiveHttp: missing((c) => !c.positiveHttp),
-      withoutValidationEvidence: missing((c) => c.validationRequired && !c.validationEvidence),
-      negativeHttpOperations: missing((c) => c.negativeHttp),
-      protectedOperations: missing((c) => c.authorization !== 'NO_APLICABLE'),
-      protectedWithObservedAcl: missing((c) => c.authorization === 'OBSERVED'),
-      withoutNegativeAcl: missing((c) => c.authorization !== 'NO_APLICABLE' && !c.negativeAcl),
-      sessionDenials: missing((c) => c.sessionDenied),
-      authenticatedDenials: missing((c) => c.authenticatedDenied),
-      protectedWithoutAllow: missing((c) => c.authorization !== 'NO_APLICABLE' && !c.authorized),
-      conflictingAuthorization: missing((_, r) => r.public && r.roles.length > 0),
-      notApplicableAuthorization: missing((c) => c.authorization === 'NO_APLICABLE'),
-      unmappedCases: unmapped.length,
-      ...measureRolePairs(routes),
-    };
+    const summary = summarize(routes, Boolean(openApi), onlyInOpenApi, unmapped);
     return { sha, controllerFiles: controllers.length, summary, onlyInOpenApi, routes, unmapped };
   }
   return { controllerFiles: controllers.length, routes, onlyInOpenApi };
+}
+
+function summarize(routes, hasOpenApi, onlyInOpenApi, unmapped) {
+  const missing = (predicate) => routes.filter((route) => predicate(route.coverage, route)).length;
+  return {
+    inventoryMatch: hasOpenApi && onlyInOpenApi.length === 0 && routes.every((route) => route.inRuntimeOpenApi),
+    totalOperations: routes.length,
+    observedOperations: missing((c) => c.realHttp),
+    withoutRealHttp: missing((c) => !c.realHttp),
+    withoutSatisfiedContract: missing(c => !c.contractSatisfied),
+    preservationPolicies: missing((_,r) => r.policy === policy),
+    preservationVerified: missing(c => c.preserved),
+    withoutPositiveHttp: missing((c) => !c.positiveHttp),
+    withoutValidationEvidence: missing((c) => c.validationRequired && !c.validationEvidence),
+    negativeHttpOperations: missing((c) => c.negativeHttp),
+    protectedOperations: missing((c) => c.authorization !== 'NO_APLICABLE'),
+    protectedWithObservedAcl: missing((c) => c.authorization === 'OBSERVED'),
+    withoutNegativeAcl: missing((c) => c.authorization !== 'NO_APLICABLE' && !c.negativeAcl),
+    sessionDenials: missing((c) => c.sessionDenied),
+    authenticatedDenials: missing((c) => c.authenticatedDenied),
+    protectedWithoutAllow: missing((c) => c.authorization !== 'NO_APLICABLE' && !c.authorized),
+    conflictingAuthorization: missing((_, r) => r.public && r.roles.length > 0),
+    notApplicableAuthorization: missing((c) => c.authorization === 'NO_APLICABLE'),
+    unmappedCases: unmapped.length,
+    ...measureRolePairs(routes),
+  };
 }
 
 function fullCases(route) {
@@ -220,7 +233,7 @@ function measureRolePairs(routes) {
       throw new Error('Rol sin valor literal.');
     return ['ROLES.' + property.name.getText(tree), property.initializer.text];
   }));
-  const counts = { roleAllowsRequired: 0, roleAllowsObserved: 0, roleExclusionsRequired: 0, roleExclusionsObserved: 0 };
+  const counts = { roleAllowsRequired: 0, roleAllowsObserved: 0, roleContractsObserved: 0, roleExclusionsRequired: 0, roleExclusionsObserved: 0 };
   for (const route of routes) {
     if (route.public) continue;
     if (route.roles.some((role) => !names.has(role))) throw new Error('Rol desconocido en ' + route.handler);
@@ -228,8 +241,9 @@ function measureRolePairs(routes) {
     for (const [key, role] of names) {
       if (route.roles.length === 0 || route.roles.includes(key)) {
         counts.roleAllowsRequired++;
-        if (cases.some((e) => e.role === role && e.permission === 'ALLOW' && e.observed >= 200 && e.observed < 300))
-          counts.roleAllowsObserved++;
+        const positive = cases.some(e => e.role === role && e.permission === 'ALLOW' && e.observed >= 200 && e.observed < 300);
+        if (positive) counts.roleAllowsObserved++;
+        if (positive || (route.coverage.preserved && role === 'ADMIN')) counts.roleContractsObserved++;
       } else {
         // A hidden resource or expired session does not prove that the global role check ran.
         counts.roleExclusionsRequired++;
@@ -246,13 +260,17 @@ function measureCoverage(route) {
   const acl = real.filter((entry) =>
     entry.scenario?.startsWith('authorization-'));
   const has = (entries, check) => entries.some((entry) => check(entry.observed, entry));
+  const positiveHttp = has(real, (code, entry) => code >= 200 && code < 300 && entry.permission !== 'DENY');
+  const proof = preserved(route,real);
   return {
     realHttp: real.length !== 0,
-    positiveHttp: has(real, (code, entry) => code >= 200 && code < 300 && entry.permission !== 'DENY'),
+    positiveHttp,
+    preserved: proof,
+    contractSatisfied: route.policy || route.runtimePolicy ? proof : positiveHttp,
     negativeHttp: has(real, (code) => code >= 400),
     validationRequired: route.inputs.length > 0,
     validationEvidence: has(real, (code, entry) =>
-      [400, 404, 409, 413, 416, 429].includes(code) && entry.scenario !== 'authorization-denied'),
+      [400, 404, 409, 413, 416, 429].includes(code) && (!route.policy || code === 400) && entry.scenario !== 'authorization-denied'),
     authorization: route.public && !route.roles.length ? 'NO_APLICABLE' : acl.length ? 'OBSERVED' : 'MISSING',
     authorizationReason: route.public && !route.roles.length ? 'La operación declara acceso público y carece de un requisito de rol.' : null,
     negativeAcl: acl.some((entry) => entry.permission === 'DENY'),
@@ -268,13 +286,13 @@ if (inputs.has('--check-coverage')) {
   const catalog = new Map(routeInventory().routes.map(r => [r.method + ' ' + r.url, r]));
   const identifiers = new Set();
   const { sha, summary, routes, unmapped, onlyInOpenApi } = inputs.get('--check-coverage');
-  const gaps = ['withoutRealHttp', 'withoutPositiveHttp', 'withoutValidationEvidence',
-    'withoutNegativeAcl', 'protectedWithoutAllow', 'unmappedCases', 'conflictingAuthorization'];
+  const gaps = ['withoutRealHttp', 'withoutSatisfiedContract', 'withoutValidationEvidence',
+    'withoutNegativeAcl', 'unmappedCases', 'conflictingAuthorization'];
   const inconsistent = (r) => {
     if (!r || !Array.isArray(r.executedCases) || !r.executedCases.length || !r.inRuntimeOpenApi) return true;
     const key = r.method + ' ' + r.url;
     const expected = catalog.get(key);
-    if (!expected || r.public !== expected.public || !isDeepStrictEqual(r.inputs, expected.inputs) ||
+    if (!expected || r.handler !== expected.handler || r.source !== expected.source || r.policy !== expected.policy || r.public !== expected.public || !isDeepStrictEqual(r.inputs, expected.inputs) ||
         !isDeepStrictEqual(r.roles, expected.roles)) return true;
     catalog.delete(key);
     for (const e of r.executedCases) {
@@ -282,6 +300,10 @@ if (inputs.has('--check-coverage')) {
           e.sha !== sha || e.result !== 'PASS' || !Number.isInteger(e.observed) ||
           !Array.isArray(e.expected) || !e.expected.includes(e.observed)) return true;
       identifiers.add(e.id);
+      if (e.permission !== null && (!['DENY','ALLOW','REACH_POLICY'].includes(e.permission) ||
+          !e.id.startsWith('ACL-') || !e.role)) return true;
+      if ((e.permission === 'REACH_POLICY' || e.preservation) &&
+          (!r.policy || e.observed !== 409 || e.role !== 'ADMIN' || !fullCases(r).includes(e))) return true;
       if (e.permission === 'ALLOW' && (e.observed < 200 || e.observed >= 300 || !e.role)) return true;
       // A list can correctly return 200 while withholding a resource. This
       // scoped negative must never supply a positive permission or a 401.
@@ -300,12 +322,17 @@ if (inputs.has('--check-coverage')) {
       routes.length !== summary.observedOperations || summary.protectedOperations !== routes.filter((r) => !r.public).length ||
       summary.sessionDenials !== summary.protectedOperations || gaps.some((key) => summary[key] !== 0) ||
       !Array.isArray(unmapped) || unmapped.length || !Array.isArray(onlyInOpenApi) || onlyInOpenApi.length ||
-      !verified || pairs.roleAllowsObserved !== pairs.roleAllowsRequired ||
+      !verified || !isDeepStrictEqual(summary, summarize(routes,true,onlyInOpenApi,unmapped)) ||
+      summary.preservationPolicies !== 1 || summary.preservationVerified !== 1 ||
+      summary.withoutPositiveHttp !== summary.preservationVerified ||
+      summary.protectedWithoutAllow !== summary.preservationVerified ||
+      pairs.roleAllowsObserved + summary.preservationVerified !== pairs.roleAllowsRequired ||
+      pairs.roleContractsObserved !== pairs.roleAllowsRequired ||
       pairs.roleExclusionsObserved !== pairs.roleExclusionsRequired ||
       Object.entries(pairs).some(([key, count]) => summary[key] !== count) ||
       routes.some(({ public: open, coverage: c }) =>
-        !c?.realHttp || !c.positiveHttp || (c.validationRequired && !c.validationEvidence) ||
-        (!open && (!c.authorized || !c.sessionDenied || !c.negativeAcl)))) {
+        !c?.realHttp || !c.contractSatisfied || (c.validationRequired && !c.validationEvidence) ||
+        (!open && (!(c.authorized || c.preserved) || !c.sessionDenied || !c.negativeAcl)))) {
     console.error('HTTP_ACL_GATE=FAIL', JSON.stringify(summary));
     process.exit(1);
   }

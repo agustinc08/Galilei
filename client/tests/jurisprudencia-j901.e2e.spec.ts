@@ -227,6 +227,8 @@ test('J9.0.1 operator valid PDF lifecycle is visible to readers then archived', 
   await expect(page.getByRole('heading', { name: new RegExp(marker) })).toBeVisible({ timeout: 30_000 });
   await page.getByRole('link', { name: 'Editar fallo', exact: true }).first().click();
   await page.waitForURL(new RegExp(`/sentencias/${sentenceId}$`, 'u'));
+  await page.getByText('¿Por qué se conserva el PDF?', { exact: true }).click();
+  await expect(page.getByText(/El original se conserva para acreditar su procedencia/u)).toBeVisible();
   await page.getByLabel('Objeto').fill(`Objeto editado ${marker}`);
   const editSave = page.waitForResponse((response) =>
     response.url().includes(`/api/sentencias/${sentenceId}`) && response.request().method() === 'PATCH',

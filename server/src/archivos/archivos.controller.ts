@@ -18,6 +18,7 @@ import {
   ApiBadRequestResponse,
   ApiBody,
   ApiConflictResponse,
+  ApiExtension,
   ApiForbiddenResponse,
   ApiUnauthorizedResponse,
   ApiConsumes,
@@ -185,6 +186,7 @@ export class ArchivosController {
   }
 
   @Delete(':id')
+  @ApiExtension('x-galilei-contract', 'judicial-preservation-v1')
   @Roles(ROLES.ADMIN)
   @ApiOperation({
     summary: 'Borrado bloqueado por conservación de la procedencia del PDF',

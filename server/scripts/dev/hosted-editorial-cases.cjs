@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const { Client } = require('pg');
 const { readFileSync } = require('node:fs');
 
-module.exports = async function editorial({ run, get, post, patch, remove, call, identities, catalog }) {
+module.exports = async function editorial({ run, get, post, patch, remove, call, identities, catalog, prisma }) {
   const admin = 'ADMIN';
   const reader = 'LECTOR';
   const base = 'sentencias/{id}';
@@ -19,6 +19,28 @@ module.exports = async function editorial({ run, get, post, patch, remove, call,
     actor: 'Persona Alfa TEST',
     demandado: 'Persona Beta TEST',
   });
+  const digest = (value) => require('node:crypto').createHash('sha256').update(
+    Buffer.isBuffer(value) ? value : JSON.stringify(value, (_, v) => typeof v === 'bigint' ? String(v) : v)
+  ).digest('hex');
+  async function snapshot(id, fileId, documentId, bytes) {
+    const [sentence, file, document, logs] = await prisma.$transaction([
+      prisma.sentencia.findUniqueOrThrow({ where: { id } }),
+      prisma.archivoPdf.findUniqueOrThrow({ where: { id: fileId } }),
+      prisma.corpusDocument.findUniqueOrThrow({ where: { id: documentId }, include: { links: true, files: true } }),
+      prisma.accionLog.findMany({ where: { entidad: 'PDF', entidadId: fileId }, orderBy: { id: 'asc' } }),
+    ]);
+    const { links, files, ...metadata } = document;
+    assert.equal(file.sentenciaId,id);
+    assert.equal(file.tamanioBytes,bytes.length);
+    assert.equal(files.length,1);
+    assert.equal(files[0].sha256,digest(bytes));
+    assert.equal(links.length,1);
+    assert.equal(links[0].targetId,String(id));
+    assert.equal(links[0].relationship,'ASSOCIATED_WITH');
+    assert.equal(logs.filter(l => l.accion === 'UPLOAD').length,1);
+    return { pdf: digest(bytes), metadata: digest({sentence,metadata}), references: digest({links,files,file}),
+      fileCount: files.length, linkCount: links.length, uploadCount: 1, audit: digest(logs) };
+  }
   async function prepare(actor, number) {
     const {
       data: { id },
@@ -28,12 +50,13 @@ module.exports = async function editorial({ run, get, post, patch, remove, call,
       readFileSync('src/corpus/fixtures/sprint154a1-hybrid.pdf'),
       Buffer.from('\n% Ruling ' + actor + '\n'),
     ]);
-    let documentId;
+    let documentId, fileId;
     await run('attach and retrieve original', async () => {
       const upload = 'archivos/upload/sentencia/{sentenciaId}';
       const options = { multipart: (req) => req.attach('file', pdf, 'fallo-test.pdf') };
       const uploader = actor === 'JURISPRUDENCIA' ? admin : actor;
       const { data: file } = await post(upload, uploader, undefined, { sentenciaId: id }, options);
+      fileId = file.id;
       const db = new Client({ connectionString: process.env.DATABASE_URL });
       await db.connect();
       try {
@@ -49,18 +72,24 @@ module.exports = async function editorial({ run, get, post, patch, remove, call,
       await call('POST /api/' + upload, uploader, 409, { ...options, params: { sentenciaId: id } });
       await get('archivos/sentencia/{sentenciaId}', uploader, { params: { sentenciaId: id } });
       await get('archivos/{id}', uploader, { params: { id: file.id } });
-      await get('archivos/{id}/download', actor, {
-        params: { id: file.id },
-        check: (res) => assert.ok(pdf.equals(res.body)),
+      const download = () => get('archivos/{id}/download', actor, {
+        params: { id: file.id }, check: (res) => assert.ok(pdf.equals(res.body)),
       });
+      const bytes = await download();
       if (actor === admin) {
-        await call('DELETE /api/archivos/{id}', admin, 409, {
-          params: { id: file.id }, state: 'retained',
-          check: (res) => assert.match(res.body.message, /procedencia/u),
-        });
-        await get('archivos/{id}/download', actor, {
-          params: { id: file.id }, state: 'after preservation conflict',
-          check: (res) => assert.ok(pdf.equals(res.body)),
+        const before = await snapshot(id,fileId,documentId,bytes);
+        const key = 'DELETE /api/archivos/{id}';
+        const target = { params: {id:fileId}, state:'retained' };
+        await call(key,null,401,{ ...target, deny:true });
+        for (const role of identities.keys()) if (role !== admin)
+          await call(key,role,403,{ ...target, deny:true });
+        await call(key,admin,409,{
+          ...target, preservation: async (res) => {
+            assert.equal(res.body.message, 'Los PDFs de jurisprudencia se conservan para mantener su procedencia. Archiva el fallo para retirarlo de consulta.');
+            const after = await snapshot(id,fileId,documentId,await download());
+            assert.deepEqual(after,before);
+            return { policy:'judicial-preservation-v1', reason:'provenance', before, after };
+          },
         });
       }
     });
@@ -156,7 +185,7 @@ module.exports = async function editorial({ run, get, post, patch, remove, call,
       if (actor !== 'JURISPRUDENCIA') await patch('sumarios/{id}/despublicar', actor, {}, scope);
       await remove('sumarios/{id}', admin, scope);
     });
-    return { id, params, number, pdf, documentId };
+    return { id, params, number, pdf, documentId, fileId };
   }
   const { id, params, number, pdf, documentId } = await prepare(admin, 'TEST-AUDIT-2026-01');
   for (const actor of ['OPERADOR', 'JURISPRUDENCIA']) {
@@ -175,7 +204,15 @@ module.exports = async function editorial({ run, get, post, patch, remove, call,
         await patch(base + '/quitar-destacada', actor, {}, scope);
       }
       await patch(base + '/despublicar', actor, {}, scope);
+      const before = await snapshot(record.id,record.fileId,record.documentId,record.pdf);
       await patch(base + '/archivar', actor, {}, scope);
+      const params = { id:record.fileId };
+      const bytes = await get('archivos/{id}/download',admin,{params});
+      const after = await snapshot(record.id,record.fileId,record.documentId,bytes);
+      for (const field of ['pdf','references','audit']) assert.equal(before[field],after[field]);
+      assert.equal(await prisma.accionLog.count({where:{entidad:'SENTENCIA',entidadId:record.id,accion:'ARCHIVAR'}}),1);
+      await call('GET /api/archivos/{id}/download',reader,403,{params, deny:true, state:'archived'});
+      await call('GET /api/' + publicBase + '/pdf',null,404,{params:{slug:updated.slugPublico},state:'archived'});
       await call('GET /api/' + publicBase, null, 404, {
         params: { slug: updated.slugPublico },
         state: 'archived',

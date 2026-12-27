@@ -97,6 +97,9 @@ jobs:
       - run: pnpm --filter back run test --reporters=default '--reporters=<rootDir>/../scripts/dev/certification-jest-reporter.cjs'
       - run: pnpm --filter back run build
 
+      - name: Verify positive and negative HTTP certification controls
+        run: node server/scripts/dev/test-contract-verifier.cjs
+
   dependency-audit:
     name: Production dependency audit
     runs-on: ubuntu-latest

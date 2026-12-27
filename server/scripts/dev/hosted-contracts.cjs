@@ -96,7 +96,7 @@ async function main() {
         where: { documentId }, select: { storageKey: true, sizeBytes: true, sha256: true },
       }) : [];
       const res = await req;
-      attempts++;
+      const attemptId = ++attempts;
       if (res.status !== status) {
         console.error('CONTRACT_STATUS', key, role ?? 'anonymous', opts.test ?? '', status, res.status);
         throw new Error('Unexpected HTTP status');
@@ -110,9 +110,10 @@ async function main() {
         retained.set(documentId, before);
       }
       if (opts.check) await opts.check(res);
-      const permission = opts.deny ? 'DENY' : !route.public && status < 300 && role ? 'ALLOW' : null;
+      const preservation = opts.preservation ? await opts.preservation(res) : undefined;
+      const permission = preservation ? 'REACH_POLICY' : opts.deny ? 'DENY' : !route.public && status < 300 && role ? 'ALLOW' : null;
       const entry = {
-        id: (permission ? 'ACL-' : '') + 'SUPERTEST-' + attempts,
+        id: (permission ? 'ACL-' : '') + 'SUPERTEST-' + attemptId, preservation,
         kind: 'http-integration', method: route.method, route: route.url,
         environment: 'hosted-nest-appmodule-postgresql-v4', suite: 'scripts/dev/hosted-contracts.cjs',
         test: opts.test ?? key, role: role ?? (opts.deny ? 'ANONYMOUS' : null),
@@ -371,7 +372,7 @@ async function main() {
       run, get, post, patch, call, server, tokens, identities,
     }));
     await run('editorial workflow', () => require('./hosted-editorial-cases.cjs')({
-      run, get, post, patch, remove, call, identities, catalog,
+      run, get, post, patch, remove, call, identities, catalog, prisma,
     }));
     await run('capacity fixture', () => require('./hosted-user-capacity.cjs')({ server, tokens, root, authStart }));
     await run('retention dry run', () => require('./hosted-ops-snapshot.cjs')(root, retained));
