@@ -101,6 +101,9 @@ export function ConsultaResultadoCard({
   const detailHref = publicIdentifier
     ? `${internalSearch ? '/busqueda/sentencia' : '/consulta/sentencia'}/${publicIdentifier}?${detailQuery.toString()}#sumarios`
     : null;
+  const detailLabel = item.esFalloCorpus
+    ? (hasPdf ? 'Ver ficha del fallo' : 'Ver fallo')
+    : (summaryCount > 1 ? `Ver ${summaryCount} sumarios` : 'Ver sumario');
   const documentHref = publicIdentifier ? `/fallos/${publicIdentifier}?${detailQuery.toString()}` : null;
   const pdfHref = hasPdf
     ? buildApiUrl(`/public/sentencias/${encodeURIComponent(publicIdentifier)}/pdf`)
@@ -228,7 +231,7 @@ export function ConsultaResultadoCard({
       <aside className={styles.resultAside}>
         <div className={styles.primaryResultActions}>
           {detailHref ? (
-            <ButtonLink href={detailHref} variant="secondary">{item.esFalloCorpus ? 'Ver fallo' : summaryCount > 1 ? `Ver ${summaryCount} sumarios` : 'Ver sumario'}</ButtonLink>
+            <ButtonLink href={detailHref} variant="secondary">{detailLabel}</ButtonLink>
           ) : null}
           {documentHref && hasPdf ? (
             <ButtonLink href={documentHref} onClick={() => void trackEvento({ tipoEvento: 'view_documento', metadata: { origen: 'consulta', slug: publicIdentifier } }, { publicOnly: true })}>Ver fallo</ButtonLink>

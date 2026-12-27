@@ -34,7 +34,7 @@ export function ConsultaPaginacion({
   return (
     <div className={styles.paginator}>
       <span>
-        {total.toLocaleString('es-AR')} resultados · página {safePage} de {safePageCount}
+        {total.toLocaleString('es-AR')} {total === 1 ? 'resultado' : 'resultados'} · página {safePage} de {safePageCount}
       </span>
       <div className={styles.pageButtons}>
         <Select
