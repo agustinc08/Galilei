@@ -1,3 +1,4 @@
+import { ApproveWorkspaceOcrDto } from './workspace-ocr-review';
 import { FolderUploadSummaryDto } from './workspace-administration.dto';
 import { paginationNumber } from './corpus-pagination';
 import {
@@ -388,6 +389,19 @@ export class WorkspaceDocumentController {
       user,
       page !== undefined ? paginationNumber(page, 1) : undefined,
     );
+  }
+
+  @Patch(':workspaceId/documents/:id/ocr')
+  @ApiOperation({
+    summary: 'Coteja y aprueba una página OCR de esta dependencia',
+  })
+  approveDocumentOcr(
+    @Param('workspaceId') workspaceId: string,
+    @Param('id') id: string,
+    @Body() input: ApproveWorkspaceOcrDto,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.workspaces.approveDocumentOcr(workspaceId, id, user, input);
   }
 
   @Post(':workspaceId/documents/:id/ocr')

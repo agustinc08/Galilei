@@ -228,6 +228,8 @@ module.exports = async function documents({ run, get, post, patch, call, server,
     await call('POST /api/' + current + '/ocr', reader, 404, { params: scope, deny: true, membership: 'revoked' });
     const result = await post(current + '/ocr', admin, {}, scope);
     assert.ok(result.state && result.state !== 'NOT_REQUIRED');
+    await require('./hosted-workspace-review.cjs')({get,post,patch,call,server,tokens,identities,scope});
+
   });
   await run('long unicode names and nearly full multipart budget', async () => {
     const role = 'DIGESTO';

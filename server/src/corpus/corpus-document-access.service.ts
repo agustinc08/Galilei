@@ -97,6 +97,9 @@ export class CorpusDocumentAccessService {
             select: {
               pageNumber: true,
               text: true,
+              id: true,
+              revision: true,
+              reviewedAt: true,
               confidence: true,
             },
           })
@@ -186,13 +189,19 @@ export class CorpusDocumentAccessService {
               pageNumber: workspacePage.pageNumber,
               text: workspacePage.text,
               textKind: 'OCR',
-              processingStatus: 'WORKSPACE_OCR_COMPLETE',
+              processingStatus:
+                workspacePage.revision > 0
+                  ? 'WORKSPACE_OCR_APPROVED'
+                  : 'WORKSPACE_OCR_COMPLETE',
+              ocrPageId: workspacePage.id,
+              ocrRevision: workspacePage.revision,
+              reviewedAt: workspacePage.reviewedAt,
               ocrConfidence: workspacePage.confidence,
             },
           }
         : page
           ? { selectedPage: page }
-          : {}),
+          : { selectedPage: undefined }),
     };
   }
 

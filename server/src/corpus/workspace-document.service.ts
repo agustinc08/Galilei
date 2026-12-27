@@ -1,4 +1,9 @@
 import {
+  canReviewWorkspaceOcr,
+  approveWorkspaceOcr,
+  type ApproveWorkspaceOcrDto,
+} from './workspace-ocr-review';
+import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
@@ -3434,7 +3439,7 @@ export class WorkspaceDocumentService {
               fileSha256: currentFile.sha256,
               extractionId: latestExtraction?.id ?? '',
             },
-            select: { text: true },
+            select: { pageNumber: true, revision: true, confidence: true },
           })
         : [];
     const searchable =
@@ -3445,11 +3450,21 @@ export class WorkspaceDocumentService {
           page.processingStatus === 'OCR_HUMAN_APPROVED' &&
           page.text.trim().length > 0,
       ) ||
-      completedPages.some((page) => page.text.trim().length > 0);
+      completedPages.length > 0;
     return {
       ...metadata,
       workspaceOcr: {
         state,
+        reviewPages: completedPages
+          .filter(
+            (p) =>
+              p.revision === 0 && (p.confidence === null || p.confidence < 72),
+          )
+          .map((p) => p.pageNumber)
+          .sort((a, b) => a - b),
+        canReview:
+          document.documentScope === 'PRIVATE_WORKSPACE' &&
+          canReviewWorkspaceOcr(membership.role),
         canStart: canStartWorkspaceOcr({
           state,
           role: membership.role,
@@ -3462,6 +3477,21 @@ export class WorkspaceDocumentService {
           : {}),
       },
     };
+  }
+
+  approveDocumentOcr(
+    workspaceId: string,
+    documentId: string,
+    user: AuthenticatedUser,
+    input: ApproveWorkspaceOcrDto,
+  ) {
+    return approveWorkspaceOcr(
+      this.prisma,
+      workspaceId,
+      documentId,
+      user.id,
+      input,
+    );
   }
 
   async startWorkspaceOcr(

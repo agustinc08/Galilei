@@ -286,30 +286,43 @@ export class WorkspaceOcrWorkerService
       if (!current) throw new LocalDocumentProcessingError('SOURCE_REPLACED');
 
       if (!(await lockLiveOcrAttempt(tx, 'workspace', job))) return;
+      const scope = {
+        workspaceId: job.workspaceId,
+        documentId: job.documentId,
+        fileId: job.fileId,
+        fileSha256: job.fileSha256,
+        extractionId: job.latestExtractionId,
+      };
+      // A concurrent approval wins over a re-run. A just-reviewed row will
+      // never match this delete; keep its original job, reviewer and version.
       await tx.workspaceOcrPage.deleteMany({
-        where: {
-          workspaceId: job.workspaceId,
-          documentId: job.documentId,
-          fileId: job.fileId,
-          fileSha256: job.fileSha256,
-          extractionId: job.latestExtractionId,
-        },
+        where: { ...scope, revision: 0 },
       });
+      const approved = new Set(
+        (
+          await tx.workspaceOcrPage.findMany({
+            where: { ...scope, revision: { gt: 0 } },
+            select: { pageNumber: true },
+          })
+        ).map((page) => page.pageNumber),
+      );
       await tx.workspaceOcrPage.createMany({
-        data: requestedPages.map((pageNumber) => {
-          const page = pageByNumber.get(pageNumber)!;
-          return {
-            workspaceId: job.workspaceId,
-            documentId: job.documentId,
-            fileId: job.fileId,
-            jobId: job.id,
-            fileSha256: job.fileSha256,
-            extractionId: job.latestExtractionId,
-            pageNumber,
-            text: page.text,
-            confidence: page.confidence,
-          };
-        }),
+        data: requestedPages
+          .filter((n) => !approved.has(n))
+          .map((pageNumber) => {
+            const page = pageByNumber.get(pageNumber)!;
+            return {
+              workspaceId: job.workspaceId,
+              documentId: job.documentId,
+              fileId: job.fileId,
+              jobId: job.id,
+              fileSha256: job.fileSha256,
+              extractionId: job.latestExtractionId,
+              pageNumber,
+              text: page.text,
+              confidence: page.confidence,
+            };
+          }),
       });
       const updated = await tx.workspaceOcrJob.updateMany({
         where: ownedOcrAttempt(job),
@@ -321,6 +334,7 @@ export class WorkspaceOcrWorkerService
           errorDetail: null,
           provenance: {
             ...provenance,
+            preservedApprovals: [...approved],
             workspaceId: job.workspaceId,
             sourceFileSha256: job.fileSha256,
             latestExtractionId: job.latestExtractionId,

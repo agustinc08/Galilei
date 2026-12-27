@@ -946,6 +946,73 @@ describe('Sprint 15 private workspace PostgreSQL isolation', () => {
         ]),
       );
 
+      const isolatedPage = await prisma.workspaceOcrPage.findFirstOrThrow({
+        where: { jobId: queuedJob.id },
+      });
+      const update = {
+        pageId: isolatedPage.id,
+        pageNumber: 1,
+        revision: 0,
+        text: 'Constancia revisadaprivada de la Sala ficticia',
+      };
+      const approve = (actor: typeof adminA) =>
+        service.approveDocumentOcr(
+          workspaceA.id,
+          scannedDocumentId,
+          actor,
+          update,
+        );
+      await expect(approve(viewer)).rejects.toMatchObject({ status: 403 });
+      await expect(approve(adminB)).rejects.toMatchObject({ status: 404 });
+      const concurrent = await Promise.allSettled([
+        approve(editor),
+        approve(adminA),
+      ]);
+      expect(concurrent.filter((r) => r.status === 'fulfilled')).toHaveLength(
+        1,
+      );
+      expect(concurrent.find((r) => r.status === 'rejected')).toMatchObject({
+        reason: { status: 409 },
+      });
+      await expect(approve(adminA)).rejects.toMatchObject({ status: 409 });
+      // Simulate redelivery on the same source and extraction after approval.
+      await prisma.workspaceOcrJob.update({
+        where: { id: queuedJob.id },
+        data: { status: 'PENDING' },
+      });
+      expect(await worker.processNextForTest(queuedJob.id)).toBe(true);
+      expect(
+        await prisma.workspaceOcrJob.findUniqueOrThrow({
+          where: { id: queuedJob.id },
+        }),
+      ).toMatchObject({ status: 'COMPLETE', attemptCount: 2 });
+      expect(
+        await prisma.workspaceOcrPage.findUniqueOrThrow({
+          where: { id: isolatedPage.id },
+        }),
+      ).toMatchObject({
+        revision: 1,
+        text: update.text,
+        machineText: isolatedPage.text,
+        fileSha256: originalSha256,
+      });
+      const reviewed = await service.searchWorkspace(
+        workspaceA.id,
+        viewer,
+        'revisadaprivada',
+      );
+      expect(
+        reviewed?.results.some((row) => row.sourceId === scannedDocumentId),
+      ).toBe(true);
+      const reviewedLogs = await prisma.accionLog.findMany({
+        where: {
+          accion: 'WORKSPACE_OCR_APPROVE',
+          datosDespues: { path: ['documentId'], equals: scannedDocumentId },
+        },
+      });
+      expect(reviewedLogs).toHaveLength(1);
+      expect(JSON.stringify(reviewedLogs)).not.toContain('revisadaprivada');
+
       const legacyScannedPdf = await readFile(
         path.join(fixtureDir, 'fixtures', 'sprint154a1-hybrid.pdf'),
       );

@@ -5,6 +5,7 @@ import dynamic from "@/lib/router-compat"
 import { Link } from "@/lib/router-compat";
 import { useParams, useSearchParams } from "@/lib/router-compat";
 import { lostDocumentAccess, useWorkspaceDocumentRefresh } from "@/lib/use-workspace-document-refresh";
+import { WorkspaceTranscript, type ReviewPage } from "./WorkspaceTranscript";
 import { api, ApiError } from "@/lib/api";
 import { downloadBlob } from "@/lib/utils";
 import { clampPdfPage, parsePdfPageParam } from "@/lib/pdf-page";
@@ -37,10 +38,12 @@ type DocumentInfo = {
     state: "NOT_REQUIRED" | "NEEDS_OCR" | "PENDING" | "PROCESSING" | "COMPLETED" | "ERROR";
     canStart: boolean;
     canRetry: boolean;
+    canReview?: boolean;
+    reviewPages?: number[];
     searchable: boolean;
     failureMessage?: string;
   };
-  selectedPage?: { pageNumber: number; text: string; textKind?: 'NATIVE' | 'OCR'; ocrConfidence?: number | null };
+  selectedPage?: ReviewPage;
 };
 type Matches = {
   total: number;
@@ -506,8 +509,24 @@ function OpenDocument({ onUnavailable }: { onUnavailable: (cause: unknown) => vo
           </pre>
         ) : pdf ? (
           <>
+          {!!document?.workspaceOcr?.reviewPages?.length && <p>Revisá especialmente las páginas {document.workspaceOcr.reviewPages.join(", ")}.</p>}
+          {document?.selectedPage?.ocrPageId && document.selectedPage.pageNumber === page && (
+            <WorkspaceTranscript key={document.selectedPage.ocrPageId}
+              path={`/workspaces/${params.workspaceId}/documents/${params.id}`}
+              current={document.selectedPage}
+              editable={!!document.workspaceOcr?.canReview}
+              onSaved={(value) => {
+                setMatches(null);
+                setDocument((existing) => existing?.selectedPage?.ocrPageId === value.ocrPageId && existing?.workspaceOcr ? {
+                  ...existing, selectedPage: value,
+                  workspaceOcr: { ...existing.workspaceOcr, reviewPages: existing.workspaceOcr.reviewPages?.filter(n => n !== value.pageNumber) },
+                } : existing);
+              }}
+              onUnavailable={onUnavailable}
+            />
+          )}
           {document?.selectedPage?.textKind === 'OCR' && (
-            <p role="status">Texto reconocido automáticamente. La navegación está disponible; el resaltado visual no está disponible para texto reconocido.</p>
+            <p role="status">{document.selectedPage.ocrRevision ? "Transcripción revisada." : "Texto reconocido automáticamente."} Podés navegar por página. El texto OCR no admite resaltado visual.</p>
           )}
           {document?.selectedPage?.textKind === 'OCR' && (
             <p className={styles.workspaceOcrStatus}>
