@@ -1,6 +1,6 @@
-import { chromium, expect, test, type APIRequestContext, type APIResponse, type Page } from '@playwright/test';
+import { chromium, expect, test, type APIRequestContext, type APIResponse, type Page, type Response } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { getE2eArtifactPath, loadE2eCredentials } from './qa-credentials';
 
@@ -1220,6 +1220,21 @@ for (const account of ['admin','operator','jurisprudencia','reviewer','reader','
   });
 }
 
+// Chromium can expose an empty DevTools body for a response read as a Blob.
+async function checkOriginal(page: Page, response: Response, expected: Buffer) {
+  expect(response.request().method()).toBe('GET');
+  expect(response.status()).toBe(200);
+  expect(response.headers()['content-type']).toContain('application/pdf');
+  expect(Number(response.headers()['content-length'])).toBe(expected.length);
+  await expect(page.getByTestId('pdf-viewer-ready')).toContainText('página 1');
+  const file=await page.request.get(response.url());
+  expect(file.status()).toBe(200);
+  const actual=await file.body();
+  const sha=(content:Buffer)=>createHash('sha256').update(content).digest('hex');
+  expect(sha(actual)).toBe(sha(expected));
+  expect(actual.equals(expected)).toBe(true);
+}
+
 function scannedCertificate(label: string) {
   return Buffer.concat([readFileSync('../server/src/corpus/fixtures/sprint154a1-image-only.pdf'), Buffer.from('\n% ' + label + '\n')]);
 }
@@ -1296,8 +1311,7 @@ test('institutional intake renders a scanned original and indexes the human appr
   const reading=page.waitForResponse(r=>/^\/api\/ocr-human-review\/[^/]+\/file$/.test(new URL(r.url()).pathname));
   await page.getByRole('button',{name:/Recursolectura/iu}).click();
   const original=await reading;
-  expect(original.status()).toBe(200);
-  expect(await original.body()).toEqual(bytes);
+  await checkOriginal(page,original,bytes);
   await expect(page.locator('.react-pdf__Page__canvas').first()).toBeVisible();
   await page.getByRole('button',{name:'Generar OCR local'}).click();
   await expect(page.locator('pre').filter({hasText:/OCRTESTTOKENXYZ/iu})).toBeVisible({timeout:12000});
@@ -1335,7 +1349,7 @@ test('institutional intake renders a scanned original and indexes the human appr
   const viewed=page.waitForResponse(r=>new URL(r.url()).pathname==='/api/corpus/documents/'+data.documentId+'/file');
   await link.click();
   await expect(page.locator('.react-pdf__Page__canvas').first()).toBeVisible();
-  expect(await (await viewed).body()).toEqual(bytes);
+  await checkOriginal(page,await viewed,bytes);
   await expect(page.getByLabel('Página',{exact:true})).toHaveValue('1');
   expect((await page.request.get('/api/public/corpus/documents/'+data.documentId+'/file')).status()).toBe(404);
   await page.getByRole('button',{name:'Cerrar sesión'}).click();
