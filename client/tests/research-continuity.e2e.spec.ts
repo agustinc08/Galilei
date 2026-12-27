@@ -1296,6 +1296,10 @@ test('public judgment separates same-docket decisions from verified citations', 
   await installApiMocks(page);
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(`/fallos/${DEMO_RESULT.slugPublico}`);
+  const panel = page.getByRole('button', {name:'Mostrar panel',exact:true});
+  await expect(panel).toHaveAttribute('aria-expanded','false');
+  await panel.press('Enter');
+  await expect(page.getByRole('button', {name:'Ocultar panel',exact:true})).toHaveAttribute('aria-expanded','true');
   await expect(page.getByText('Citas verificadas')).toBeVisible();
   const sameDocket = page.getByText('Otras decisiones del mismo expediente');
   await sameDocket.click();
