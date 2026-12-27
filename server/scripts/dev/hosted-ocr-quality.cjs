@@ -79,6 +79,28 @@ async function measure(root) {
   const processor = new LocalPdfOcrProcessor();
   const extractor = new BasicDocumentTextExtractor();
   const samples = [];
+  // On the isolated Linux runner, stat fields 16 and 17 include the CPU of
+  // waited-for children. Node's process.cpuUsage() excludes both OCR tools.
+  const hz = Number(execFileSync('/usr/bin/getconf', ['CLK_TCK'], { encoding: 'utf8' }));
+  assert.ok(hz > 0);
+  const childCpu = () => {
+    const stat = fs.readFileSync('/proc/self/stat','utf8');
+    const fields = stat.slice(stat.lastIndexOf(')') + 2).trim().split(/\s+/u);
+    return (Number(fields[13]) + Number(fields[14])) * 1000 / hz;
+  };
+  const childMemory = () => {
+    const children = fs.readFileSync('/proc/self/task/' + process.pid + '/children', 'utf8').trim().split(/\s+/u);
+    let rss = 0;
+    for (const pid of children.filter(Boolean)) {
+      try {
+        const status = fs.readFileSync('/proc/' + pid + '/status','utf8');
+        rss += Number(/^VmRSS:\s+(\d+)/mu.exec(status)?.[1] ?? 0) * 1024;
+      } catch(error) {
+        if (!['ENOENT','ESRCH'].includes(error.code)) throw error;
+      }
+    }
+    return rss;
+  };
   const temp = fs.realpathSync(process.env.OCR_TEMP_DIR);
   assert.equal(temp, path.join(root, 'ocr'));
   const expected = normalize(lines.join(' '));
@@ -89,7 +111,8 @@ async function measure(root) {
     assert.equal(extraction.status, 'OCR_REQUIRED');
     assert.deepEqual(extraction.ocrRequiredPages, [1]);
     let peakTempBytes = 0;
-    let peakRss = 0;
+    let peakRss = 0, peakChildRss = 0;
+    const childStart = childCpu();
     const sample = setInterval(() => {
       let bytes = 0;
       for (const file of fs.readdirSync(temp, { recursive: true, withFileTypes: true })) {
@@ -97,6 +120,7 @@ async function measure(root) {
       }
       peakTempBytes = Math.max(peakTempBytes, bytes);
       peakRss = Math.max(peakRss, process.memoryUsage.rss());
+      peakChildRss = Math.max(peakChildRss, childMemory());
     }, 50);
     const start = performance.now();
     const usage = process.cpuUsage();
@@ -117,7 +141,7 @@ async function measure(root) {
     const row = {
       kind, rejected: result.rejected ?? null, sha256: hash, originalBytes: data.length, textBytes: Buffer.byteLength(value),
       durationMs, ppm: 60000 / durationMs, nodeCpuMs: (cpu.user + cpu.system) / 1000,
-      peakNodeRss: peakRss, peakTempBytes, confidence: result.pages[0].confidence,
+      peakNodeRss: peakRss, peakChildRss, childCpuMs: childCpu() - childStart, peakTempBytes, confidence: result.pages[0].confidence,
       cer: errorRate([...expected], [...value]), wer: errorRate(expected.split(' '), value.split(' ')),
       docket: value.includes('7426/2026'), date: value.includes('17/08/2026'),
       name: value.includes('maría peña'), phrase: value.includes('responsabilidad civil'),
