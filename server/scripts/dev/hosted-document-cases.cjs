@@ -91,7 +91,8 @@ module.exports = async function documents({ run, get, post, patch, call, server,
   });
   await run('folder rules', async () => {
     const item = folders + '/{folderId}';
-    const { id } = await folder('Temporal');
+    const { id } = await post(folders, admin,
+      { name: 'Temporal', visibilityScope: 'RESTRICTED', userIds: [] }, params);
     const scope = { workspaceId, folderId: id };
     await call('PATCH /api/' + item, admin, 400, { params: scope, body: { name: '..' } });
     await patch(item, admin, { name: 'Renombrada' }, scope);

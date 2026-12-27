@@ -49,6 +49,10 @@ async function volume(client, root) {
   const definition = structuredClone(SEARCH_INDEX_DEFINITION_V4);
   definition.settings.refresh_interval = '-1';
   await client.indices.create({ index, body: definition });
+  const settings = (await client.indices.getSettings({ index })).body[index].settings.index;
+  assert.match(settings.uuid, /^[A-Za-z0-9_-]+$/u);
+  const directory = fs.realpathSync(path.join(root, 'search-data', 'nodes', '0', 'indices', settings.uuid, '0', 'index'));
+  assert.ok(directory.startsWith(path.join(root, 'search-data') + path.sep));
   const text = fs.readFileSync(path.join(root, 'ocr-synthetic-text.txt'), 'utf8');
   const doc = (i, content) => ({
     id: 'audit-' + i, sourceSystem: 'CORPUS', title: 'Resolución TEST ' + i,
@@ -102,7 +106,11 @@ async function volume(client, root) {
     const page1 = await find(phrase);
     const page2 = await find(phrase, 10);
     assert.equal(new Set([...page1.hits, ...page2.hits].map((x) => x._id)).size, 20);
-    const storageBytes = (await client.indices.stats({ index, metric: 'store' })).body._all.primaries.store.size_in_bytes;
+    // StoreStats is cached. Measure live Lucene files of the sole primary,
+    // separate from transaction logs, using the physical UUID of this index.
+    const storageBytes = fs.readdirSync(directory).reduce((sum, file) =>
+      sum + (fs.statSync(path.join(directory, file), { throwIfNoEntry: false })?.size ?? 0), 0);
+    assert.ok(storageBytes > 0);
     for (const parallel of [1, 5, 10, 25]) {
       const samples = [];
       const since = performance.now();
