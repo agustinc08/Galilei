@@ -1,0 +1,43 @@
+# Hallazgos y correcciones de la entrega
+
+La unidad de conteo es una causa reproducible o una brecha de control con prueba propia. Se incluyen errores de la aplicación, del verificador y del desarrollo intermedio. Las clasificaciones describen el impacto observado o potencial en el alcance de esta entrega. Las funciones que se agregaron por pedido y las mejoras de estructura se informan aparte. Los 70 hallazgos de la auditoría anterior no se vuelven a contar.
+
+En las rutas abreviadas, la raíz del backend es `server/src`, la de ensayos es `server/scripts/dev` y las páginas privadas están en `client/src/app/(admin)`. Cada fila identifica el código y las comprobaciones para repetir el diagnóstico.
+
+|ID|Nivel|Archivo y causa|Cambio y riesgo a vigilar|Regresión y commit|
+|---|---|---|---|---|
+|M01|P1|El certificador de archivos/archivos.controller.ts en http-contract-inventory.cjs exigía 2xx incluso para la custodia judicial.|Contrato declarativo de no mutación. Exigir prueba de integridad para no encubrir conflictos reales.|11 controles, API completa y J901, d0e99ed.|
+|M02|P1|corpus/document-local-processors.ts mezclaba líneas de columnas con alta confianza.|Ordenar por columnas sólo con separación sostenida y prosa. Riesgo de alterar tablas.|ocr-layout.spec.ts, dos y tres columnas y tabla, e4c992a.|
+|M03|P1|El motor descartaba páginas giradas o devolvía texto invertido sin advertirlo.|Detectar eje y ensayar el giro contrario dentro del plazo. Riesgo de orientación ambigua.|Seis giros por partición, e4c992a.|
+|M04|P1|Ruido intenso y páginas ilegibles podían dar texto incoherente utilizable en búsquedas.|Contraste condicional, penalización de anomalías y rechazo con revisión. Riesgo de perder información débil.|ocr-raster.ts y ocr-layout.ts, originales y ambas particiones, e4c992a.|
+|M05|P1|corpus/document-source.service.ts recuperaba trabajos sin identificar un intento vigente en varias instancias.|Reclamación y renovación en PostgreSQL, escritura cercada por token, intento y bloqueo. Puede repetirse la lectura.|document-source.integration.spec.ts y pérdida real de proceso, be36a0f, 78c9eff, 61cec78.|
+|M06|P1|Una versión A que reaparecía tras B podía dejar B como vigente. Rutas distintas con contenido idéntico compartían identidad mutable.|Independizar origen y versión actual conservando el blob. Riesgo de duplicar filas si se reentrega un escaneo.|document-source-consistency.spec.ts y HOSTED_SOURCE_VERSIONS, 8ab125a.|
+|M07|P1|El contenido y los metadatos de origen podían cambiar entre sondeo y lectura.|Revalidar tamaño y archivo abierto antes y después de leer. Ante cambios se difiere al nuevo escaneo.|document-source-scanner.spec.ts, f5bf461.|
+|M08|P1|El OCR privado estaba en PostgreSQL pero no se incorporaba a la consulta V4 de la Sala.|Proyectar únicamente el texto vigente del ámbito correcto. Rechazar asociación ambigua. Riesgo de exponer texto privado.|opensearch-document.repository.ts, worker, prueba entre ámbitos y navegador, 914b23c.|
+|M09|P2|La búsqueda avanzada no ofrecía consultar Corpus general sin taxonomía Digesto.|Selector explícito con rol existente. Se conserva la consulta predeterminada de sentencias.|busqueda.controller.spec.ts, busqueda-avanzada/page.tsx y recorrido de aprobación, 1c2a533.|
+|M10|P2|El filtro inicial empeoró sellos en desarrollo.|Perfil de superposición separado. Riesgo de señalamiento de tablas.|Comparación pareada y advertencias por página, 5d23a23.|
+|M11|P2|La clasificación por eje giraba líneas horizontales breves.|Comprobar extensión de tinta recortada antes de girar. Riesgo con glifos aislados.|Cuatro líneas y ocr-human-review.integration.spec.ts, 89682a8.|
+|M12|P2|Una fotocopia con WER 30 % no llevaba aviso.|Elevar el aviso sin modificar el texto. Riesgo de más cotejos manuales.|Comparación diferencial de 40 páginas y 31 pruebas dirigidas, 7806dba.|
+|M13|P2|La búsqueda tardía reaparecía tras cambiar fuente o limpiar. El formulario mantenía el texto.|Invalidar solicitudes, historial y borrador al limpiar. Preservar borrador al cambiar fuente.|research-continuity.e2e.spec.ts, prueba roja y verde con respuesta demorada, 183f555.|
+|M14|P2|personal/page.tsx usaba un botón de tipo button en vez de enviar el formulario.|Submit explícito. Comprobar que no haya dos envíos.|ux-personal-documents.spec.cjs, cero escrituras antes y POST y PATCH después, e3bfe37.|
+|M15|P2|hosted-browser.sh exigía el total histórico fijo y no contemplaba nuevos recorridos.|Exigir 77, sin fallos, pruebas inestables ni omitidas. Verificar inventario por nombre.|Playwright --list, 1c2a533.|
+|M16|P2|El selector de importación coincidía con abrir y renombrar a la vez.|Identificar ambos controles por separado. Riesgo de ambigüedad accesible.|ux-personal-folder-upload.spec.cjs, 5/5 en Windows, fa09395.|
+|M17|P2|El escenario de búsqueda usaba ADMIN, excluido de la búsqueda avanzada y simple.|Usar JURISPRUDENCIA. Mantener las denegaciones ADMIN y reservarle acciones de administración en carga.|hosted-workspace-review.cjs, hosted-soak.cjs y recorrido de Corpus, 6c072b5.|
+|M18|P2|Una aserción TypeScript redundante en la prueba de búsqueda interrumpía el job antes de OCR.|Inferir el tipo y conservar lint estricto. Sin cambio en ejecución.|busqueda.controller.spec.ts, 23 casos y lint completo, ff39cb2.|
+|M19|P2|hosted-contracts.cjs contaba descargas de Personal y Sala, omitiendo otras rutas del mismo cupo. Dos respuestas 429 y cuatro combinaciones sin acreditar.|Usar el clasificador de rate-limit.middleware.ts y el ID real del actor. Planificar antes de emitir la novena petición sin reintento ni tolerancia al 429. Riesgo de consumir tiempo de sesión.|Siete pruebas de middleware y simulación de dos actores en hosted-download-budget.cjs. 799464e.|
+|M20|P2|El cuerpo que DevTools entregó a la prueba de revisión estaba vacío pese a la descarga 200 en la interfaz.|Verificar cabeceras, longitud y renderizado de página, y leer la misma URL con la sesión del contexto para comprobar SHA-256 y cada byte. Evitar un diff binario enorme. El segundo GET también consume cuota.|final-stability.real.e2e.spec.ts. Tipos, lint, inventario y recorrido real de Corpus, a8ca829.|
+
+Censo hasta a8ca829 de 0 P0, 8 P1 y 12 P2. Las correcciones se consideran comprobadas al pasar sus pruebas específicas y la regresión integral en el SHA examinado. El acta de cierre detalla el resultado. Un ensayo parcial no certifica una entrega.
+
+## Ampliaciones, mantenimiento y coste
+
+|Archivo o grupo|Necesidad y decisión|Riesgo y verificación|Commits|
+|---|---|---|---|
+|server/prisma y manifiesto de migraciones|Faltaban archivo personal, revisión y propiedad temporal. Ampliación aditiva con valores iniciales y relaciones.|Comprobar actualización desde la base anterior y restauración en copia TEST. No volver a código anterior con tráfico sobre archivos personales archivados.|d3a51bd|
+|corpus/personal-document* y personal/page.tsx|Faltaban organización y recuperación reversibles. Copia de referencia con identidad propia y aislamiento por propietario.|Cuota, colisiones, restauración y pérdida de autorización. Verificar V4, PDF y estado tras volver a entrar.|b27911a, 9ddb4d7, 2702406|
+|corpus/workspace*, spaces, admin/jurisprudencia/ocr|Cotejar y corregir página por versión y con acceso efectivo. Conservar aprobación.|Evitar que una respuesta tardía gane la carrera o se publique un borrador. Conflicto 409, revocación, texto aprobado y PDF en navegador.|cc02275, 7a9ad3a, b01b7b7|
+|Corpus de control, scripts de OCR e índices de ensayo|Los siete ejemplos anteriores eran insuficientes. Medir con referencias independientes, fracasos y frase indexada por página.|Sesgo de selección. Particiones y hashes, Windows y Linux, motor anterior fijado y comparación guardada en 03 y 04.|bba1bd2, b939762, 2636a45, 1c46ddd|
+|Inicialización de Nest, consulta de Personal, extracción y persistencia de versiones|Eliminar inicializaciones y ordenamientos duplicados, limitar carga de texto, aislar responsabilidades.|Comparar orden y totales, validar ruta de error, versiones y ACL. Detalle en 07.|2d7402c, 9f788c1, b3a7012, 2a40130|
+|hosted-soak*, ensayos de restauración y rollback, ci.yml|Faltaba evidencia de estabilidad sostenida y de recuperar las nuevas referencias.|Riesgo de saturación o contaminación de servicios. Límites previos, host efímero, aserciones de reposo, pruebas de los criterios, restauración y verificación de estados. Ver 08 y 10.|5ed6320, 1c46ddd, 10c61d2, 94f7b3f|
+
+Para enumerar archivos, incluidos los de prueba, ejecutar `git diff --name-status 82d599a..HEAD` y para la trazabilidad por cambio `git show --stat <commit>`. Los bloqueos institucionales se registran en [14](14-PENDIENTES-INSTITUCIONALES.md).
