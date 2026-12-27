@@ -3884,11 +3884,24 @@ export class WorkspaceDocumentService {
       duplicateFolderId = sourceLink.folderId;
     }
     const metadataOriginal = {
-      source: replaceDocumentId ? 'workspace-source' : 'workspace-upload',
+      source:
+        replaceDocumentId || sourceCommit
+          ? 'workspace-source'
+          : 'workspace-upload',
       extractionProvenance: extractionProvenance(extraction),
     } as Prisma.InputJsonObject;
     const document = await this.prisma.$transaction(async (tx) => {
       await sourceCommit?.lock(tx);
+      if (replaceDocumentId && sourceCommit) {
+        const rows = await tx.$queryRaw<
+          { folderId: string | null }[]
+        >`SELECT "folderId" FROM "WorkspaceDocument"
+        WHERE "workspaceId"=${workspaceId} AND "documentId"=${replaceDocumentId} AND "ownerUserId" IS NULL FOR UPDATE`;
+        if (rows.length !== 1 || rows[0].folderId !== duplicateFolderId)
+          throw new ConflictException(
+            'La referencia de la fuente cambió durante el escaneo.',
+          );
+      }
       if (!workspaceId)
         await tx.$queryRaw`SELECT id FROM "Usuario" WHERE id=${userId} FOR UPDATE`;
       const scopeKey = workspaceId
@@ -3910,24 +3923,29 @@ export class WorkspaceDocumentService {
             ownerUserId: userId,
             folderId: duplicateFolderId,
           };
-      const existing = await tx.workspaceDocument.findFirst({
-        where: {
-          ...scopeWhere,
-          ...(replaceDocumentId
-            ? { documentId: { not: replaceDocumentId } }
-            : {}),
-          document: {
-            documentScope: 'PRIVATE_WORKSPACE',
-            files: { some: { sha256: stored.sha256 } },
-          },
-        },
-        select: {
-          documentId: true,
-          document: { select: { status: true, title: true } },
-        },
-      });
+      // A source path is a mutable origin, not a manual upload. The source
+      // snapshot is committed with its document under the scan lease. Reuse
+      // the blob, but never attach an independent path to a mutable document.
+      const existing = sourceCommit
+        ? null
+        : await tx.workspaceDocument.findFirst({
+            where: {
+              ...scopeWhere,
+              ...(replaceDocumentId
+                ? { documentId: { not: replaceDocumentId } }
+                : {}),
+              document: {
+                documentScope: 'PRIVATE_WORKSPACE',
+                sourceFiles: { none: {} },
+                files: { some: { sha256: stored.sha256 } },
+              },
+            },
+            select: {
+              documentId: true,
+              document: { select: { status: true, title: true } },
+            },
+          });
       if (existing) {
-        await sourceCommit?.link(tx, existing.documentId);
         return {
           id: existing.documentId,
           status: existing.document.status,
@@ -3976,25 +3994,42 @@ export class WorkspaceDocumentService {
             : ('INDEXED' as const),
         searchText: extraction.text,
       } satisfies Prisma.CorpusDocumentUncheckedCreateInput;
-      const doc = replaceDocumentId
+      // Split legacy references lazily if paths that once shared a document
+      // diverge. The new reference must stay in the same ACL folder.
+      const updateId =
+        replaceDocumentId &&
+        sourceCommit &&
+        (await tx.sourceFile.count({
+          where: { documentId: replaceDocumentId },
+        })) > 1
+          ? undefined
+          : replaceDocumentId;
+      const doc = updateId
         ? await tx.corpusDocument.update({
-            where: { id: replaceDocumentId },
+            where: { id: updateId },
             data: documentData,
           })
         : await tx.corpusDocument.create({ data: documentData });
-      const priorFile = await tx.corpusDocumentFile.findUnique({
-        where: {
-          documentId_sha256: { documentId: doc.id, sha256: stored.sha256 },
-        },
-      });
-      const currentVersion = await tx.corpusDocumentFile.aggregate({
-        where: { documentId: doc.id },
-        _max: { version: true },
-      });
+      const priorFile = updateId
+        ? await tx.corpusDocumentFile.findUnique({
+            where: {
+              documentId_sha256: { documentId: doc.id, sha256: stored.sha256 },
+            },
+          })
+        : null;
+      const currentVersion = updateId
+        ? await tx.corpusDocumentFile.aggregate({
+            where: { documentId: doc.id },
+            _max: { version: true },
+          })
+        : null;
+      const version = (currentVersion?._max.version ?? 0) + 1;
       const storedFile = priorFile
         ? await tx.corpusDocumentFile.update({
             where: { id: priorFile.id },
             data: {
+              // A → B → A reuses A's immutable bytes and promotes that file.
+              version,
               storageKey: stored.storageKey,
               originalFilename: name,
               pageCount: extraction.pages.length,
@@ -4009,7 +4044,7 @@ export class WorkspaceDocumentService {
               originalFilename: name,
               mimeType: extraction.mimeDetected,
               pageCount: extraction.pages.length,
-              version: (currentVersion._max.version ?? 0) + 1,
+              version,
             },
           });
       const extracted = await tx.corpusExtraction.create({
@@ -4077,11 +4112,12 @@ export class WorkspaceDocumentService {
         where: { id: doc.id },
         data: { latestExtractionId: extracted.id, status: finalStatus },
       });
-      const idempotencyKey = replaceDocumentId
-        ? `workspace-source:${workspaceId}:${doc.id}:${stored.sha256}`
-        : workspaceId
-          ? `workspace:${workspaceId}:${folderId ?? 'ROOT'}:${stored.sha256}`
-          : `personal:${userId}:${folderId ?? 'ROOT'}:${stored.sha256}`;
+      const idempotencyKey =
+        replaceDocumentId || sourceCommit
+          ? `workspace-source:${workspaceId}:${doc.id}:${stored.sha256}`
+          : workspaceId
+            ? `workspace:${workspaceId}:${folderId ?? 'ROOT'}:${stored.sha256}`
+            : `personal:${userId}:${folderId ?? 'ROOT'}:${stored.sha256}`;
       await tx.corpusIngestionRecord.upsert({
         where: { idempotencyKey },
         update: {
@@ -4109,13 +4145,13 @@ export class WorkspaceDocumentService {
           },
         },
       });
-      if (!replaceDocumentId)
+      if (!updateId)
         await tx.workspaceDocument.create({
           data: {
             workspaceId,
             ownerUserId: workspaceId ? null : userId,
             documentId: doc.id,
-            folderId: folderId ?? null,
+            folderId: duplicateFolderId,
             uploadedById: userId,
           },
         });

@@ -522,6 +522,64 @@ describe('Sprint 15.2 document sources PostgreSQL integration', () => {
         docB.documentId,
       );
 
+      const origin = path.join(rootA, 'B.pdf');
+      const twin = path.join(rootA, 'Gemelo.pdf');
+      await writeFile(origin, makePdf('b'));
+      await writeFile(twin, makePdf('b'));
+      const restored = await runScan(
+        sources,
+        prisma,
+        workspaceA.id,
+        sourceA.id,
+        adminA,
+      );
+      expect(restored).toMatchObject({
+        newCount: 1,
+        modifiedCount: 1,
+        errorCount: 0,
+      });
+      const twinLink = await prisma.sourceFile.findFirstOrThrow({
+        where: { sourceId: sourceA.id, fileName: 'Gemelo.pdf' },
+      });
+      const latest = async (documentId: string) =>
+        prisma.corpusDocumentFile.findFirstOrThrow({
+          where: { documentId },
+          orderBy: { version: 'desc' },
+        });
+      const before = await latest(bRow.documentId!);
+      expect(before.version).toBe(3);
+      expect(before.sha256).toBe(twinLink.sha256);
+      expect(before.sha256).not.toBe(bRow.sha256);
+      expect(
+        (
+          await workspaceDocuments.file(
+            workspaceA.id,
+            bRow.documentId!,
+            viewerA,
+          )
+        ).sha256,
+      ).toBe(before.sha256);
+      expect(twinLink.documentId).not.toBe(bRow.documentId);
+      expect((await latest(twinLink.documentId!)).storageKey).toBe(
+        before.storageKey,
+      );
+      await writeFile(twin, makePdf('gemelo-distinto'));
+      expect(
+        await runScan(sources, prisma, workspaceA.id, sourceA.id, adminA),
+      ).toMatchObject({ modifiedCount: 1, errorCount: 0 });
+      expect((await latest(bRow.documentId!)).sha256).toBe(before.sha256);
+      expect((await latest(twinLink.documentId!)).sha256).not.toBe(
+        before.sha256,
+      );
+      expect(
+        await prisma.corpusDocumentFile.count({
+          where: { documentId: bRow.documentId! },
+        }),
+      ).toBe(2);
+      console.log(
+        'HOSTED_SOURCE_VERSIONS=PASS ABA=true independentPaths=true sharedBytes=true',
+      );
+
       await rm(rootA, { recursive: true, force: true });
       const offline = await runScan(
         sources,
