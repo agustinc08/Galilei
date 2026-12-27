@@ -104,6 +104,18 @@ describe('Reading order in derivative OCR images', () => {
       ).ink,
     ).toBe(0);
   });
+  it('does not turn a single horizontal line of narrow glyphs sideways', () => {
+    const page = {
+      width: 800,
+      height: 1000,
+      pixels: Buffer.alloc(800000, 255),
+    };
+    for (let y = 100; y < 125; y++)
+      for (let x = 100; x < 680; x += 12)
+        page.pixels.fill(0, y * 800 + x, y * 800 + x + 3);
+    expect(characterize(page, 250).sideways).toBe(false);
+    expect(characterize(rotatedPage(page, 90), 250).sideways).toBe(true);
+  });
   it('limits gray rule enhancement to high-contrast pages with long overprinted strokes', () => {
     const gray = {
       width: 280,

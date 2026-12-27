@@ -130,7 +130,22 @@ export function characterize(page: GrayPage, dpi: number) {
     }
   const row = concentration(rows),
     col = concentration(cols);
-  const sideways = col > 1.5 && col > row * 1.3;
+  // A single horizontal line has no inter-line gaps. Its letters can
+  // produce stronger column peaks than row peaks, especially for numbers.
+  const span = (axis: Uint32Array) => {
+    let low = 0,
+      high = axis.length - 1,
+      discard = ink * 0.015;
+    while (low < high && axis[low] <= discard) discard -= axis[low++];
+    discard = ink * 0.015;
+    while (high > low && axis[high] <= discard) discard -= axis[high--];
+    return high - low + 1;
+  };
+  const inkHeight = span(rows),
+    inkWidth = span(cols);
+  const sideways =
+    inkHeight > inkWidth * 6 ||
+    (inkWidth <= inkHeight * 6 && col > 1.5 && col > row * 1.3);
   const noisy =
     dark < 36 &&
     paper >= 195 &&
