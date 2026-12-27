@@ -1,10 +1,10 @@
-import { jest } from '@jest/globals';
+import { resolvedMock } from '../../test/resolved-mock';
 import type { AuthenticatedUser } from '../auth/types/authenticated-user.type';
 import { WorkspaceDocumentService } from './workspace-document.service';
 
 describe('Workspace source discovery ACL', () => {
   function fixture(readableIds: string[], membership = true) {
-    const findSources = jest.fn().mockResolvedValue([
+    const findSources = resolvedMock([
       {
         id: 'source-1',
         name: 'Synthetic source',
@@ -14,22 +14,18 @@ describe('Workspace source discovery ACL', () => {
         _count: { files: 1 },
       },
     ]);
-    const findFiles = jest
-      .fn()
-      .mockResolvedValue([{ relativePath: 'visible/document.txt' }]);
+    const findFiles = resolvedMock([{ relativePath: 'visible/document.txt' }]);
     const prisma = {
       workspaceMembership: {
-        findFirst: jest
-          .fn()
-          .mockResolvedValue(membership ? { role: 'VIEWER' } : null),
+        findFirst: resolvedMock(membership ? { role: 'VIEWER' } : null),
       },
-      $queryRaw: jest.fn().mockResolvedValue(readableIds.map((id) => ({ id }))),
+      $queryRaw: resolvedMock(readableIds.map((id) => ({ id }))),
       documentSource: {
         findMany: findSources,
-        findFirst: jest.fn().mockResolvedValue({ id: 'source-1' }),
+        findFirst: resolvedMock({ id: 'source-1' }),
       },
       sourceFile: { findMany: findFiles },
-      workspaceDocument: { count: jest.fn().mockResolvedValue(0) },
+      workspaceDocument: { count: resolvedMock(0) },
     };
     const service = new WorkspaceDocumentService(
       prisma as never,
@@ -37,7 +33,7 @@ describe('Workspace source discovery ACL', () => {
       {} as never,
       {} as never,
     );
-    const user = { id: 7, rol: { nombre: 'VIEWER' } } as AuthenticatedUser;
+    const user = { id: 7, rol: { nombre: 'LECTOR' } } as AuthenticatedUser;
     const scope = {
       document: {
         documentScope: 'PRIVATE_WORKSPACE',

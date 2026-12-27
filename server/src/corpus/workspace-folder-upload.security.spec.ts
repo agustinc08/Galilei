@@ -1,3 +1,4 @@
+import { resolvedMock } from '../../test/resolved-mock';
 import { describe, expect, it, jest } from '@jest/globals';
 import { WorkspaceRole } from '../generated/prisma/client';
 import type { AuthenticatedUser } from '../auth/types/authenticated-user.type';
@@ -19,8 +20,8 @@ const editor: AuthenticatedUser = {
 };
 
 function makeService(role: WorkspaceRole | null) {
-  const findFirst = jest.fn().mockResolvedValue(role ? { role } : null);
-  const createLog = jest.fn().mockResolvedValue({ id: 1 });
+  const findFirst = resolvedMock(role ? { role } : null);
+  const createLog = resolvedMock({ id: 1 });
   const prisma = {
     workspaceMembership: { findFirst },
     accionLog: { create: createLog },

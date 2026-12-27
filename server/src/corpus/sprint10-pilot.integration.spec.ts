@@ -949,6 +949,6 @@ describe('Sprint 10 authenticated pilot PostgreSQL E2E', () => {
       if (found) return response;
       await new Promise((resolve) => setTimeout(resolve, 200));
     }
-    expect(found).toBe(true);
+    throw new Error('El resultado esperado no se indexó dentro del plazo.');
   }
 });

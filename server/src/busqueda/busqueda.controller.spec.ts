@@ -6,7 +6,10 @@ import {
 } from './busqueda.controller';
 import { BusquedaService } from './busqueda.service';
 import { BusquedaAvanzadaQueryDto } from './dto/busqueda-avanzada-query.dto';
-import type { SearchContext } from './adapters/search-source.adapter';
+import type {
+  SearchContext,
+  SearchResult,
+} from './adapters/search-source.adapter';
 
 function federatedPage() {
   return {
@@ -361,12 +364,14 @@ describe('Search HTTP controllers in OpenSearch product mode', () => {
 
   it('preserves bounded query highlights provided by the authorized search adapter', async () => {
     const page = federatedPage();
-    page.results[0].highlights = [
-      {
-        campo: 'tema',
-        texto: '... responsabilidad y <mark>contrato</mark> civil ...',
-      },
-    ];
+    Object.assign(page.results[0], {
+      highlights: [
+        {
+          campo: 'tema',
+          texto: '... responsabilidad y <mark>contrato</mark> civil ...',
+        },
+      ],
+    } satisfies Pick<SearchResult, 'highlights'>);
     const search = jest.fn().mockResolvedValue(page);
     const controller = new PublicBusquedaController(
       mockBusquedaService(search),

@@ -78,9 +78,9 @@ export class RotatingSearchObservationWriter implements SearchObservationWriter 
 
   constructor(
     private readonly directory = defaultSearchLogDirectory(),
-    private readonly maxBytes = SEARCH_LOG_ROTATION.maxBytes,
-    private readonly retainedFiles = SEARCH_LOG_ROTATION.retainedFiles,
-    private readonly maxQueuedEvents = SEARCH_LOG_ROTATION.maxQueuedEvents,
+    private readonly maxBytes: number = SEARCH_LOG_ROTATION.maxBytes,
+    private readonly retainedFiles: number = SEARCH_LOG_ROTATION.retainedFiles,
+    private readonly maxQueuedEvents: number = SEARCH_LOG_ROTATION.maxQueuedEvents,
   ) {}
 
   write(event: SearchObservationEvent) {

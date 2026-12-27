@@ -120,12 +120,13 @@ describe('OpenSearchSearchSourceAdapter', () => {
       { search } as unknown as Client,
       'galilei-search-active',
       'JURISPRUDENCIA',
-      () => ({
-        total: 1,
-        page: 1,
-        pageSize: 1,
-        results: [sentenciaHit('7')],
-      }),
+      () =>
+        Promise.resolve({
+          total: 1,
+          page: 1,
+          pageSize: 1,
+          results: [sentenciaHit('7')],
+        }),
     );
 
     const result = await adapter.search(parseSearchQuery('daño'), {
@@ -182,7 +183,7 @@ describe('OpenSearchSearchSourceAdapter', () => {
       { search } as unknown as Client,
       'galilei-search-active',
       'JURISPRUDENCIA',
-      () => ({ total: 0, page: 1, pageSize: 10, results: [] }),
+      () => Promise.resolve({ total: 0, page: 1, pageSize: 10, results: [] }),
     );
 
     const result = await adapter.search(parseSearchQuery('civil'), {

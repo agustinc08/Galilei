@@ -73,12 +73,16 @@ function response(
 }
 
 function harness(search: jest.Mock) {
-  const createPit = jest.fn().mockResolvedValue({
-    body: { pit_id: 'synthetic-fix2-pit' },
-  });
-  const deletePit = jest.fn().mockResolvedValue({
-    body: { succeeded: true },
-  });
+  const createPit = jest
+    .fn<() => Promise<{ body: { pit_id: string } }>>()
+    .mockResolvedValue({
+      body: { pit_id: 'synthetic-fix2-pit' },
+    });
+  const deletePit = jest
+    .fn<() => Promise<{ body: { succeeded: boolean } }>>()
+    .mockResolvedValue({
+      body: { succeeded: true },
+    });
   const hydrate = jest.fn<SearchCandidateHydrator>((_query, context, ids) =>
     Promise.resolve({
       total: ids.length,
@@ -108,7 +112,7 @@ describe('COPERNIC-RESTRICTED-ACL-FIX-2 private PIT traversal', () => {
       ),
     );
     const search = jest
-      .fn()
+      .fn<() => Promise<ReturnType<typeof response>>>()
       .mockResolvedValueOnce(response(repeatedBatch, 1000))
       .mockResolvedValueOnce(response(repeatedBatch));
     const { adapter, deletePit, hydrate } = harness(search);
@@ -134,7 +138,7 @@ describe('COPERNIC-RESTRICTED-ACL-FIX-2 private PIT traversal', () => {
       (_, index) => `b-${String(index).padStart(4, '0')}`,
     );
     const search = jest
-      .fn()
+      .fn<() => Promise<ReturnType<typeof response>>>()
       .mockResolvedValueOnce(response(hits(a, 3), 2000))
       .mockResolvedValueOnce(response(hits(b, 2)))
       .mockResolvedValueOnce(response(hits(a, 3)));
@@ -166,7 +170,7 @@ describe('COPERNIC-RESTRICTED-ACL-FIX-2 private PIT traversal', () => {
       0,
     );
     const search = jest
-      .fn()
+      .fn<() => Promise<ReturnType<typeof response>>>()
       .mockResolvedValueOnce(response(repeatedBatch, 1000))
       .mockResolvedValueOnce(response(lowerScoreBatch));
     const { adapter, deletePit, hydrate } = harness(search);
@@ -191,7 +195,7 @@ describe('COPERNIC-RESTRICTED-ACL-FIX-2 private PIT traversal', () => {
     );
     const overlappingBatch = hits(['doc-000499', 'doc-000500']);
     const search = jest
-      .fn()
+      .fn<() => Promise<ReturnType<typeof response>>>()
       .mockResolvedValueOnce(response(firstBatch, 502))
       .mockResolvedValueOnce(response(overlappingBatch));
     const { adapter, deletePit, hydrate } = harness(search);
@@ -208,7 +212,9 @@ describe('COPERNIC-RESTRICTED-ACL-FIX-2 private PIT traversal', () => {
   });
 
   it('fails closed when OpenSearch returns an empty page with candidates remaining', async () => {
-    const search = jest.fn().mockResolvedValue(response([], 1000));
+    const search = jest
+      .fn<() => Promise<ReturnType<typeof response>>>()
+      .mockResolvedValue(response([], 1000));
     const { adapter, deletePit, hydrate } = harness(search);
 
     await expect(
@@ -227,7 +233,7 @@ describe('COPERNIC-RESTRICTED-ACL-FIX-2 private PIT traversal', () => {
       ),
     );
     const search = jest
-      .fn()
+      .fn<() => Promise<ReturnType<typeof response>>>()
       .mockResolvedValueOnce(response(fullBatch, 500))
       .mockResolvedValueOnce(response([]));
     const { adapter, deletePit, hydrate } = harness(search);
@@ -246,7 +252,7 @@ describe('COPERNIC-RESTRICTED-ACL-FIX-2 private PIT traversal', () => {
   it('fails closed when a continuation page omits its sort cursor', async () => {
     const malformed = [{ _id: 'doc-1', _score: 1 }];
     const search = jest
-      .fn()
+      .fn<() => Promise<ReturnType<typeof response>>>()
       .mockResolvedValue(response(malformed as ReturnType<typeof hits>, 2));
     const { adapter, deletePit, hydrate } = harness(search);
 
@@ -274,7 +280,7 @@ describe('COPERNIC-RESTRICTED-ACL-FIX-2 private PIT traversal', () => {
       ),
     );
     const search = jest
-      .fn()
+      .fn<() => Promise<ReturnType<typeof response>>>()
       .mockResolvedValueOnce(response(firstBatch, 1000))
       .mockResolvedValueOnce(response(differentBatch));
     const { adapter, deletePit, hydrate } = harness(search);
@@ -360,7 +366,7 @@ describe('COPERNIC-RESTRICTED-ACL-FIX-2 private PIT traversal', () => {
       ),
     );
     const search = jest
-      .fn()
+      .fn<() => Promise<ReturnType<typeof response>>>()
       .mockResolvedValueOnce(response(repeatedBatch, 1000))
       .mockResolvedValueOnce(response(repeatedBatch));
     const { adapter, deletePit } = harness(search);

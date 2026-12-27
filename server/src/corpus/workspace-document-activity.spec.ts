@@ -1,4 +1,4 @@
-import { jest } from '@jest/globals';
+import { resolvedMock } from '../../test/resolved-mock';
 import type { AuthenticatedUser } from '../auth/types/authenticated-user.type';
 import { PrismaService } from '../prisma/prisma.service';
 import { WorkspaceDocumentService } from './workspace-document.service';
@@ -16,10 +16,10 @@ describe('WorkspaceDocumentService.activity', () => {
         apellido: null,
       },
     ];
-    const queryRaw = jest.fn().mockResolvedValue(rows);
+    const queryRaw = resolvedMock(rows);
     const prisma = {
       documentWorkspace: {
-        findFirst: jest.fn().mockResolvedValue({ id: workspaceId }),
+        findFirst: resolvedMock({ id: workspaceId }),
       },
       $queryRaw: queryRaw,
     } as unknown as PrismaService;

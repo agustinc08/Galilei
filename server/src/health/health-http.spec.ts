@@ -10,7 +10,7 @@ import { UsuariosService } from '../usuarios/usuarios.service';
 import { HealthController } from './health.controller';
 
 it('returns controlled readiness and internal HTTP failures at the transport boundary', async () => {
-  const searchReady = jest.fn<() => Promise<boolean>>();
+  const searchReady = jest.fn<Promise<boolean>, []>();
   searchReady.mockRejectedValueOnce(new Error('synthetic-search-diagnostic'));
   searchReady.mockResolvedValue(true);
   const module = await Test.createTestingModule({

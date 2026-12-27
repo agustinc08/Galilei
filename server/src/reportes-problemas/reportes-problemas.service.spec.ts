@@ -1,4 +1,4 @@
-import { BadRequestException, HttpException, HttpStatus } from '@nestjs/common';
+import { BadRequestException, HttpStatus } from '@nestjs/common';
 import { Prisma } from '../generated/prisma/client';
 import type { PrismaService } from '../prisma/prisma.service';
 import { ReportesProblemasService } from './reportes-problemas.service';
@@ -89,7 +89,7 @@ describe('ReportesProblemasService', () => {
 
     await expect(service.create(7, createDto)).rejects.toMatchObject({
       status: HttpStatus.TOO_MANY_REQUESTS,
-    } satisfies Partial<HttpException>);
+    });
     expect(prisma.reporteProblema.create).not.toHaveBeenCalled();
   });
 

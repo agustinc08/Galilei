@@ -39,7 +39,7 @@ describe('Workspace official deletion lifecycle', () => {
     id: number,
     email: string,
     roleId: number,
-    roleName: string,
+    roleName: AuthenticatedUser['rol']['nombre'],
   ): AuthenticatedUser => ({
     id,
     nombre: email,
@@ -86,13 +86,8 @@ describe('Workspace official deletion lifecycle', () => {
       }),
     ]);
     userIds.push(admin.id, viewer.id);
-    adminUser = asUser(admin.id, admin.email, adminRole.id, adminRole.nombre);
-    viewerUser = asUser(
-      viewer.id,
-      viewer.email,
-      lectorRole.id,
-      lectorRole.nombre,
-    );
+    adminUser = asUser(admin.id, admin.email, adminRole.id, 'ADMIN');
+    viewerUser = asUser(viewer.id, viewer.email, lectorRole.id, 'LECTOR');
   });
 
   let adminUser: AuthenticatedUser;

@@ -22,17 +22,12 @@ describe('Personal folder upload multipart filename encoding', () => {
 
   beforeAll(async () => {
     const documents = {
-      uploadPersonalFolder: jest
-        .fn()
-        .mockImplementation(
-          (
-            _user: AuthenticatedUser,
-            files: Array<{ originalname: string }>,
-          ) => {
-            capturedNames.push(...files.map((file) => file.originalname));
-            return { filenames: files.map((file) => file.originalname) };
-          },
-        ),
+      uploadPersonalFolder: jest.fn(
+        (_user: AuthenticatedUser, files: Array<{ originalname: string }>) => {
+          capturedNames.push(...files.map((file) => file.originalname));
+          return { filenames: files.map((file) => file.originalname) };
+        },
+      ),
     };
     const moduleRef = await Test.createTestingModule({
       controllers: [PersonalDocumentController],

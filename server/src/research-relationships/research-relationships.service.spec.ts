@@ -26,11 +26,7 @@ function serviceWith(overrides: Record<string, unknown> = {}) {
   };
   const sentenciasService = {
     getPublicIdentity: jest
-      .fn<
-        (
-          ...args: [string]
-        ) => Promise<{ id: number; slugPublico: string | null }>
-      >()
+      .fn<Promise<{ id: number; slugPublico: string | null }>, [string]>()
       .mockResolvedValue({ id: 10, slugPublico: 'public-slug' }),
   };
   return {

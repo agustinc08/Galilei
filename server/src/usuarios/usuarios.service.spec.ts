@@ -28,15 +28,15 @@ type PrismaCall = {
 };
 
 describe('UsuariosService', () => {
-  const findUnique = jest.fn<(args: PrismaCall) => Promise<unknown>>();
+  const findUnique = jest.fn<Promise<unknown>, [args: PrismaCall]>();
   let lastFindManyArgs: PrismaCall | undefined;
   let lastCreateArgs: PrismaCall | undefined;
   let auditEntries: Array<{ accion: string; [key: string]: unknown }> = [];
-  const findMany = jest.fn<(args: PrismaCall) => Promise<unknown[]>>();
-  const create = jest.fn<(args: PrismaCall) => Promise<unknown>>();
-  const update = jest.fn<(args: PrismaCall) => Promise<unknown>>();
-  const count = jest.fn<(args: PrismaCall) => Promise<number>>();
-  const hashContraseña = jest.fn<(password: string) => Promise<string>>();
+  const findMany = jest.fn<Promise<unknown[]>, [args: PrismaCall]>();
+  const create = jest.fn<Promise<unknown>, [args: PrismaCall]>();
+  const update = jest.fn<Promise<unknown>, [args: PrismaCall]>();
+  const count = jest.fn<Promise<number>, [args: PrismaCall]>();
+  const hashContraseña = jest.fn<Promise<string>, [password: string]>();
   const registrarAccion = jest.fn(
     (entry: { accion: string; [key: string]: unknown }) => {
       auditEntries.push(entry);

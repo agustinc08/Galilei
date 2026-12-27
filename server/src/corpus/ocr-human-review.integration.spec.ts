@@ -154,7 +154,7 @@ function scannedPdfFixture(pageCount: number) {
   const header = Buffer.from(
     '%PDF-1.4\n% Synthetic rasterized Suite 9 OCR fixture\n',
   );
-  const chunks = [header];
+  const chunks: Buffer[] = [header];
   const offsets = [0];
   let length = header.length;
   objects.forEach((object) => {

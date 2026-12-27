@@ -1,3 +1,4 @@
+import { resolvedMock } from '../../test/resolved-mock';
 import { jest } from '@jest/globals';
 import { BadRequestException, ForbiddenException } from '@nestjs/common';
 import { WorkspaceRole } from '../generated/prisma/client';
@@ -17,27 +18,23 @@ function makeService(
   const targetRole = options.targetRole ?? WorkspaceRole.VIEWER;
   const targetActive = options.targetActive ?? true;
   const transaction = {
-    $queryRaw: jest.fn().mockResolvedValue([{ id: 'workspace-1' }]),
+    $queryRaw: resolvedMock([{ id: 'workspace-1' }]),
     documentWorkspace: {
-      findFirst: jest.fn().mockResolvedValue({
+      findFirst: resolvedMock({
         id: 'workspace-1',
         dependency: { name: 'Sala QA' },
       }),
-      findFirstOrThrow: jest
-        .fn()
-        .mockResolvedValue({ dependency: { name: 'Sala QA' } }),
+      findFirstOrThrow: resolvedMock({ dependency: { name: 'Sala QA' } }),
     },
     workspaceMembership: {
-      findFirst: jest.fn().mockResolvedValue({ role: actorRole }),
-      findUnique: jest
-        .fn()
-        .mockResolvedValue(
-          options.targetExists === false
-            ? null
-            : { role: targetRole, active: targetActive },
-        ),
-      count: jest.fn().mockResolvedValue(options.activeAdmins ?? 2),
-      upsert: jest.fn().mockResolvedValue({
+      findFirst: resolvedMock({ role: actorRole }),
+      findUnique: resolvedMock(
+        options.targetExists === false
+          ? null
+          : { role: targetRole, active: targetActive },
+      ),
+      count: resolvedMock(options.activeAdmins ?? 2),
+      upsert: resolvedMock({
         id: 'membership-2',
         userId: 2,
         role: targetRole,
@@ -46,11 +43,9 @@ function makeService(
     },
     workspaceFolderGrant: { deleteMany: jest.fn() },
     usuario: {
-      findFirst: jest
-        .fn()
-        .mockResolvedValue({ id: 2, nombre: 'Miembro', apellido: 'QA' }),
+      findFirst: resolvedMock({ id: 2, nombre: 'Miembro', apellido: 'QA' }),
     },
-    accionLog: { create: jest.fn().mockResolvedValue({ id: 1 }) },
+    accionLog: { create: resolvedMock({ id: 1 }) },
   };
   const prisma = {
     ...transaction,

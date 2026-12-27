@@ -91,6 +91,8 @@ jobs:
       - run: pnpm --filter back run prisma:generate
       - run: pnpm --filter back run prisma:validate
       - run: pnpm --filter back run typecheck
+      - name: Typecheck Jest unit and integration suites with their ESM resolution
+        run: pnpm --filter back exec tsc -p tsconfig.test.json
       - run: pnpm --filter back run lint
       - run: pnpm --filter back run test --reporters=default '--reporters=<rootDir>/../scripts/dev/certification-jest-reporter.cjs'
       - run: pnpm --filter back run build
