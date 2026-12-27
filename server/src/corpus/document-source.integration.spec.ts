@@ -206,6 +206,29 @@ describe('Sprint 15.2 document sources PostgreSQL integration', () => {
         status: 404,
       });
 
+      const faulty = prisma.$extends({
+        query: {
+          documentSource: {
+            async update({ args, query }) {
+              if (args.data.lastScanStartedAt)
+                throw new Error('TEST_SCAN_METADATA_UNAVAILABLE');
+              return query(args);
+            },
+          },
+        },
+      });
+      const failingSources = new DocumentSourceService(
+        faulty as unknown as PrismaService,
+        workspaceDocuments,
+        new LocalFixtureScanner(),
+      );
+      await expect(
+        failingSources.scan(workspaceA.id, sourceA.id, adminA),
+      ).rejects.toThrow('TEST_SCAN_METADATA_UNAVAILABLE');
+      expect(
+        await prisma.sourceScanRun.count({ where: { sourceId: sourceA.id } }),
+      ).toBe(0);
+
       const first = await runScan(
         sources,
         prisma,

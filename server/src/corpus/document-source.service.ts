@@ -89,26 +89,35 @@ export class DocumentSourceService implements OnModuleInit {
           in: [SourceScanRunStatus.QUEUED, SourceScanRunStatus.RUNNING],
         },
       },
-      select: { id: true, sourceId: true },
+      select: { id: true },
     });
     if (!stale.length) return;
     const completedAt = new Date();
-    await this.prisma.sourceScanRun.updateMany({
-      where: { id: { in: stale.map((run) => run.id) } },
-      data: {
-        status: SourceScanRunStatus.FAILED,
-        activeLockSourceId: null,
-        completedAt,
-        scanComplete: false,
-        errorMessage: 'El backend se reinició durante el escaneo.',
-      },
-    });
-    await this.prisma.documentSource.updateMany({
-      where: { id: { in: stale.map((run) => run.sourceId) } },
-      data: {
-        status: DocumentSourceStatus.ERROR,
-        lastError: 'El escaneo anterior fue interrumpido.',
-      },
+    await this.prisma.$transaction(async (tx) => {
+      const interrupted = await tx.sourceScanRun.updateManyAndReturn({
+        where: {
+          id: { in: stale.map((run) => run.id) },
+          status: {
+            in: [SourceScanRunStatus.QUEUED, SourceScanRunStatus.RUNNING],
+          },
+        },
+        select: { sourceId: true },
+        data: {
+          status: SourceScanRunStatus.FAILED,
+          activeLockSourceId: null,
+          completedAt,
+          scanComplete: false,
+          errorMessage: 'El backend se reinició durante el escaneo.',
+        },
+      });
+      if (!interrupted.length) return;
+      await tx.documentSource.updateMany({
+        where: { id: { in: interrupted.map((run) => run.sourceId) } },
+        data: {
+          status: DocumentSourceStatus.ERROR,
+          lastError: 'El escaneo anterior fue interrumpido.',
+        },
+      });
     });
   }
 
@@ -326,8 +335,22 @@ export class DocumentSourceService implements OnModuleInit {
         );
       let run: SourceScanRun;
       try {
-        run = await this.prisma.sourceScanRun.create({
-          data: { sourceId, activeLockSourceId: sourceId },
+        run = await this.prisma.$transaction(async (tx) => {
+          const queued = await tx.sourceScanRun.create({
+            data: { sourceId, activeLockSourceId: sourceId },
+          });
+          await tx.documentSource.update({
+            where: { id: sourceId },
+            data: { lastScanStartedAt: queued.createdAt },
+          });
+          await this.audit(
+            user.id,
+            workspaceId,
+            'SOURCE_SCAN_REQUEST',
+            { sourceId, runId: queued.id },
+            tx,
+          );
+          return queued;
         });
       } catch (error) {
         if (
@@ -341,17 +364,9 @@ export class DocumentSourceService implements OnModuleInit {
           );
         throw error;
       }
-      await this.prisma.documentSource.update({
-        where: { id: sourceId },
-        data: { lastScanStartedAt: run.createdAt },
-      });
       setImmediate(
         () => void this.executeScan(run.id, sourceId, workspaceId, user.id),
       );
-      void this.audit(user.id, workspaceId, 'SOURCE_SCAN_REQUEST', {
-        sourceId,
-        runId: run.id,
-      }).catch(() => undefined);
       return presentRun(run);
     } finally {
       this.startingSources.delete(lockKey);
@@ -651,34 +666,36 @@ export class DocumentSourceService implements OnModuleInit {
         (issues.length
           ? 'Se omitieron rutas de tipo enlace o fuera de la raíz.'
           : null);
-      await this.prisma.sourceScanRun.update({
-        where: { id: runId },
-        data: {
-          ...counters,
-          status,
-          activeLockSourceId: null,
-          scanComplete,
-          completedAt,
-          totalDurationMs: Date.now() - started,
-          errorMessage: message,
-        },
-      });
-      await this.prisma.documentSource.update({
-        where: { id: sourceId },
-        data: {
-          status: scanComplete
-            ? DocumentSourceStatus.CONNECTED
-            : accessStatusFromMessage(message),
-          lastScanCompletedAt: completedAt,
-          ...(scanComplete
-            ? {
-                lastSuccessfulScanAt: completedAt,
-                lastError: counters.errorCount
-                  ? 'El escaneo terminó con archivos que requieren revisión.'
-                  : null,
-              }
-            : { lastError: message }),
-        },
+      await this.prisma.$transaction(async (tx) => {
+        await tx.sourceScanRun.update({
+          where: { id: runId },
+          data: {
+            ...counters,
+            status,
+            activeLockSourceId: null,
+            scanComplete,
+            completedAt,
+            totalDurationMs: Date.now() - started,
+            errorMessage: message,
+          },
+        });
+        await tx.documentSource.update({
+          where: { id: sourceId },
+          data: {
+            status: scanComplete
+              ? DocumentSourceStatus.CONNECTED
+              : accessStatusFromMessage(message),
+            lastScanCompletedAt: completedAt,
+            ...(scanComplete
+              ? {
+                  lastSuccessfulScanAt: completedAt,
+                  lastError: counters.errorCount
+                    ? 'El escaneo terminó con archivos que requieren revisión.'
+                    : null,
+                }
+              : { lastError: message }),
+          },
+        });
       });
       await this.prisma.accionLog
         .create({
@@ -805,8 +822,9 @@ export class DocumentSourceService implements OnModuleInit {
     workspaceId: string,
     action: string,
     details: Record<string, string | boolean>,
+    db: Pick<PrismaService, 'accionLog'> = this.prisma,
   ) {
-    return this.prisma.accionLog.create({
+    return db.accionLog.create({
       data: {
         usuarioId: userId,
         entidad: 'DocumentSource',
