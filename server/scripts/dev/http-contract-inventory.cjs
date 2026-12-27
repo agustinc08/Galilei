@@ -16,24 +16,6 @@ for (let index = 2; index < process.argv.length; index += 2) {
   const contents = readFileSync(filename, 'utf8');
   inputs.set(flag, flag === '--jest' ? contents.trim().split(/\r?\n/u).filter(Boolean).map((line) => JSON.parse(line)) : JSON.parse(contents));
 }
-if (inputs.has('--check-coverage')) {
-  const { sha, summary, routes } = inputs.get('--check-coverage');
-  const gaps = ['withoutRealHttp', 'withoutPositiveHttp', 'withoutValidationEvidence',
-    'withoutNegativeAcl', 'protectedWithoutAllow', 'unmappedCases', 'conflictingAuthorization'];
-  if (inputs.size !== 1 || !sha || sha !== process.env.GITHUB_SHA || summary?.inventoryMatch !== true ||
-      !Array.isArray(routes) || !routes.length || routes.length !== summary.totalOperations ||
-      routes.length !== summary.observedOperations || summary.protectedOperations !== routes.filter((r) => !r.public).length ||
-      summary.sessionDenials !== summary.protectedOperations || gaps.some((key) => summary[key] !== 0) ||
-      routes.some(({ public: open, coverage: c, executedCases }) =>
-        !c?.realHttp || !c.positiveHttp || (c.validationRequired && !c.validationEvidence) ||
-        (!open && (!c.authorized || !c.sessionDenied || !c.negativeAcl)) ||
-        !executedCases?.length || executedCases.some((item) => item.sha !== sha || item.result !== 'PASS'))) {
-    console.error('HTTP_ACL_GATE=FAIL', JSON.stringify(summary));
-    process.exit(1);
-  }
-  console.log('HTTP_ACL_GATE=PASS', JSON.stringify(summary));
-  process.exit(0);
-}
 const openApi = inputs.get('--openapi');
 
 function collectCases(suites) {
@@ -189,29 +171,7 @@ function routeInventory() {
       ids.add(id);
     }
     for (const route of routes) {
-      // Keep focused modules in the artifact, but require the full application for each gate.
-      const real = route.executedCases.filter((entry) =>
-        (entry.kind === 'e2e-real' && entry.environment === 'hosted-api-postgresql-opensearch-v4') ||
-        (entry.kind === 'http-integration' && entry.suite === 'scripts/dev/hosted-contracts.cjs' &&
-          entry.environment === 'hosted-nest-appmodule-postgresql-v4'));
-      const acl = real.filter((entry) =>
-        entry.scenario.startsWith('authorization-'));
-      const has = (entries, check) => entries.some((entry) => check(entry.observed, entry));
-      route.coverage = {
-        realHttp: real.length !== 0,
-        positiveHttp: has(real, (code) => code < 300),
-        negativeHttp: has(real, (code) => code >= 400),
-        validationRequired: route.inputs.length > 0,
-        validationEvidence: has(real, (code, entry) =>
-          [400, 404, 409, 413, 416, 429].includes(code) && entry.scenario !== 'authorization-denied'),
-        authorization: route.public && !route.roles.length ? 'NO_APLICABLE' : acl.length ? 'OBSERVED' : 'MISSING',
-        authorizationReason: route.public && !route.roles.length ? 'La operación declara acceso público y carece de un requisito de rol.' : null,
-        negativeAcl: acl.some((entry) => entry.permission === 'DENY'),
-        sessionDenied: acl.some((entry) => entry.observed === 401 && entry.role === 'ANONYMOUS'),
-        authenticatedDenied: acl.some((entry) => entry.permission === 'DENY' &&
-          entry.role !== 'ANONYMOUS' && [403, 404].includes(entry.observed)),
-        authorized: acl.some((entry) => entry.permission === 'ALLOW' && entry.observed < 300),
-      };
+      route.coverage = measureCoverage(route);
     }
     const missing = (predicate) => routes.filter((route) => predicate(route.coverage, route)).length;
     const summary = {
@@ -237,4 +197,75 @@ function routeInventory() {
   return { controllerFiles: controllers.length, routes, onlyInOpenApi };
 }
 
+function measureCoverage(route) {
+  // Keep focused modules in the artifact, but require the full application for each gate.
+  const real = route.executedCases.filter((entry) =>
+    (entry.kind === 'e2e-real' && entry.environment === 'hosted-api-postgresql-opensearch-v4') ||
+    (entry.kind === 'http-integration' && entry.suite === 'scripts/dev/hosted-contracts.cjs' &&
+      entry.environment === 'hosted-nest-appmodule-postgresql-v4'));
+  const acl = real.filter((entry) =>
+    entry.scenario?.startsWith('authorization-'));
+  const has = (entries, check) => entries.some((entry) => check(entry.observed, entry));
+  return {
+    realHttp: real.length !== 0,
+    positiveHttp: has(real, (code, entry) => code >= 200 && code < 300 && entry.permission !== 'DENY'),
+    negativeHttp: has(real, (code) => code >= 400),
+    validationRequired: route.inputs.length > 0,
+    validationEvidence: has(real, (code, entry) =>
+      [400, 404, 409, 413, 416, 429].includes(code) && entry.scenario !== 'authorization-denied'),
+    authorization: route.public && !route.roles.length ? 'NO_APLICABLE' : acl.length ? 'OBSERVED' : 'MISSING',
+    authorizationReason: route.public && !route.roles.length ? 'La operación declara acceso público y carece de un requisito de rol.' : null,
+    negativeAcl: acl.some((entry) => entry.permission === 'DENY'),
+    sessionDenied: acl.some((entry) => entry.observed === 401 && entry.role === 'ANONYMOUS'),
+    authenticatedDenied: acl.some((entry) => entry.permission === 'DENY' &&
+      entry.role !== 'ANONYMOUS' && [403, 404].includes(entry.observed)),
+    authorized: acl.some((entry) => entry.permission === 'ALLOW' && entry.observed >= 200 && entry.observed < 300),
+  };
+}
+
+if (inputs.has('--check-coverage')) {
+  const { isDeepStrictEqual } = require('node:util');
+  const catalog = new Map(routeInventory().routes.map(r => [r.method + ' ' + r.url, r]));
+  const identifiers = new Set();
+  const { sha, summary, routes, unmapped, onlyInOpenApi } = inputs.get('--check-coverage');
+  const gaps = ['withoutRealHttp', 'withoutPositiveHttp', 'withoutValidationEvidence',
+    'withoutNegativeAcl', 'protectedWithoutAllow', 'unmappedCases', 'conflictingAuthorization'];
+  const inconsistent = (r) => {
+    if (!r || !Array.isArray(r.executedCases) || !r.executedCases.length || !r.inRuntimeOpenApi) return true;
+    const key = r.method + ' ' + r.url;
+    const expected = catalog.get(key);
+    if (!expected || r.public !== expected.public || !isDeepStrictEqual(r.inputs, expected.inputs) ||
+        !isDeepStrictEqual(r.roles, expected.roles)) return true;
+    catalog.delete(key);
+    for (const e of r.executedCases) {
+      if (!e?.id || identifiers.has(e.id) || e.method !== r.method || e.route !== r.url ||
+          e.sha !== sha || e.result !== 'PASS' || !Number.isInteger(e.observed) ||
+          !Array.isArray(e.expected) || !e.expected.includes(e.observed)) return true;
+      identifiers.add(e.id);
+      if (e.permission === 'ALLOW' && (e.observed < 200 || e.observed >= 300 || !e.role)) return true;
+      // A list can correctly return 200 while withholding a resource. This
+      // scoped negative must never supply a positive permission or a 401.
+      const filteredRead = e.method === 'GET' && e.observed === 200 &&
+        e.membership && e.resourceState && e.scenario === 'authorization-denied';
+      if (e.permission === 'DENY' && (!e.role || (!filteredRead && ![401,403,404].includes(e.observed)))) return true;
+    }
+    return !isDeepStrictEqual(r.coverage, measureCoverage(r));
+  };
+  const verified = Array.isArray(routes) && routes.length > 0 && !routes.some(inconsistent) && catalog.size === 0;
+  console.log('HTTP_EVIDENCE_CONSISTENT=' + (verified ? 'YES' : 'NO'));
+  if (inputs.size !== 1 || !sha || sha !== process.env.GITHUB_SHA || summary?.inventoryMatch !== true ||
+      !Array.isArray(routes) || !routes.length || routes.length !== summary.totalOperations ||
+      routes.length !== summary.observedOperations || summary.protectedOperations !== routes.filter((r) => !r.public).length ||
+      summary.sessionDenials !== summary.protectedOperations || gaps.some((key) => summary[key] !== 0) ||
+      !Array.isArray(unmapped) || unmapped.length || !Array.isArray(onlyInOpenApi) || onlyInOpenApi.length ||
+      !verified ||
+      routes.some(({ public: open, coverage: c }) =>
+        !c?.realHttp || !c.positiveHttp || (c.validationRequired && !c.validationEvidence) ||
+        (!open && (!c.authorized || !c.sessionDenied || !c.negativeAcl)))) {
+    console.error('HTTP_ACL_GATE=FAIL', JSON.stringify(summary));
+    process.exit(1);
+  }
+  console.log('HTTP_ACL_GATE=PASS', JSON.stringify(summary));
+  process.exit(0);
+}
 process.stdout.write(JSON.stringify(routeInventory(), null, 2) + '\n');
