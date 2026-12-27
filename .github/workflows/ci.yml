@@ -100,6 +100,17 @@ jobs:
       - name: Verify positive and negative HTTP certification controls
         run: node server/scripts/dev/test-contract-verifier.cjs
 
+      - name: Compare synthetic OCR against the frozen original processor
+        if: github.ref == 'refs/heads/feature/galilei-final-stability-certification'
+        run: bash server/scripts/dev/hosted-ocr-benchmark.sh
+      - name: Save paired OCR measurements
+        if: ${{ !cancelled() && github.ref == 'refs/heads/feature/galilei-final-stability-certification' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: galilei-recognition
+          path: ${{ runner.temp }}/galilei-recognition/*.json
+          if-no-files-found: error
+
   dependency-audit:
     name: Production dependency audit
     runs-on: ubuntu-latest
