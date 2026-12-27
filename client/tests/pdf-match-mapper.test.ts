@@ -5,7 +5,7 @@ import {
   mapPdfMatch,
   mapPdfMatches,
   normalizePdfMatchText,
-} from '../src/app/(admin)/corpus/[id]/pdf-match-mapper';
+} from '../src/app/(admin)/corpus/[id]/pdf-match-mapper.ts';
 
 function match(text: string, start: number, end: number, extras: Record<string, unknown> = {}) {
   return { page: 1, start, end, text, term: text, ordinal: 1, ...extras };
