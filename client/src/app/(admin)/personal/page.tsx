@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import { LineIcon } from "@/components/ui/LineIcon";
 import { CorpusPdfViewer } from "../corpus/[id]/CorpusPdfViewer";
+import { PersonalOrganizer, type Selection } from "./PersonalOrganizer";
 import styles from "./personal.module.css";
 import {
   inspectPersonalFolderFiles,
@@ -36,6 +37,7 @@ type PersonalDocument = {
   createdAt: string;
   folder: { id: string; name: string } | null;
   document: {
+    updatedAt: string;
     title: string;
     status: string;
     file: { filename: string; mimeType: string; sizeBytes: number } | null;
@@ -97,6 +99,7 @@ function folderLookupKey(parentId: string | null, name: string) {
 }
 
 export default function PersonalDocumentsPage() {
+  const [organizing,setOrganizing]=useState<Selection|null>(null);
   const [folders, setFolders] = useState<PersonalFolder[]>([]);
   const [documents, setDocuments] = useState<PersonalDocument[]>([]);
   const [listPage, setListPage] = useState(1);
@@ -692,16 +695,18 @@ export default function PersonalDocumentsPage() {
               </div>
               {folderId ? <button className={styles.secondary} disabled={busy} onClick={() => navigateToFolder(parentId)}>Volver</button> : null}
             </div>
+            <button type="button" className={styles.secondary} disabled={busy} onClick={()=>setOrganizing({archives:true})}>Archivados</button>
             <div className={styles.breadcrumb} aria-label="Ubicación actual">
               <button disabled={busy} onClick={() => navigateToFolder(null)}>Mis documentos</button>
               {currentPath.map((name, index) => <span key={`${name}-${index}`}>› {name}</span>)}
             </div>
             <ul className={styles.folderList}>
               {visibleFolders.map((folder) => (
-                <li key={folder.id}>
+                <li key={folder.id} className={styles.manageFolder}>
                   <button className={styles.folderButton} disabled={busy} onClick={() => navigateToFolder(folder.id)}>
                     <LineIcon name="folder" className={styles.folderIcon} /><span>{folder.name}</span><small>{folder._count.documents}</small>
                   </button>
+                  <button type="button" className={styles.textButton} disabled={busy} aria-label={"Renombrar carpeta "+folder.name} onClick={()=>setOrganizing({folder})}>Renombrar</button>
                 </li>
               ))}
               {loading ? <li className={styles.empty} aria-hidden="true">Cargando carpetas…</li> : null}
@@ -765,6 +770,7 @@ export default function PersonalDocumentsPage() {
               ) : null}
               {!loading && !loadError ? results.map((result) => {
                 const filename = String(result.metadata.filename ?? result.title ?? "documento");
+                const entry = !searchResults ? documents.find(row=>row.documentId===result.sourceId) : undefined;
                 return <li key={result.sourceId}>
                   <div><strong>{result.title ?? filename}</strong><span>{filename}</span>
                     {result.matchedIn?.includes("FILENAME") ? <small className={styles.matchSource}>Coincidencia en el nombre del archivo</small> : null}
@@ -775,6 +781,7 @@ export default function PersonalDocumentsPage() {
                   <div className={styles.rowActions}>
                     <button className={styles.secondary} onClick={() => void preview(result.sourceId, result.title ?? filename)}>Vista previa</button>
                     <button className={styles.textButton} onClick={() => void downloadFile(result.sourceId, filename)}>Descargar</button>
+                    {entry?.document.updatedAt && <button className={styles.secondary} type="button" disabled={busy} onClick={()=>setOrganizing({item:{documentId:entry.documentId,filename,version:entry.document.updatedAt,folderId:entry.folder?.id??null}})}>Organizar</button>}
                     {shareableWorkspaces.length ? <button className={styles.secondary} disabled={busy} onClick={() => openShareDialog(result.sourceId)}>Compartir con una dependencia</button> : null}
                   </div>
                 </li>;
@@ -826,6 +833,17 @@ export default function PersonalDocumentsPage() {
           </Card>
         </section>
       </div>
+      {organizing && <PersonalOrganizer selection={organizing} folders={folders}
+        onClose={()=>setOrganizing(null)} onSaved={result=>{
+          setOrganizing(null);
+          setError("");
+          setNotice(result);
+          closePreview();
+          setSearchResults(null);
+          setSearchProgress(null);
+          setLoading(true);
+          setLoadAttempt(n=>n+1);
+        }} />}
       {shareDialogDocumentId ? (
         <div className={styles.modalBackdrop} role="presentation">
           <section

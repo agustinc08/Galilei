@@ -99,3 +99,21 @@
   .modal { padding: 18px; }
   .modalActions { flex-wrap: wrap; }
 }
+
+.organizer { padding: 0; color: #18334b; border: none; border-radius: 12px; width: min(560px, calc(100vw - 32px)); max-height: 88dvh; }
+.organizer::backdrop { background: rgb(16 24 40 / 50%); }
+.organizer form { grid-template-columns: minmax(0,1fr); }
+.organizer :is(input,select) { width: 100%; min-width: 0; padding: 10px; font: inherit; border: 1px solid #859db2; border-radius: 6px; }
+.organizer p, .archiveList div { overflow-wrap: anywhere; }
+.organizer [role="alert"] { color: #97251f; }
+.archiveList { list-style: none; margin: 0; padding: 0; max-height: 50dvh; overflow-y: auto; }
+.archiveList li, .manageFolder { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.archiveList li { border-top: 1px solid #d9e2ec; padding-block: 12px; }
+.archiveList small { display: block; color: #52677b; margin-top: 3px; }
+.manageFolder .folderButton { min-width: 0; flex: 1; }
+.manageFolder .folderButton span { overflow-wrap: anywhere; }
+.rowActions { flex-shrink: 1; flex-wrap: wrap; justify-content: flex-end; }
+@media (max-width: 560px) {
+  .organizer form { padding: 16px; }
+  .rowActions { justify-content: flex-start; }
+}
