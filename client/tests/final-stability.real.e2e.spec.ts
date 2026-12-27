@@ -765,6 +765,7 @@ for (const [width, height] of [[1920, 1080], [1366, 768], [1280, 720], [1024, 76
             await expect(page.getByText('PDF físicos')).toHaveCount(0);
             await page.getByRole('button', {name:'Sin clasificación', exact:true}).click();
             await expect(page.getByRole('button', {name:'Sin clasificación', exact:true})).toHaveAttribute('aria-pressed', 'true');
+            await expect(page.getByText('No hay documentos para este filtro.')).toBeVisible();
           } else {
             expect(summaries).toContain(200);
             await expect(page.getByText('PDF físicos')).toBeVisible();
@@ -850,15 +851,24 @@ test.describe('connected case file', () => {
     for (const [group, start, end] of [['context', 0, 5], ['internal', 5, 9], ['public', 9, 13]] as const) {
       test('resolved ' + group + ' views at ' + width, async ({ page }) => {
         const errors: string[] = [];
+        let signedIn = false;
+        const sessionChecks: number[] = [];
         page.on('pageerror', (error) => errors.push(error.name));
         page.on('response', (response) => {
           const path = new URL(response.url()).pathname;
-          if (path.startsWith('/api/') && response.status() >= 400) {
+          if (path === '/api/auth/me' && response.request().method() === 'GET') {
+            // The login screen and public layout check whether an HttpOnly session already exists.
+            sessionChecks.push(response.status());
+            if (response.status() !== (signedIn ? 200 : 401)) errors.push('unexpected session check ' + response.status());
+          } else if (path.startsWith('/api/') && response.status() >= 400) {
             errors.push(response.status() + ' ' + path.split('/').slice(0, 3).join('/'));
           }
         });
         await page.setViewportSize({ width, height });
-        if (group !== 'public') await login(page, accounts.admin, width < 768);
+        if (group !== 'public') {
+          await login(page, accounts.admin, width < 768);
+          signedIn = true;
+        }
         for (const [name, url] of Object.entries(links).slice(start, end)) {
           await page.goto(url);
           await page.waitForLoadState('networkidle');
@@ -867,10 +877,15 @@ test.describe('connected case file', () => {
           if (['consulta-detalle', 'sentencia-detalle', 'consulta-ficha'].includes(name)) {
             await expect.soft(page.locator('body')).toContainText(/1 mar.*2024/u);
           }
+          if (name === 'corpus-detalle') {
+            await expect.soft(page.getByText('La revisión no está disponible para este documento.')).toBeVisible();
+          }
           if (name === 'sala-documento') {
             await expect.soft(page.getByLabel('Texto extraído del documento')).toContainText('responsabilidad civil');
           }
         }
+        expect(sessionChecks).toContain(signedIn ? 200 : 401);
+        expect((await page.request.get('/api/auth/me')).status()).toBe(signedIn ? 200 : 401);
         expect(errors).toEqual([]);
       });
     }

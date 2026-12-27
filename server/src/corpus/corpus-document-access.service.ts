@@ -1,3 +1,4 @@
+import { curationIngestion } from './corpus-curation-scope';
 import {
   BadRequestException,
   Injectable,
@@ -54,11 +55,17 @@ export class CorpusDocumentAccessService {
     workspaceId?: string,
     userId?: number,
   ) {
+    const includePanel =
+      !workspaceId &&
+      !userId &&
+      pageNumber === undefined &&
+      (visibility === 'ADMIN' || visibility === 'INTERNAL');
     const document = await this.visibleDocument(
       documentId,
       visibility,
       workspaceId,
       userId,
+      includePanel,
     );
     const latestFile = document.files[0];
     const latestExtraction = document.latestExtraction;
@@ -120,6 +127,9 @@ export class CorpusDocumentAccessService {
     }
     return {
       id: document.id,
+      ...(includePanel
+        ? { curationAvailable: document._count?.ingestions > 0 }
+        : {}),
       documentType: document.documentType,
       title: document.title,
       subtitle: document.subtitle,
@@ -782,6 +792,7 @@ export class CorpusDocumentAccessService {
     visibility: SearchVisibility,
     workspaceId?: string,
     userId?: number,
+    includePanel = false,
   ) {
     const allowed =
       visibility === 'ADMIN'
@@ -870,6 +881,9 @@ export class CorpusDocumentAccessService {
         visibility: { in: allowed },
       },
       include: {
+        _count: includePanel
+          ? { select: { ingestions: { where: curationIngestion } } }
+          : false,
         files: { orderBy: { version: 'desc' }, take: 1 },
         latestExtraction: {
           include: {

@@ -7,17 +7,8 @@ import {
 import { Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 
-const PILOT_SOURCES = [
-  'JURISPRUDENCIA_LOCAL_PDF',
-  'DIGESTO_LOCAL',
-  'INSTITUTIONAL_UPLOAD',
-];
-const INSTITUTIONAL = {
-  documentScope: 'GENERAL',
-  ingestions: {
-    some: { sourceSystem: { is: { code: { in: PILOT_SOURCES } } } },
-  },
-} satisfies Prisma.CorpusDocumentWhereInput;
+import { institutionalCuration as INSTITUTIONAL } from './corpus-curation-scope';
+
 const JURISPRUDENCE_SOURCE = {
   documentScope: 'GENERAL',
   ingestions: {

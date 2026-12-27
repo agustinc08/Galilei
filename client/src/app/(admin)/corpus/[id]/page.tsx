@@ -24,6 +24,7 @@ type DocumentInfo = {
   chamber?: string | null;
   instance?: string | null;
   decisionDate?: string | null;
+  curationAvailable?: boolean;
   source?: { code: string; sourceReference?: string | null; checksum?: string | null } | null;
   file?: { filename: string; pageCount?: number | null; mimeType: string } | null;
   extraction?: { status: string; extractor: string; extractorVersion: string; extractedAt: string; pageCount: number } | null;
@@ -127,7 +128,8 @@ export default function CorpusDocumentPage() {
   const documentUnavailable = currentDocumentLoad?.status === 'unavailable';
   const currentCurationLoad = curationLoad?.documentId === params.id ? curationLoad : null;
   const curation = currentCurationLoad?.status === 'ready' ? currentCurationLoad.data ?? null : null;
-  const curationLoading = currentCurationLoad === null;
+  const curationEligible = document?.curationAvailable !== false && !documentUnavailable;
+  const curationLoading = currentCurationLoad === null && curationEligible;
   const role = user?.rol.nombre ?? '';
   const canReview = ['ADMIN', 'OPERADOR', 'REVISOR', 'JURISPRUDENCIA'].includes(role);
   const canSelectJurisprudence = ['ADMIN', 'OPERADOR', 'JURISPRUDENCIA'].includes(role) && document?.source?.code === 'JURISPRUDENCIA_LOCAL_PDF';
@@ -180,6 +182,7 @@ export default function CorpusDocumentPage() {
   }, [document, page, pageCount, params.id, sourcePageKey]);
 
   useEffect(() => {
+    if (!document || !curationEligible) return;
     let active = true;
     void Promise.all([
       api.get<CurationData>(`/corpus/curation/documents/${params.id}`),
@@ -196,7 +199,7 @@ export default function CorpusDocumentPage() {
       if (active) setCurationLoad({ documentId: params.id ?? '', status: 'unavailable' });
     });
     return () => { active = false; };
-  }, [params.id]);
+  }, [params.id, document, curationEligible]);
 
   const runCuration = async (action: () => Promise<unknown>) => {
     setCurationBusy(true);
@@ -374,7 +377,7 @@ export default function CorpusDocumentPage() {
             {canEditDigesto ? <div className={styles.curationControls}><select aria-label="Etiqueta Digesto" value={tagId} onChange={(event) => setTagId(event.target.value)}><option value="">Asignar etiqueta…</option>{tags.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select><button type="button" disabled={curationBusy || !tagId} onClick={() => void runCuration(() => api.post(`/corpus/curation/documents/${params.id}/digesto/tags/${tagId}`))}>Asignar</button></div> : null}
             <h3>Historial</h3>
             {curation.history.length ? <ol className={styles.history}>{curation.history.map((event, index) => <li key={`${event.accion}-${event.createdAt}-${index}`}><strong>{event.accion}</strong><span>{new Date(event.createdAt).toLocaleString('es-AR')} · {event.usuario.nombre} {event.usuario.apellido ?? ''}</span></li>)}</ol> : <p>Sin decisiones de curaduría registradas.</p>}
-          </Card> : <Card><p role="status">{curationLoading ? 'Cargando panel de curaduría…' : documentUnavailable ? 'La revisión no está disponible para este documento.' : 'No se pudo cargar el panel de curaduría.'}</p></Card>}
+          </Card> : <Card><p role="status">{curationLoading ? 'Cargando panel de curaduría…' : !curationEligible ? 'La revisión no está disponible para este documento.' : 'No se pudo cargar el panel de curaduría.'}</p></Card>}
         </aside>
       </div>
     </div>
