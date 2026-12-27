@@ -65,7 +65,11 @@ async function main(){
         for(const key of ['title','visibility','documentScope'])assert.equal(source[key],row[key]);
         if(row.documentScope==='PRIVATE_WORKSPACE'){
           assert.equal(source.visibility,'RESTRICTED');
-          assert.doesNotMatch(source.canonicalSearchText,/ocrtesttokenxyz/iu);
+          if(row.title.startsWith('Lectura ')){
+            assert.ok(source.workspaceId);
+            assert.equal(source.ownerUserId,null);
+            assert.match(source.canonicalSearchText,/ocrtesttokenxyz/iu);
+          } else assert.doesNotMatch(source.canonicalSearchText,/ocrtesttokenxyz/iu);
         }
       }
       return {visible,title,matchingMetadata:rows.length};

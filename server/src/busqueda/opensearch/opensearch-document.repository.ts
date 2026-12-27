@@ -19,7 +19,19 @@ const CORPUS_ELIGIBLE = `d."status" IN ('INDEXED','OCR_REQUIRED')
 const CORPUS_SELECT = `
 SELECT d."id", d."documentType", d."title", d."subtitle", d."jurisdiction", d."court", d."chamber", d."instance",
        d."caseNumber", d."docket", d."decisionDate", d."visibility", d."documentScope"::text AS "documentScope",
-       d."status", d."updatedAt", d."searchText", d."metadata",
+       d."status", d."updatedAt",
+       CASE WHEN d."documentScope"='PRIVATE_WORKSPACE' AND d.visibility='RESTRICTED'
+          AND wd."workspaceId" IS NOT NULL AND wd."ownerUserId" IS NULL
+          AND NOT EXISTS (SELECT 1 FROM "WorkspaceDocument" other WHERE other."documentId"=d.id
+            AND other."workspaceId" IS DISTINCT FROM wd."workspaceId")
+         THEN concat_ws(' ', d."searchText", (
+           SELECT string_agg(p.text,' ' ORDER BY p."pageNumber")
+             FROM "WorkspaceOcrPage" p
+            WHERE p."workspaceId"=wd."workspaceId" AND p."documentId"=d.id
+              AND p."extractionId"=d."latestExtractionId"
+              AND p."fileId"=latest.id AND p."fileSha256"=latest.sha256
+         ))
+         ELSE d."searchText" END AS "searchText", d."metadata",
        latest."mimeType" AS "mimeType", latest."originalFilename" AS "latestOriginalFilename",
        COALESCE(collections."ids", ARRAY[]::text[]) AS "digestoCollectionIds",
        COALESCE(topics."ids", ARRAY[]::text[]) AS "digestoTopicIds",
@@ -33,7 +45,7 @@ SELECT d."id", d."documentType", d."title", d."subtitle", d."jurisdiction", d."c
        COALESCE(links."ids", ARRAY[]::text[]) AS "linkedResultIds"
   FROM "CorpusDocument" d
   LEFT JOIN LATERAL (
-    SELECT lower(btrim(split_part(file."mimeType", ';', 1))) AS "mimeType", file."originalFilename"
+    SELECT file.id, file.sha256, lower(btrim(split_part(file."mimeType", ';', 1))) AS "mimeType", file."originalFilename"
       FROM "CorpusDocumentFile" file WHERE file."documentId" = d."id"
      ORDER BY file."version" DESC LIMIT 1
   ) latest ON TRUE
@@ -174,6 +186,7 @@ const MUTATION_TABLES = [
   'DigestoCollectionMembership',
   'WorkspaceDocument',
   'PersonalDocumentArchive',
+  'WorkspaceOcrPage',
   'SourceFile',
   'Sentencia',
   'Sumario',

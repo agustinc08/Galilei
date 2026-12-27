@@ -133,6 +133,9 @@ export async function approveWorkspaceOcr(
         });
         if (changed.count !== 1) throw stale();
         const revision = page.revision + 1;
+        await tx.searchIndexOutbox.create({
+          data: { documentKey: 'CORPUS:' + documentId, operation: 'UPSERT' },
+        });
         await tx.accionLog.create({
           data: {
             usuarioId: userId,

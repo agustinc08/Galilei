@@ -344,6 +344,13 @@ export class WorkspaceOcrWorkerService
       });
       if (updated.count !== 1)
         throw new LocalDocumentProcessingError('SOURCE_REPLACED');
+      if (approved.size < requestedPages.length)
+        await tx.searchIndexOutbox.create({
+          data: {
+            documentKey: 'CORPUS:' + job.documentId,
+            operation: 'UPSERT',
+          },
+        });
       await this.writeAuditInTransaction(tx, job, 'COMPLETE');
     });
   }
