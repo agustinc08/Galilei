@@ -3,7 +3,7 @@
 import styles from './sentencias.module.css';
 import { Button } from '@/components/ui/Button';
 import { Textarea } from '@/components/ui/Textarea';
-import { formatDate } from '@/lib/utils';
+import { formatActivityDate } from '@/lib/utils';
 
 type Props = {
   value: string;
@@ -75,10 +75,10 @@ export function ResenaEditor({
           {publicada ? 'Publicada' : 'No publicada'}
         </span>
         {updatedAt ? (
-          <span className={styles.badge}>Actualizada: {formatDate(updatedAt)}</span>
+          <span className={styles.badge}>Actualizada: {formatActivityDate(updatedAt)}</span>
         ) : null}
         {publicadaAt ? (
-          <span className={styles.badge}>Publicada: {formatDate(publicadaAt)}</span>
+          <span className={styles.badge}>Publicada: {formatActivityDate(publicadaAt)}</span>
         ) : null}
       </div>
     </div>

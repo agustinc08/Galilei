@@ -12,7 +12,7 @@ import { EmptyState } from '@/components/ui/EmptyState';
 import { LoadingSpinner } from '@/components/ui/LoadingSpinner';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { StatusMessage } from '@/components/ui/StatusMessage';
-import { copyToClipboard, formatDate } from '@/lib/utils';
+import { copyToClipboard, formatActivityDate, formatDate } from '@/lib/utils';
 import { formatTipoFallo } from '@/lib/jurisprudencia-labels';
 import { htmlToPlainText } from '@/lib/html-to-plain-text';
 import type { ApiResponse } from '@/types/common';
@@ -331,7 +331,7 @@ export default function JudgmentComparisonPage() {
                 <input id="comparison-name" value={name} onChange={(event) => setName(event.target.value)} maxLength={100} placeholder="Ej.: Daño moral · criterios por Sala" />
                 <Button type="submit" disabled={saving}>{saving ? 'Guardando…' : 'Guardar comparación'}</Button>
               </form>
-              {saved.length ? <ul className={styles.savedList}>{saved.map((item) => <li key={item.id}><div><strong>{item.name}</strong><span>{item.slugs.length} fallos · actualizado {formatDate(item.updatedAt)}</span></div><div className={styles.actions}><Button variant="secondary" onClick={() => void openSaved(item.id)}>Abrir</Button><Button variant="ghost" onClick={() => void deleteSaved(item.id)}>Eliminar</Button></div></li>)}</ul> : <p>Aún no guardaste comparaciones.</p>}
+              {saved.length ? <ul className={styles.savedList}>{saved.map((item) => <li key={item.id}><div><strong>{item.name}</strong><span>{item.slugs.length} fallos · actualizado {formatActivityDate(item.updatedAt)}</span></div><div className={styles.actions}><Button variant="secondary" onClick={() => void openSaved(item.id)}>Abrir</Button><Button variant="ghost" onClick={() => void deleteSaved(item.id)}>Eliminar</Button></div></li>)}</ul> : <p>Aún no guardaste comparaciones.</p>}
             </section>
           ) : <p className={styles.authHint}>Podés compartir el enlace porque sólo contiene identificadores públicos. Iniciá sesión para guardar una comparación y consultar las notas privadas de tus colecciones.</p>}
         </>

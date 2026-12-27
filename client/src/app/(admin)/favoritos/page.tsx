@@ -11,7 +11,7 @@ import { PageHeader } from '@/components/ui/PageHeader';
 import { StatusMessage } from '@/components/ui/StatusMessage';
 import { Table } from '@/components/ui/Table';
 import { api } from '@/lib/api';
-import { formatDate } from '@/lib/utils';
+import { formatActivityDate, formatDate } from '@/lib/utils';
 import type { ApiResponse } from '@/types/common';
 import type { Favorito } from '@/types/favorito';
 import { AddToCollectionButton } from '@/components/research/AddToCollectionButton';
@@ -95,7 +95,7 @@ export default function FavoritosPage() {
                   <td>{favorito.sentencia.numeroSentencia ?? `#${favorito.sentencia.id}`}</td>
                   <td>{favorito.sentencia.expediente ?? '-'}</td>
                   <td>{formatDate(favorito.sentencia.fecha)}</td>
-                  <td>{formatDate(favorito.createdAt)}</td>
+                  <td>{formatActivityDate(favorito.createdAt)}</td>
                   <td>
                     <div className={styles.inlineActions}>
                       <Link href={`/sentencias/${favorito.sentenciaId}`}>

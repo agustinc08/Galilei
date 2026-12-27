@@ -84,3 +84,20 @@ test('audit descriptions translate legacy Workspace wording for the visible reco
     'Vinculación de fallo publicado con la dependencia.',
   );
 });
+
+test('la fecha judicial conserva el día ISO en Argentina y los eventos conservan hora local', async () => {
+  const { formatDate, formatActivityDate } = await import('../src/lib/utils.ts');
+  const before = process.env.TZ;
+  try {
+    process.env.TZ = 'America/Argentina/Buenos_Aires';
+    const stamp = '2024-03-01T00:00:00.000Z';
+    assert.match(formatDate(stamp), /^1 mar.*2024$/u);
+    assert.match(formatDate('2026-01-01'), /^1 ene.*2026$/u);
+    assert.match(formatActivityDate(stamp), /^29 feb.*2024$/u);
+    assert.equal(formatDate(null), '-');
+    assert.equal(formatDate('inválida'), 'inválida');
+  } finally {
+    if (before == null) delete process.env.TZ;
+    else process.env.TZ = before;
+  }
+});

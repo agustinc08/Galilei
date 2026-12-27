@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useParams, useRouter, useSearchParams } from '@/lib/router-compat';
 import { useAuth } from '@/hooks/use-auth';
 import { api } from '@/lib/api';
-import { copyToClipboard, formatDate } from '@/lib/utils';
+import { copyToClipboard, formatActivityDate, formatDate } from '@/lib/utils';
 import type { ApiResponse } from '@/types/common';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
@@ -380,7 +380,7 @@ export function EvolutionWorkspacePage() {
               <ul className={styles.savedList}>
                 {savedTimelines.map((item) => (
                   <li key={item.id}>
-                    <span><strong>{item.name}</strong><small>{item.itemCount ?? item.slugs?.length ?? 0} fallos · actualizado {formatDate(item.updatedAt)}</small></span>
+                    <span><strong>{item.name}</strong><small>{item.itemCount ?? item.slugs?.length ?? 0} fallos · actualizado {formatActivityDate(item.updatedAt)}</small></span>
                     <Link href={`/evolucion/guardada/${item.id}`}><Button variant="ghost">Abrir</Button></Link>
                   </li>
                 ))}

@@ -2,7 +2,7 @@
 
 import styles from './sentencias.module.css';
 import type { FichaSentencia } from '@/types/sentencia';
-import { formatDate } from '@/lib/utils';
+import { formatActivityDate, formatDate } from '@/lib/utils';
 import { htmlToPlainText } from '@/lib/html-to-plain-text';
 
 type Props = {
@@ -21,7 +21,7 @@ export function FichaSentenciaPrint({ ficha, publicView = false }: Props) {
       <header className={styles.section} style={{ borderBottom: '2px solid #dbe4ee', paddingBottom: 12 }}>
         <strong>Sistema Web de Consulta de Jurisprudencia</strong>
         <span>Camara Nacional de Apelaciones en lo Civil</span>
-        <span>Fecha de generacion: {formatDate(ficha.generatedAt)}</span>
+        <span>Fecha de generacion: {formatActivityDate(ficha.generatedAt)}</span>
         <span>{publicView ? 'Ficha pública' : 'Ficha interna'}</span>
       </header>
 

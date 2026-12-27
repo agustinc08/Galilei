@@ -14,6 +14,7 @@ export default defineConfig({
   use: {
     baseURL: origin,
     browserName: 'chromium',
+    timezoneId: 'America/Argentina/Buenos_Aires',
     trace: 'off',
   },
   webServer: {

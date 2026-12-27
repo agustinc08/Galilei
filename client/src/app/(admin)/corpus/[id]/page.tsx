@@ -333,7 +333,7 @@ export default function CorpusDocumentPage() {
               <dt>Tribunal</dt><dd>{document?.court ?? 'Sin dato'}</dd>
               <dt>Sala</dt><dd>{document?.chamber ?? 'Sin dato'}</dd>
               <dt>Instancia</dt><dd>{document?.instance ?? 'Sin dato'}</dd>
-              <dt>Fecha</dt><dd>{document?.decisionDate ? new Date(document.decisionDate).toLocaleDateString('es-AR') : 'Sin dato'}</dd>
+              <dt>Fecha</dt><dd>{document?.decisionDate ? new Date(document.decisionDate).toLocaleDateString('es-AR', { timeZone: 'UTC' }) : 'Sin dato'}</dd>
               <dt>Estado</dt><dd>{document?.status ?? '—'}</dd>
               <dt>Fuente</dt><dd>{document?.source?.code ?? '—'}</dd>
               <dt>SHA-256</dt><dd className={styles.hash}>{document?.source?.checksum ?? '—'}</dd>
@@ -358,7 +358,7 @@ export default function CorpusDocumentPage() {
             </div>)}
             {curation.linkedSentencias.map((sentence) => <div key={sentence.id} className={styles.curationItem}>
               <strong><Link href={`/sentencias/${sentence.id}`}>{sentence.caratula ?? `Sentencia #${sentence.id}`}</Link></strong>
-              <span>{[sentence.expediente, sentence.sala, sentence.fecha ? new Date(sentence.fecha).toLocaleDateString('es-AR') : null].filter(Boolean).join(' · ')}</span>
+              <span>{[sentence.expediente, sentence.sala, sentence.fecha ? new Date(sentence.fecha).toLocaleDateString('es-AR', { timeZone: 'UTC' }) : null].filter(Boolean).join(' · ')}</span>
               {sentence.sumarios.map((sumario) => <p key={sumario.id}><strong>{sumario.tema ?? sumario.numeroSumario ?? 'Sumario jurídico'}</strong><br />{htmlToPlainText(sumario.texto)}</p>)}
             </div>)}
             <h3>Temas sugeridos</h3>

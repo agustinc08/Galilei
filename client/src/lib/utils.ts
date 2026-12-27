@@ -2,7 +2,16 @@ export function cn(...values: Array<string | false | null | undefined>) {
   return values.filter(Boolean).join(' ');
 }
 
+// A judicial date is a calendar day, serialized as midnight UTC by the API.
 export function formatDate(value?: string | null) {
+  return displayDate(value, 'UTC');
+}
+
+export function formatActivityDate(value?: string | null) {
+  return displayDate(value);
+}
+
+function displayDate(value?: string | null, timeZone?: string) {
   if (!value) {
     return '-';
   }
@@ -14,6 +23,7 @@ export function formatDate(value?: string | null) {
 
   return new Intl.DateTimeFormat('es-AR', {
     dateStyle: 'medium',
+    timeZone,
   }).format(date);
 }
 

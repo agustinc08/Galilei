@@ -314,7 +314,7 @@ export default function ResearchCollectionDetailPage() {
                   </div>
                 </div>
                 <p className={styles.collectionItemMeta}>
-                  {[item.sentencia.sala, item.sentencia.fecha ? new Date(item.sentencia.fecha).toLocaleDateString('es-AR') : null, item.sentencia.expediente ? `Expte. ${item.sentencia.expediente}` : null, item.sentencia.numeroSentencia ? `Sentencia ${item.sentencia.numeroSentencia}` : null].filter(Boolean).join(' · ') || 'Sin metadatos adicionales'}
+                  {[item.sentencia.sala, item.sentencia.fecha ? new Date(item.sentencia.fecha).toLocaleDateString('es-AR', { timeZone: 'UTC' }) : null, item.sentencia.expediente ? `Expte. ${item.sentencia.expediente}` : null, item.sentencia.numeroSentencia ? `Sentencia ${item.sentencia.numeroSentencia}` : null].filter(Boolean).join(' · ') || 'Sin metadatos adicionales'}
                 </p>
                 <div className={styles.noteEditor}>
                   <label htmlFor={`note-${item.id}`}>Nota privada sobre este fallo</label>

@@ -646,7 +646,7 @@ function ConsultaPublicaScreenContent() {
                   {recentlyPublished.slice(0, 4).map((item) => (
                     <li key={item.id}>
                       {item.slugPublico ? <Link href={`/fallos/${item.slugPublico}`}>{item.caratula || item.expediente || 'Fallo publicado'}</Link> : <strong>{item.caratula || item.expediente || 'Fallo publicado'}</strong>}
-                      <span> · {item.sala || 'Sin Sala informada'} · {item.fecha ? new Date(item.fecha).toLocaleDateString('es-AR') : 'Fecha no informada'}</span>
+                      <span> · {item.sala || 'Sin Sala informada'} · {item.fecha ? new Date(item.fecha).toLocaleDateString('es-AR', { timeZone: 'UTC' }) : 'Fecha no informada'}</span>
                     </li>
                   ))}
                 </ul>
@@ -660,7 +660,7 @@ function ConsultaPublicaScreenContent() {
                   {latestByDecisionDate.slice(0, 4).map((item) => (
                     <li key={item.id}>
                       {item.slugPublico ? <Link href={`/fallos/${item.slugPublico}`}>{item.caratula || item.expediente || 'Fallo publicado'}</Link> : <strong>{item.caratula || item.expediente || 'Fallo publicado'}</strong>}
-                      <span> · {item.sala || 'Sin Sala informada'} · {item.fecha ? new Date(item.fecha).toLocaleDateString('es-AR') : 'Fecha no informada'}</span>
+                      <span> · {item.sala || 'Sin Sala informada'} · {item.fecha ? new Date(item.fecha).toLocaleDateString('es-AR', { timeZone: 'UTC' }) : 'Fecha no informada'}</span>
                     </li>
                   ))}
                 </ul>

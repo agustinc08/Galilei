@@ -291,7 +291,7 @@ export default function BusquedaAvanzadaPage() {
                       {item.metadata.matchSource === 'PDF_TEXT' ? <span className={styles.badge} aria-label="Texto extraído del PDF">Texto PDF</span> : null}
                       {typeof item.metadata.digestoCollections === 'string' && item.metadata.digestoCollections ? <span className={styles.badge}>DIGESTO · {item.metadata.digestoCollections}</span> : null}
                     </div>
-                    <span>{[item.metadata.court, item.metadata.chamber, item.date ? new Date(item.date).toLocaleDateString('es-AR') : null].filter(Boolean).join(' · ') || 'Metadatos pendientes de revisión'}</span>
+                    <span>{[item.metadata.court, item.metadata.chamber, item.date ? new Date(item.date).toLocaleDateString('es-AR', { timeZone: 'UTC' }) : null].filter(Boolean).join(' · ') || 'Metadatos pendientes de revisión'}</span>
                     {typeof item.metadata.digestoTopics === 'string' && item.metadata.digestoTopics ? <span>Temas Digesto: {item.metadata.digestoTopics}</span> : null}
                     {typeof item.metadata.digestoTags === 'string' && item.metadata.digestoTags ? <span>Etiquetas: {item.metadata.digestoTags}</span> : null}
                     {item.snippet ? <p>{highlightSearchSnippet(item.snippet, { query: filters.q, exactPhrase: filters.fraseExacta, excluded: filters.excluir, className: styles.snippetMatch })}</p> : null}

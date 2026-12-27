@@ -22,7 +22,7 @@ export default function DigestoCollectionPage() {
     <Card><h2>Documentos ({collection?.total.toLocaleString('es-AR') ?? '—'})</h2>
       {collection?.documents.length ? <ul className={styles.list}>{collection.documents.map((doc) => <li key={doc.id}>
         <Link href={`/corpus/${encodeURIComponent(doc.id)}`}>{doc.title}</Link>
-        <span> · {[doc.caseNumber, doc.court, doc.chamber, doc.decisionDate ? new Date(doc.decisionDate).toLocaleDateString('es-AR') : null].filter(Boolean).join(' · ')}</span>
+        <span> · {[doc.caseNumber, doc.court, doc.chamber, doc.decisionDate ? new Date(doc.decisionDate).toLocaleDateString('es-AR', { timeZone: 'UTC' }) : null].filter(Boolean).join(' · ')}</span>
       </li>)}</ul> : <p>Esta colección todavía no tiene documentos vinculados.</p>}
     </Card>
   </main>;

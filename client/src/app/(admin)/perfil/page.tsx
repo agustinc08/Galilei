@@ -10,7 +10,7 @@ import { PageHeader } from '@/components/ui/PageHeader';
 import { StatusMessage } from '@/components/ui/StatusMessage';
 import { useAuth } from '@/hooks/use-auth';
 import { api } from '@/lib/api';
-import { formatDate } from '@/lib/utils';
+import { formatActivityDate } from '@/lib/utils';
 import type { Rol } from '@/types/auth';
 import styles from './perfil.module.css';
 
@@ -145,8 +145,8 @@ export default function PerfilPage() {
           <dl className={styles.identityDetails}>
             <div><dt>Acceso general</dt><dd>{displayRole(user.rol)}</dd></div>
             <div><dt>Estado de la cuenta</dt><dd><span className={user.activo ? styles.activeStatus : styles.inactiveStatus}>{user.activo ? 'Activo' : 'Inactivo'}</span></dd></div>
-            <div><dt>Fecha de creación</dt><dd>{user.createdAt ? formatDate(user.createdAt) : 'No disponible'}</dd></div>
-            <div><dt>Último acceso</dt><dd>{user.ultimoAcceso ? formatDate(user.ultimoAcceso) : 'No disponible'}</dd></div>
+            <div><dt>Fecha de creación</dt><dd>{user.createdAt ? formatActivityDate(user.createdAt) : 'No disponible'}</dd></div>
+            <div><dt>Último acceso</dt><dd>{user.ultimoAcceso ? formatActivityDate(user.ultimoAcceso) : 'No disponible'}</dd></div>
           </dl>
           <p className={styles.profilePrivacy}>Los roles, permisos y pertenencia a dependencias son administrados por personal autorizado.</p>
         </Card>

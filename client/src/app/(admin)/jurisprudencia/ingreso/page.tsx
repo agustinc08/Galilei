@@ -1,5 +1,6 @@
 "use client";
 
+import { formatDate as formatJudicialDate } from "@/lib/utils";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ProtectedContent } from "@/components/layout/ProtectedContent";
 import { Button } from "@/components/ui/Button";
@@ -306,7 +307,7 @@ function InstitutionalIngestionWorkspace() {
                 <p className={styles.help}>{detail.matchClassification === "EXACT_UNIQUE" ? "Hay una coincidencia exacta. Confirmá manualmente el vínculo." : "Hay coincidencias parciales o múltiples. No se eligió ninguna automáticamente."}</p>
                 {detail.candidates.map((candidate) => <label className={styles.candidate} key={candidate.id} aria-label={`Elegir ${candidate.caratula || `Sentencia ${candidate.id}`}`}>
                   <input type="radio" name="sentencia" value={candidate.id} checked={selectedSentenciaId === String(candidate.id)} onChange={() => setSelectedSentenciaId(String(candidate.id))} />
-                  <span><strong>{candidate.caratula || `Sentencia ${candidate.id}`}</strong><small>{[candidate.expediente, candidate.numeroSentencia, candidate.sala, candidate.fecha ? formatDate(candidate.fecha) : null, candidate.estadoCarga].filter(Boolean).join(" · ")}</small></span>
+                  <span><strong>{candidate.caratula || `Sentencia ${candidate.id}`}</strong><small>{[candidate.expediente, candidate.numeroSentencia, candidate.sala, candidate.fecha ? formatJudicialDate(candidate.fecha) : null, candidate.estadoCarga].filter(Boolean).join(" · ")}</small></span>
                 </label>)}
                 <p className={styles.confirmSummary}><strong>Acción:</strong> Vincular el PDF a {selectedSentenciaId ? `la sentencia ${selectedSentenciaId}` : "la sentencia seleccionada"}. El estado de publicación se conserva.</p>
                 <Button disabled={busy || !selectedSentenciaId} onClick={() => void runAction("link")}>{busy ? "Vinculando…" : "Confirmar vínculo"}</Button>
