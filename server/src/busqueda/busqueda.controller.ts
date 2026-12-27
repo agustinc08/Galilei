@@ -19,6 +19,10 @@ import { BusquedaAvanzadaQueryDto } from './dto/busqueda-avanzada-query.dto';
 import { ExportarBusquedaQueryDto } from './dto/exportar-busqueda-query.dto';
 import { PublicBusquedaQueryDto } from './dto/public-busqueda-query.dto';
 import { SEARCH_MAX_RESULT_WINDOW } from './opensearch/search-window.constants';
+import {
+  BusquedaSimpleQueryDto,
+  InterpretarQueryDto,
+} from './dto/busqueda-interna-query.dto';
 import { SugerenciasQueryDto } from './dto/sugerencias-query.dto';
 import type { SearchResult } from './adapters/search-source.adapter';
 import { buildHighlight } from './utils/search-highlights';
@@ -120,10 +124,7 @@ export class BusquedaController {
   @ApiOperation({
     summary: 'Explica la gramática de búsqueda en entornos no productivos',
   })
-  interpretar(
-    @Query('q') query: string,
-    @Query('operador') operador: 'AND' | 'OR',
-  ) {
+  interpretar(@Query() { q: query, operador }: InterpretarQueryDto) {
     return this.busquedaService.interpretar(query, operador);
   }
 
@@ -233,7 +234,7 @@ export class BusquedaController {
   @Roles(ROLES.JURISPRUDENCIA)
   @ApiOperation({ summary: 'Busqueda simple interna' })
   async simple(
-    @Query('query') query: string,
+    @Query() { query }: BusquedaSimpleQueryDto,
     @CurrentUser() user: AuthenticatedUser,
   ) {
     const federated = await this.busquedaService.federatedSearch(
@@ -325,7 +326,10 @@ export class BusquedaController {
 
   @Get('cita')
   @ApiOperation({ summary: 'Búsqueda por cita o referencia' })
-  async cita(@Query('q') q: string, @CurrentUser() user: AuthenticatedUser) {
+  async cita(
+    @Query() { q }: SugerenciasQueryDto,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
     const federated = await this.busquedaService.federatedSearch(q, undefined, {
       visibility: user.rol.nombre === ROLES.ADMIN ? 'ADMIN' : 'INTERNAL',
       dialect: 'modern',

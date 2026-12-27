@@ -7,7 +7,10 @@ import {
   SEARCH_QUERY_TOO_LONG_MESSAGE,
 } from './search-query-constraints';
 import { BusquedaService } from './busqueda.service';
-import { PublicBusquedaController } from './busqueda.controller';
+import {
+  BusquedaController,
+  PublicBusquedaController,
+} from './busqueda.controller';
 
 describe('Public Search query validation boundary', () => {
   it('returns a stable 400 before calling Search for a query over the limit', async () => {
@@ -40,4 +43,57 @@ describe('Public Search query validation boundary', () => {
       await moduleRef.close();
     }
   });
+});
+
+it('rejects ambiguous and oversized internal searches before dispatch', async () => {
+  const search = jest.fn();
+  const ref = await Test.createTestingModule({
+    controllers: [BusquedaController],
+    providers: [
+      {
+        provide: BusquedaService,
+        useValue: { federatedSearch: search, interpretar: search },
+      },
+    ],
+  }).compile();
+  const app = ref.createNestApplication({ logger: false });
+  app.useGlobalPipes(
+    new ValidationPipe({
+      transform: true,
+      whitelist: true,
+      forbidNonWhitelisted: true,
+    }),
+  );
+  app.use(
+    (
+      req: { user?: { id: number; rol: { nombre: string } } },
+      _res: unknown,
+      next: () => void,
+    ) => {
+      req.user = { id: 1, rol: { nombre: 'JURISPRUDENCIA' } };
+      next();
+    },
+  );
+  try {
+    await app.init();
+    const http = request(app.getHttpServer() as Server);
+    for (const path of ['interpretar', 'simple', 'cita']) {
+      for (const term of [
+        'x'.repeat(SEARCH_QUERY_MAX_LENGTH + 1),
+        ['daños', 'contratos'],
+      ]) {
+        await http
+          .get('/busqueda/' + path)
+          .query({ [path === 'simple' ? 'query' : 'q']: term })
+          .expect(400);
+      }
+    }
+    await http
+      .get('/busqueda/interpretar')
+      .query({ q: 'daños', operador: 'X' })
+      .expect(400);
+    expect(search).not.toHaveBeenCalled();
+  } finally {
+    await app.close();
+  }
 });

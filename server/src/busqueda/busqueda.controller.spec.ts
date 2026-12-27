@@ -185,7 +185,7 @@ describe('Search HTTP controllers in OpenSearch product mode', () => {
     const service = mockBusquedaService();
     const controller = new BusquedaController(service);
 
-    await controller.simple('responsabilidad', user);
+    await controller.simple({ query: 'responsabilidad' }, user);
 
     expect(service.simple.mock.calls).toHaveLength(0);
     expect(service.federatedSearch.mock.calls[0]).toEqual([
@@ -288,7 +288,7 @@ describe('Search HTTP controllers in OpenSearch product mode', () => {
     const service = mockBusquedaService();
     const controller = new BusquedaController(service);
 
-    const response = await controller.cita('A-123', user);
+    const response = await controller.cita({ q: 'A-123' }, user);
 
     expect(service.buscarPorCita.mock.calls).toHaveLength(0);
     expect(service.federatedSearch.mock.calls).toContainEqual([
@@ -468,13 +468,13 @@ describe('Search HTTP controllers in OpenSearch product mode', () => {
           } as never),
         ).rejects.toBeInstanceOf(ServiceUnavailableException);
       else if (route === 'citation')
-        await expect(controller.cita('civil', user)).rejects.toBeInstanceOf(
-          ServiceUnavailableException,
-        );
+        await expect(
+          controller.cita({ q: 'civil' }, user),
+        ).rejects.toBeInstanceOf(ServiceUnavailableException);
       else if (route === 'simple')
-        await expect(controller.simple('civil', user)).rejects.toBeInstanceOf(
-          ServiceUnavailableException,
-        );
+        await expect(
+          controller.simple({ query: 'civil' }, user),
+        ).rejects.toBeInstanceOf(ServiceUnavailableException);
       else
         await expect(
           new PublicBusquedaController(service).publica({
