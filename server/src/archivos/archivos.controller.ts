@@ -15,7 +15,11 @@ import {
 import { FileInterceptor } from '@nestjs/platform-express';
 import {
   ApiBearerAuth,
+  ApiBadRequestResponse,
   ApiBody,
+  ApiConflictResponse,
+  ApiForbiddenResponse,
+  ApiUnauthorizedResponse,
   ApiConsumes,
   ApiOperation,
   ApiTags,
@@ -182,7 +186,17 @@ export class ArchivosController {
 
   @Delete(':id')
   @Roles(ROLES.ADMIN)
-  @ApiOperation({ summary: 'Elimina metadata y archivo fisico si existe' })
+  @ApiOperation({
+    summary: 'Borrado bloqueado por conservación de la procedencia del PDF',
+    description:
+      'La ruta se mantiene por compatibilidad. Para retirar el fallo de consulta se debe archivar la sentencia. No elimina metadatos ni archivos.',
+  })
+  @ApiBadRequestResponse({ description: 'Identificador inválido.' })
+  @ApiUnauthorizedResponse({ description: 'Sesión no válida.' })
+  @ApiForbiddenResponse({ description: 'Se requiere administración.' })
+  @ApiConflictResponse({
+    description: 'El PDF y su procedencia se conservan, incluso para ADMIN.',
+  })
   remove(
     @Param('id', ParseIntPipe) id: number,
     @CurrentUser() user: AuthenticatedUser,

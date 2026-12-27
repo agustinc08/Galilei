@@ -53,8 +53,16 @@ module.exports = async function editorial({ run, get, post, patch, remove, call,
         params: { id: file.id },
         check: (res) => assert.ok(pdf.equals(res.body)),
       });
-      if (actor === admin)
-        await call('DELETE /api/archivos/{id}', admin, 409, { params: { id: file.id }, state: 'retained' });
+      if (actor === admin) {
+        await call('DELETE /api/archivos/{id}', admin, 409, {
+          params: { id: file.id }, state: 'retained',
+          check: (res) => assert.match(res.body.message, /procedencia/u),
+        });
+        await get('archivos/{id}/download', actor, {
+          params: { id: file.id }, state: 'after preservation conflict',
+          check: (res) => assert.ok(pdf.equals(res.body)),
+        });
+      }
     });
     await run('draft by PDF', async () => {
       const url = 'archivos/upload/jurisprudencia';
