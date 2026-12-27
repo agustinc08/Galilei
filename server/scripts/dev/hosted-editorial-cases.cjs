@@ -150,6 +150,17 @@ module.exports = async function editorial({ run, get, post, patch, remove, call 
       params: { id: second.id }, state: 'inference service offline',
     }));
   }
+  await run('local inference', () => require('./hosted-inference.cjs')(async () => {
+    const status = await get('ia/health', null);
+    assert.equal(status.ok, true);
+    for (const path of ['/ia/resena-sugerida', '/resena/generar-ia']) {
+      const { data } = await post(base + path, admin, {}, { id: second.id }, { state: 'synthetic with local model' });
+      assert.ok(data.resenaIa.trim().length > 0);
+      const stored = await get(base, admin, { params: { id: second.id } });
+      assert.equal(stored.data.resenaAi, data.resenaIa);
+    }
+    console.log('HOSTED_MODEL_DRAFT=PASS stored=true');
+  }));
   await run('candidate review', async () => {
     await post(base + '/citas', admin, { tipo: 'FALLOS', referencia: 'Expte. N° 1234/2020', confirmada: false }, params);
     const { data } = await post('research/citation-candidates/{sentenciaId}/extract', admin, {}, { sentenciaId: id });
