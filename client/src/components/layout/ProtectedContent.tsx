@@ -32,6 +32,10 @@ function rolesForPath(pathname: string) {
     return ["JURISPRUDENCIA"];
   }
   if (pathname.startsWith("/admin/logs")) return ["ADMIN"];
+  // Check before mounting the review page and starting its queue request.
+  if (pathname === "/admin/jurisprudencia/ocr") {
+    return ["ADMIN", "OPERADOR", "REVISOR", "JURISPRUDENCIA"];
+  }
   if (pathname === "/corpus" || pathname.startsWith("/corpus/")) {
     return ["ADMIN", "OPERADOR", "REVISOR", "JURISPRUDENCIA"];
   }

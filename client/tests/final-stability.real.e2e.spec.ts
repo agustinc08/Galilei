@@ -710,7 +710,7 @@ for (const [width, height] of [[1920, 1080], [1366, 768], [1280, 720], [1024, 76
     for (const route of ['personal', 'spaces/manage', 'admin/usuarios', 'estadisticas', 'digesto', 'consulta']) {
       await page.goto('/' + route);
       await page.waitForLoadState('networkidle');
-      expect.soft(new URL(page.url()).pathname, route).not.toBe('/login');
+      expect.soft(new URL(page.url()).pathname, route).toBe('/' + route);
       if (route === 'consulta') {
         const sort = page.getByRole('combobox', { name: 'Ordenar resultados' });
         await expect(sort).toBeVisible();
@@ -747,7 +747,8 @@ function reviewSections(width: number, height: number) {
       for (const route of section.paths) {
         await page.goto('/' + route);
         await page.waitForLoadState('networkidle');
-        if (section.account) expect.soft(new URL(page.url()).pathname, route).not.toBe('/login');
+        const target = route === 'documentos' ? 'corpus' : route === 'jurisprudencia' ? 'busqueda' : route;
+        expect.soft(new URL(page.url()).pathname, route).toBe('/' + target);
         if (route === 'comparar') {
           await expect(page.getByText('No se pudo completar la comparación')).toHaveCount(0);
           await expect(page.getByText('Seleccioná fallos públicos')).toBeVisible();
@@ -1086,3 +1087,46 @@ test('cancel remaining files and resume the original Sala selection without dupl
   expect(rows.map((row)=>row.document.file.filename).sort()).toEqual(names.sort());
   expect(new Set(rows.map((row)=>row.documentId)).size).toBe(names.length);
 });
+
+for (const account of ['admin','operator','jurisprudencia','reviewer','reader','digesto']) {
+  test('browser enforces editorial status and route access for ' + account, async ({page}) => {
+    await login(page, accounts[account]);
+    const admin = account === 'admin';
+    const canPublish = admin || account === 'operator';
+    const editorial = canPublish || account === 'jurisprudencia';
+    const reviewer = editorial || account === 'reviewer';
+    const errors: string[] = [];
+    page.on('pageerror', e => errors.push(e.name));
+    page.on('response', r => {
+      const pathname = new URL(r.url()).pathname;
+      if (pathname.startsWith('/api/') && r.status() >= 400) errors.push(r.status() + ' ' + pathname.split('/')[2]);
+    });
+    for (const [url,allowed] of [
+      ['/sumarios',editorial],['/dashboard',canPublish],['/archivos',canPublish],
+      ['/admin/logs',admin],['/admin/jurisprudencia/ocr',reviewer],['/corpus',reviewer],
+      ['/busqueda-avanzada',account === 'jurisprudencia'],
+    ] as const) {
+      const requests: string[] = [];
+      const observe = (req: import('@playwright/test').Request) => requests.push(new URL(req.url()).pathname);
+      page.on('request',observe);
+      await page.goto(url);
+      await page.waitForLoadState('networkidle');
+      page.off('request',observe);
+      const redirect = !allowed && url === '/busqueda-avanzada';
+      expect.soft(new URL(page.url()).pathname,url).toBe(redirect ? '/busqueda' : url);
+      const denied = page.getByRole('alert').getByText('No autorizado',{exact:true});
+      await expect.soft(denied,url).toHaveCount(allowed || redirect ? 0 : 1);
+      if (url === '/sumarios') {
+        await expect.soft(page.getByRole('checkbox',{name:'Publicado',exact:true})).toHaveCount(canPublish ? 1 : 0);
+        await expect.soft(page.getByRole('checkbox',{name:'Activo',exact:true})).toHaveCount(admin ? 1 : 0);
+        await expect.soft(page.getByRole('button',{name:'Crear sumario',exact:true})).toHaveCount(editorial ? 1 : 0);
+        expect.soft(requests.includes('/api/sumarios')).toBe(editorial);
+      }
+      if (url === '/admin/jurisprudencia/ocr') {
+        expect.soft(requests.includes('/api/ocr-human-review/queue')).toBe(reviewer);
+        expect.soft(requests.includes('/api/ocr-human-review/runtime/diagnostics')).toBe(admin);
+      }
+    }
+    expect(errors).toEqual([]);
+  });
+}

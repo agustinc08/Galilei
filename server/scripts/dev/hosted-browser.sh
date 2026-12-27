@@ -62,7 +62,7 @@ node -e '
 ' "$root/http-inventory.json"
 node -e '
   const { stats } = require(process.argv[1]);
-  if (stats.expected !== 68 || stats.skipped || stats.unexpected || stats.flaky) process.exit(1);
+  if (stats.expected !== 74 || stats.skipped || stats.unexpected || stats.flaky) process.exit(1);
 ' "$root/e2e-artifacts/report.json"
 if (( contracts_status != 0 )); then exit "$contracts_status"; fi
 exit "$browser_status"
