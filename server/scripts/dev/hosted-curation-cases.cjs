@@ -102,6 +102,13 @@ module.exports = async function curation({ prisma, run, call, get, post, patch, 
         assert.equal(applied.results[0].status, 'added');
         const items = await get(unit, role, { params: scope });
         assert.ok(items.documents.some((item) => item.id === id));
+        const listed = (await get(list,role)).find((entry) => entry.id === created.id);
+        assert.equal(listed._count.memberships, items.total);
+        const beyond = await get(unit,role,{params:scope,query:{page:2}});
+        assert.equal(beyond.page,2);
+        assert.equal(beyond.total, items.total);
+        assert.deepEqual(beyond.documents,[]);
+        await call('GET /api/' + unit,role,400,{ params:scope,query:{page:'0'} });
       }
       await post(route, role, {}, params);
       for (const method of ['POST', 'DELETE']) await call(method + ' /api/' + route, role, 404,

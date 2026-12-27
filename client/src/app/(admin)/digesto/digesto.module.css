@@ -12,3 +12,7 @@
 .list { display: grid; gap: .6rem; padding-left: 1.2rem; }
 .list a { color: #173b68; }
 @media (max-width: 600px) { .form { grid-template-columns: 1fr; } }
+
+.pagination { display: flex; flex-wrap: wrap; align-items: center; gap: 1rem; margin-top: 1rem; }
+.pagination a { min-height: 2.75rem; display: inline-flex; align-items: center; color: #173b68; }
+.list li, .collectionLink { overflow-wrap: anywhere; }

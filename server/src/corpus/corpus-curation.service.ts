@@ -13,14 +13,33 @@ const PILOT_SOURCES = [
   'INSTITUTIONAL_UPLOAD',
 ];
 const INSTITUTIONAL = {
+  documentScope: 'GENERAL',
   ingestions: {
     some: { sourceSystem: { is: { code: { in: PILOT_SOURCES } } } },
   },
 } satisfies Prisma.CorpusDocumentWhereInput;
 const JURISPRUDENCE_SOURCE = {
+  documentScope: 'GENERAL',
   ingestions: {
     some: { sourceSystem: { is: { code: 'JURISPRUDENCIA_LOCAL_PDF' } } },
   },
+} satisfies Prisma.CorpusDocumentWhereInput;
+
+function reviewableDocument(isAdmin: boolean): Prisma.CorpusDocumentWhereInput {
+  return {
+    ...INSTITUTIONAL,
+    visibility: {
+      in: isAdmin
+        ? ['PUBLIC', 'INTERNAL', 'RESTRICTED']
+        : ['PUBLIC', 'INTERNAL'],
+    },
+  };
+}
+
+const digestoDocument = {
+  ...INSTITUTIONAL,
+  visibility: { in: ['INTERNAL', 'PUBLIC'] },
+  status: { in: ['INDEXED', 'OCR_REQUIRED'] },
 } satisfies Prisma.CorpusDocumentWhereInput;
 
 @Injectable()
@@ -120,20 +139,10 @@ export class CorpusCurationService {
     if (!['APPROVED', 'REJECTED'].includes(status))
       throw new BadRequestException('Estado de asociación inválido.');
     const association = await this.prisma.corpusDocumentAssociation.findUnique({
-      where: { id },
+      where: { id, document: reviewableDocument(isAdmin) },
       include: { document: { select: { id: true, title: true } } },
     });
-    if (
-      !association ||
-      (!isAdmin &&
-        (
-          await this.prisma.corpusDocument.findUnique({
-            where: { id: association.documentId },
-            select: { visibility: true },
-          })
-        )?.visibility === 'RESTRICTED')
-    )
-      throw new NotFoundException('Asociación no encontrada.');
+    if (!association) throw new NotFoundException('Asociación no encontrada.');
     if (association.reviewStatus !== 'REVIEW_PENDING')
       throw new BadRequestException('La asociación ya fue revisada.');
     let sentenceId: number | null = null;
@@ -163,9 +172,7 @@ export class CorpusCurationService {
             id,
             updatedAt: association.updatedAt,
             reviewStatus: 'REVIEW_PENDING',
-            ...(isAdmin
-              ? {}
-              : { document: { visibility: { not: 'RESTRICTED' } } }),
+            document: reviewableDocument(isAdmin),
           },
           data: {
             reviewStatus: status,
@@ -219,19 +226,9 @@ export class CorpusCurationService {
     if (!['APPROVED', 'REJECTED'].includes(status))
       throw new BadRequestException('Estado de clasificación inválido.');
     const item = await this.prisma.corpusDocumentClassification.findUnique({
-      where: { id },
+      where: { id, document: reviewableDocument(isAdmin) },
     });
-    if (
-      !item ||
-      (!isAdmin &&
-        (
-          await this.prisma.corpusDocument.findUnique({
-            where: { id: item.documentId },
-            select: { visibility: true },
-          })
-        )?.visibility === 'RESTRICTED')
-    )
-      throw new NotFoundException('Clasificación no encontrada.');
+    if (!item) throw new NotFoundException('Clasificación no encontrada.');
     if (item.reviewStatus !== 'SUGGESTED')
       throw new BadRequestException('La clasificación ya fue revisada.');
     const nextCategory = category?.trim() || item.category;
@@ -245,9 +242,7 @@ export class CorpusCurationService {
             id,
             reviewStatus: item.reviewStatus,
             updatedAt: item.updatedAt,
-            ...(isAdmin
-              ? {}
-              : { document: { visibility: { not: 'RESTRICTED' } } }),
+            document: reviewableDocument(isAdmin),
           },
           data: {
             category: nextCategory,
@@ -318,9 +313,7 @@ export class CorpusCurationService {
               id: item.id,
               reviewStatus: item.reviewStatus,
               updatedAt: item.updatedAt,
-              ...(isAdmin
-                ? {}
-                : { document: { visibility: { not: 'RESTRICTED' } } }),
+              document: reviewableDocument(isAdmin),
             },
             data: {
               reviewStatus: status,
@@ -367,22 +360,9 @@ export class CorpusCurationService {
         'Indique un motivo de reversión de hasta 1000 caracteres.',
       );
     const item = await this.prisma.corpusDocumentClassification.findUnique({
-      where: { id },
+      where: { id, document: reviewableDocument(isAdmin) },
     });
-    const document = item
-      ? await this.prisma.corpusDocument.findFirst({
-          where: {
-            id: item.documentId,
-            ...INSTITUTIONAL,
-            visibility: isAdmin
-              ? { in: ['PUBLIC', 'INTERNAL', 'RESTRICTED'] }
-              : { in: ['PUBLIC', 'INTERNAL'] },
-          },
-          select: { id: true },
-        })
-      : null;
-    if (!item || !document)
-      throw new NotFoundException('Clasificación no encontrada.');
+    if (!item) throw new NotFoundException('Clasificación no encontrada.');
     if (!['APPROVED', 'REJECTED'].includes(item.reviewStatus))
       throw new BadRequestException(
         'Sólo se puede revertir una decisión revisada.',
@@ -394,9 +374,7 @@ export class CorpusCurationService {
             id,
             reviewStatus: item.reviewStatus,
             updatedAt: item.updatedAt,
-            ...(isAdmin
-              ? {}
-              : { document: { visibility: { not: 'RESTRICTED' } } }),
+            document: reviewableDocument(isAdmin),
           },
           data: {
             reviewStatus: 'SUGGESTED',
@@ -776,10 +754,7 @@ export class CorpusCurationService {
     return { documentId, status, reason: curation.reason };
   }
 
-  async collections(isAdmin = false) {
-    const allowedVisibility = isAdmin
-      ? ['PUBLIC', 'INTERNAL', 'RESTRICTED']
-      : ['PUBLIC', 'INTERNAL'];
+  async collections() {
     return this.prisma.digestoCollection.findMany({
       where: { status: 'ACTIVE' },
       orderBy: { name: 'asc' },
@@ -787,7 +762,7 @@ export class CorpusCurationService {
         _count: {
           select: {
             memberships: {
-              where: { document: { visibility: { in: allowedVisibility } } },
+              where: { document: digestoDocument },
             },
           },
         },
@@ -804,11 +779,7 @@ export class CorpusCurationService {
     const safePage = Math.max(1, Math.trunc(page));
     const where = {
       collectionId: id,
-      document: {
-        ...INSTITUTIONAL,
-        visibility: { in: ['INTERNAL', 'PUBLIC'] },
-        status: { in: ['INDEXED', 'OCR_REQUIRED'] },
-      },
+      document: digestoDocument,
     };
     const [total, memberships] = await Promise.all([
       this.prisma.digestoCollectionMembership.count({ where }),

@@ -1,9 +1,11 @@
+import { paginationNumber } from './corpus-pagination';
 import {
   Body,
   Controller,
   Delete,
   Get,
   Param,
+  Query,
   Patch,
   Post,
 } from '@nestjs/common';
@@ -148,13 +150,13 @@ export class CorpusCurationController {
   }
 
   @Get('digesto/collections')
-  collections(@CurrentUser() user: AuthenticatedUser) {
-    return this.curation.collections(user.rol.nombre === ROLES.ADMIN);
+  collections() {
+    return this.curation.collections();
   }
 
   @Get('digesto/collections/:id')
-  collection(@Param('id') id: string) {
-    return this.curation.collection(id);
+  collection(@Param('id') id: string, @Query('page') page?: string) {
+    return this.curation.collection(id, paginationNumber(page, 1));
   }
 
   @Post('digesto/collections/:id/memberships/preview')

@@ -824,3 +824,38 @@ test('mobile search keeps the query first and folds optional filters and managem
   await expect(page.getByLabel('Fecha desde (dd/mm/aaaa)')).toBeVisible();
   await expect(page.getByLabel('Fecha desde (dd/mm/aaaa)')).toHaveValue('01/02/2024');
 });
+
+test('Digesto opens the second page and returns to the first without stale items @product-polish', async ({page}) => {
+  await installAdminSession(page);
+  await page.setViewportSize({width:390,height:844});
+  await page.route('**/api/**', async (route) => {
+    const {pathname,searchParams} = new URL(route.request().url());
+    if (pathname === '/api/auth/me') return json(route, {
+      id:8901, nombre:'Cuenta', apellido:'QA', email:'admin-product-polish@example.invalid',
+      activo:true, rol:{id:1,nombre:'ADMIN'},
+    });
+    if (pathname === '/api/corpus/curation/digesto/collections/demo') {
+      const n = Number(searchParams.get('page') || 1);
+      return json(route,{ id:'demo',name:'Colección TEST', total:31, page:n, pageSize:30,
+        documents:n > 2 ? [] : Array.from({length:n === 1 ? 30 : 1},(_,i)=>({
+          id:String(30 * (n - 1) + i + 1), title:'Resolución ' + (30 * (n - 1) + i + 1),
+          decisionDate:'2024-03-01T00:00:00.000Z',
+        })) });
+    }
+    return json(route,{data:[]});
+  });
+  const link = (name) => page.getByRole('link',{name, exact:true});
+  await page.goto('/digesto/demo');
+  await expect(link('Resolución 30')).toBeVisible();
+  await link('Siguiente').click();
+  await expect(link('Resolución 31')).toBeVisible();
+  await expect(link('Resolución 30')).toHaveCount(0);
+  await expect(page.getByText('01/03/2024')).toBeVisible();
+  await expect(link('Siguiente')).toHaveCount(0);
+  await page.goBack();
+  await expect(link('Resolución 1')).toBeVisible();
+  await page.goto('/digesto/demo?page=3');
+  await expect(link('Volver a la primera página')).toBeVisible();
+  await link('Volver a la primera página').click();
+  await expect(link('Resolución 1')).toBeVisible();
+});
