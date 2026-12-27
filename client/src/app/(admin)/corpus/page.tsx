@@ -1,7 +1,9 @@
 'use client';
 
 import { Link } from "@/lib/router-compat";
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
+import { useAuth } from '@/hooks/use-auth';
+import { formatDateInput } from '@/lib/utils';
 import { Card } from '@/components/ui/Card';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { api } from '@/lib/api';
@@ -18,36 +20,61 @@ const filters = [
 ] as const;
 
 export default function CorpusAdminPage() {
+  const { user } = useAuth();
+  const canSeeSummary = user?.rol.nombre === 'ADMIN' || user?.rol.nombre === 'OPERADOR';
   const [summary, setSummary] = useState<Summary | null>(null);
   const [review, setReview] = useState<Review | null>(null);
   const [filter, setFilter] = useState<string>('unresolved');
   const [page, setPage] = useState(1);
   const [error, setError] = useState('');
-  const load = useCallback(async () => {
-    try {
-      const [nextSummary, nextReview] = await Promise.all([
-        api.get<Summary>('/corpus/documents/admin/summary'),
-        api.get<Review>('/corpus/documents/admin/review', { query: { filter, page, pageSize: 50 } }),
-      ]);
-      setSummary(nextSummary);
-      setReview(nextReview);
-      setError('');
-    } catch (loadError) {
-      setError(loadError instanceof Error ? loadError.message : 'No se pudo cargar el inventario documental.');
-    }
-  }, [filter, page]);
+  const [summaryError, setSummaryError] = useState(false);
   useEffect(() => {
-    const initialLoad = window.setTimeout(() => void load(), 0);
-    const timer = window.setInterval(() => void load(), 30_000);
-    return () => {
-      window.clearTimeout(initialLoad);
-      window.clearInterval(timer);
+    if (!canSeeSummary) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    let timer: ReturnType<typeof setTimeout>;
+    const refresh = async () => {
+      try {
+        const data = await api.get<Summary>('/corpus/documents/admin/summary', {signal});
+        if (signal.aborted) return;
+        setSummary(data);
+        setSummaryError(false);
+      } catch {
+        if (signal.aborted) return;
+        setSummary(null);
+        setSummaryError(true);
+      }
+      if (!signal.aborted) timer = setTimeout(refresh, 30_000);
     };
-  }, [load]);
+    void refresh();
+    return () => { controller.abort(); clearTimeout(timer); };
+  }, [canSeeSummary]);
+  useEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
+    let timer: ReturnType<typeof setTimeout>;
+    const refresh = async () => {
+      try {
+        const data = await api.get<Review>('/corpus/documents/admin/review', { signal, query: { filter, page, pageSize: 50 } });
+        if (signal.aborted) return;
+        setReview(data);
+        setError('');
+      } catch (cause) {
+        if (signal.aborted) return;
+        setReview(null);
+        setError(cause instanceof Error ? cause.message : 'No se pudo cargar la revisión.');
+      }
+      if (!signal.aborted) timer = setTimeout(refresh, 30_000);
+    };
+    void refresh();
+    return () => { controller.abort(); clearTimeout(timer); };
+  }, [filter, page]);
 
   return <div className={styles.page}>
     <PageHeader title="Corpus documental" description="Inventario institucional local, extracción y elementos pendientes de revisión." />
     {error ? <p role="alert" className={styles.error}>{error}</p> : null}
+    {canSeeSummary && summaryError ? <p role="alert" className={styles.error}>No pudimos cargar el resumen. La cola de revisión se consulta por separado.</p> : null}
+    {canSeeSummary ? <>
     <div className={styles.metrics}>
       <Metric title="PDF físicos" value={summary?.physicalFiles} />
       <Metric title="Documentos Corpus" value={summary?.documents} />
@@ -64,13 +91,15 @@ export default function CorpusAdminPage() {
         <strong>{run.status}</strong><span>{run.processed.toLocaleString('es-AR')} / {run.uniqueHashes.toLocaleString('es-AR')} hashes</span><span>Fallidos {run.failed} · OCR {run.ocrRequired}</span>
       </div>)}</div> : <p>Sin corridas institucionales.</p>}
     </Card>
+    </> : null}
     <Card>
       <div className={styles.reviewHeader}><div><h2>Pendientes de revisión</h2><p>{review?.total.toLocaleString('es-AR') ?? '—'} documentos</p></div>
-        <div className={styles.filterRow}>{filters.map(([value, label]) => <button key={value} type="button" aria-pressed={filter === value} onClick={() => { setFilter(value); setPage(1); }}>{label}</button>)}</div>
+        <div className={styles.filterRow}>{filters.map(([value, label]) => <button key={value} type="button" aria-pressed={filter === value} onClick={() => { if (filter !== value || page !== 1) setReview(null); setFilter(value); setPage(1); }}>{label}</button>)}</div>
       </div>
+      {review?.total === 0 ? <p role="status">No hay documentos para este filtro.</p> : null}
       <div className={styles.documents}>{review?.results.map((doc) => <article key={doc.id}>
         <div><strong>{doc.title}</strong><span className={styles.badge}>CORPUS · {doc.status}</span></div>
-        <p>{[doc.caseNumber, doc.court, doc.chamber, doc.instance, doc.decisionDate ? new Date(doc.decisionDate).toLocaleDateString('es-AR') : null].filter(Boolean).join(' · ') || 'Metadata pendiente'}</p>
+        <p>{[doc.caseNumber, doc.court, doc.chamber, doc.instance, doc.decisionDate ? formatDateInput(doc.decisionDate) : null].filter(Boolean).join(' · ') || 'Metadata pendiente'}</p>
         <p>Curaduría: {doc.editorialStatus} · Anonimización: {doc.anonymizationStatus} · Asociaciones: {doc.associations.map((a) => `${a.confidence}/${a.reviewStatus}`).join(', ') || 'ninguna'}</p>
         {doc.classifications.length ? <p>{doc.classifications.map((item) => `${item.value} (${item.origin}, ${item.reviewStatus})`).join(' · ')}</p> : <p>Sin clasificación</p>}
         <Link href={`/corpus/${encodeURIComponent(doc.id)}`}>Abrir documento</Link>

@@ -732,11 +732,28 @@ for (const [width, height] of [[1920, 1080], [1366, 768], [1280, 720], [1024, 76
       page.on('response', (response) => {
         if (response.status() >= 500) errors.push('HTTP ' + response.status());
       });
+      const summaries: number[] = [];
+      page.on('response', (response) => {
+        if (new URL(response.url()).pathname === '/api/corpus/documents/admin/summary') summaries.push(response.status());
+      });
       if (section.account) await login(page, accounts[section.account], width < 768);
       for (const route of section.paths) {
         await page.goto('/' + route);
         await page.waitForLoadState('networkidle');
         if (section.account) expect.soft(new URL(page.url()).pathname, route).not.toBe('/login');
+        if (route === 'corpus' || route === 'documentos') {
+          await expect(page.getByRole('heading', {name: 'Pendientes de revisión'})).toBeVisible();
+          await expect(page.getByText('No tenes permisos para realizar esta accion')).toHaveCount(0);
+          if (section.account === 'reviewer') {
+            expect(summaries).toEqual([]);
+            await expect(page.getByText('PDF físicos')).toHaveCount(0);
+            await page.getByRole('button', {name:'Sin clasificación', exact:true}).click();
+            await expect(page.getByRole('button', {name:'Sin clasificación', exact:true})).toHaveAttribute('aria-pressed', 'true');
+          } else {
+            expect(summaries).toContain(200);
+            await expect(page.getByText('PDF físicos')).toBeVisible();
+          }
+        }
         await captureScreen(page, route.replaceAll('/', '-') || 'inicio');
       }
       expect(errors).toEqual([]);
