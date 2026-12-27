@@ -55,6 +55,37 @@ it('rejects malformed Digesto catalog inputs before persistence', async () => {
       .post('/api/corpus/curation/digesto/collections')
       .send({ name: 'Nombre', description: 123 })
       .expect(400);
+    const root = '/api/corpus/curation';
+    await http
+      .post(root + '/classifications/batch')
+      .send({ ids: 42, status: 'APPROVED' })
+      .expect(400);
+    await http
+      .patch(root + '/classifications/synthetic')
+      .send({ category: 42, status: 'APPROVED' })
+      .expect(400);
+    await http
+      .post(root + '/classifications/synthetic/revert')
+      .send({ reason: true })
+      .expect(400);
+    await http
+      .patch(root + '/associations/synthetic')
+      .send({ status: 'invalid' })
+      .expect(400);
+    await http
+      .patch(root + '/documents/synthetic/jurisprudence')
+      .send({ status: 'SELECTED', note: 21 })
+      .expect(400);
+    for (const suffix of ['', '/preview']) {
+      await http
+        .post(root + '/documents/jurisprudence/review-pending/batch' + suffix)
+        .send({ documentIds: ['one', 2] })
+        .expect(400);
+      await http
+        .post(root + '/digesto/collections/synthetic/memberships' + suffix)
+        .send({ documentIds: null })
+        .expect(400);
+    }
     expect(create).not.toHaveBeenCalled();
     create.mockRejectedValue(
       new Prisma.PrismaClientKnownRequestError(

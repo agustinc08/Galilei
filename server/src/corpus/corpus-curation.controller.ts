@@ -13,6 +13,14 @@ import { Roles } from '../auth/decorators/roles.decorator';
 import { ROLES } from '../auth/constants';
 import type { AuthenticatedUser } from '../auth/types/authenticated-user.type';
 import { CorpusCurationService } from './corpus-curation.service';
+import {
+  ClassificationBatchDto,
+  ClassificationRevertDto,
+  ClassificationReviewDto,
+  CurationDecisionDto,
+  DocumentBatchDto,
+  EditorialReviewDto,
+} from './dto/curation-review.dto';
 import { DigestoCatalogDto, DigestoNameDto } from './dto/digesto-catalog.dto';
 
 @ApiTags('corpus-curation')
@@ -38,7 +46,7 @@ export class CorpusCurationController {
   @Roles(ROLES.ADMIN, ROLES.OPERADOR, ROLES.REVISOR, ROLES.JURISPRUDENCIA)
   association(
     @Param('id') id: string,
-    @Body() body: { status: 'APPROVED' | 'REJECTED' },
+    @Body() body: CurationDecisionDto,
     @CurrentUser() user: AuthenticatedUser,
   ) {
     return this.curation.reviewAssociation(
@@ -54,11 +62,7 @@ export class CorpusCurationController {
   classification(
     @Param('id') id: string,
     @Body()
-    body: {
-      status: 'APPROVED' | 'REJECTED';
-      category?: string;
-      value?: string;
-    },
+    body: ClassificationReviewDto,
     @CurrentUser() user: AuthenticatedUser,
   ) {
     return this.curation.reviewClassification(
@@ -74,7 +78,7 @@ export class CorpusCurationController {
   @Post('classifications/batch')
   @Roles(ROLES.ADMIN, ROLES.OPERADOR, ROLES.REVISOR, ROLES.JURISPRUDENCIA)
   batch(
-    @Body() body: { ids: string[]; status: 'APPROVED' | 'REJECTED' },
+    @Body() body: ClassificationBatchDto,
     @CurrentUser() user: AuthenticatedUser,
   ) {
     return this.curation.batchClassifications(
@@ -89,7 +93,7 @@ export class CorpusCurationController {
   @Roles(ROLES.ADMIN, ROLES.OPERADOR, ROLES.REVISOR, ROLES.JURISPRUDENCIA)
   revertClassification(
     @Param('id') id: string,
-    @Body() body: { reason: string },
+    @Body() body: ClassificationRevertDto,
     @CurrentUser() user: AuthenticatedUser,
   ) {
     return this.curation.revertClassification(
@@ -103,7 +107,7 @@ export class CorpusCurationController {
   @Post('documents/jurisprudence/review-pending/batch/preview')
   @Roles(ROLES.ADMIN, ROLES.OPERADOR, ROLES.JURISPRUDENCIA)
   previewBatchJurisprudence(
-    @Body() body: { documentIds: string[] },
+    @Body() body: DocumentBatchDto,
     @CurrentUser() user: AuthenticatedUser,
   ) {
     return this.curation.previewBatchJurisprudenceReview(
@@ -115,7 +119,7 @@ export class CorpusCurationController {
   @Post('documents/jurisprudence/review-pending/batch')
   @Roles(ROLES.ADMIN, ROLES.OPERADOR, ROLES.JURISPRUDENCIA)
   batchJurisprudence(
-    @Body() body: { documentIds: string[] },
+    @Body() body: DocumentBatchDto,
     @CurrentUser() user: AuthenticatedUser,
   ) {
     return this.curation.batchJurisprudenceReview(
@@ -130,11 +134,7 @@ export class CorpusCurationController {
   jurisprudence(
     @Param('id') id: string,
     @Body()
-    body: {
-      status: 'REVIEW_PENDING' | 'SELECTED' | 'NOT_SELECTED';
-      reason?: string;
-      note?: string;
-    },
+    body: EditorialReviewDto,
     @CurrentUser() user: AuthenticatedUser,
   ) {
     return this.curation.setJurisprudence(
@@ -161,7 +161,7 @@ export class CorpusCurationController {
   @Roles(ROLES.ADMIN, ROLES.OPERADOR, ROLES.DIGESTO)
   previewBatchMembership(
     @Param('id') id: string,
-    @Body() body: { documentIds: string[] },
+    @Body() body: DocumentBatchDto,
     @CurrentUser() user: AuthenticatedUser,
   ) {
     return this.curation.previewBatchMembership(
@@ -175,7 +175,7 @@ export class CorpusCurationController {
   @Roles(ROLES.ADMIN, ROLES.OPERADOR, ROLES.DIGESTO)
   batchMembership(
     @Param('id') id: string,
-    @Body() body: { documentIds: string[] },
+    @Body() body: DocumentBatchDto,
     @CurrentUser() user: AuthenticatedUser,
   ) {
     return this.curation.batchMembership(
