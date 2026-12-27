@@ -51,6 +51,14 @@ module.exports = async function documents({ run, get, post, patch, call, server,
   await run('missing OCR job input', () => call('POST /api/' + current + '/ocr', admin, 404, { params, state: 'absent fixture' }));
   await run('invalid personal upload field', () => call('POST /api/personal/documents/folder-upload', reader, 400,
     { multipart: (req) => req.attach('unexpected', Buffer.from('TEST'), 'file.txt') }));
+  // The reader is an editor in Sala B and has no membership at all in A yet.
+  const outside = (method, url, options = {}) => call(method + ' /api/' + workspace + '/' + url,
+    reader, 404, { params, membership: 'other Sala', state: 'active', deny: true, ...options });
+  for (const url of ['members', 'membership-candidates', 'sources']) {
+    await run('outside ' + url, () => outside('GET', url, { query: { q: 'reader' } }));
+  }
+  await run('membership isolation', () => outside('POST', 'members',
+    { body: { userId: identities.get(reader), role: 'EDITOR', active: true } }));
   await run('upload summary', async () => {
     const route = workspace + '/folder-uploads/summary';
     const body = { folderImportId: 'folder-test-12345', rootFolderCount: 1, rootFolderNames: ['Expedientes'],
@@ -59,6 +67,7 @@ module.exports = async function documents({ run, get, post, patch, call, server,
     await call('POST /api/' + route, admin, 400, { params, body: { ...body, rootFolderNames: 'texto' } });
     await call('POST /api/' + route, admin, 400, { params, body: { ...body, failedFiles: 2 } });
     assert.ok((await post(route, admin, body, params)).recorded);
+    await outside('POST', 'folder-uploads/summary', { body });
   });
   await run('duplicate folder transaction', async () => {
     for (const url of ['/api/personal/folders', '/api/workspaces/' + workspaceId + '/folders']) {
@@ -92,6 +101,14 @@ module.exports = async function documents({ run, get, post, patch, call, server,
     assert.equal(status, 'CONNECTED');
     const { id: sourceId } = await post(collection, admin, { name: 'Documentos TEST', path: location }, params);
     const scope = { workspaceId, sourceId };
+    for (const suffix of ['', '/files', '/runs']) {
+      await outside('GET', 'sources/{sourceId}' + suffix, { params: scope });
+    }
+    await outside('GET', 'search/sources/{sourceId}/folders', { params: scope });
+    await outside('POST', 'sources/test-access', { body: { path: location } });
+    await outside('POST', 'sources', { body: { name: 'Intento TEST', path: location } });
+    await outside('POST', 'sources/{sourceId}/scan', { params: scope, body: {} });
+    await outside('PATCH', 'sources/{sourceId}', { params: scope, body: { enabled: false } });
     await get(source, admin, { params: scope });
     await patch(source, admin, { enabled: false }, scope);
     await call('POST /api/' + source + '/scan', admin, 400, { params: scope, state: 'paused' });
@@ -115,6 +132,10 @@ module.exports = async function documents({ run, get, post, patch, call, server,
     const { id } = await post(folders, admin,
       { name: 'Temporal', visibilityScope: 'RESTRICTED', userIds: [] }, params);
     const scope = { workspaceId, folderId: id };
+    await outside('GET', 'folders/{folderId}/access', { params: scope });
+    await outside('PATCH', 'folders/{folderId}/access', { params: scope, body: { userIds: [], confirmAccessChange: true } });
+    await outside('PATCH', 'folders/{folderId}', { params: scope, body: { name: 'Solo TEST' } });
+    await outside('DELETE', 'folders/{folderId}', { params: scope, body: { reason } });
     await call('PATCH /api/' + item, admin, 400, { params: scope, body: { name: '..' } });
     await patch(item, admin, { name: 'Renombrada' }, scope);
     await patch(item + '/access', admin, { userIds: [], confirmAccessChange: true }, scope);
@@ -137,6 +158,21 @@ module.exports = async function documents({ run, get, post, patch, call, server,
     });
     const { documentId: id } = uploaded.results[0];
     const base = 'personal/documents/{id}';
+    const personalDenial = (method, route, options) => call(method + ' /api/personal/' + route, admin, 404,
+      { membership: 'non-owner', state: 'private', deny: true, ...options });
+    await personalDenial('POST', 'folders', {body:{ name: 'Prueba anidada', parentId: own }});
+    await personalDenial('PATCH', 'folders/{id}', {params:{ id: own }, body:{ name: 'Prueba de edición' }});
+    for (const path of ['documents', 'search', 'search/names']) {
+      await personalDenial('GET', path, { query: { folderId: own, q: 'sinteticopersonal' } });
+    }
+    for (const path of ['upload', 'folder-upload']) {
+      await personalDenial('POST', 'documents/' + path, { query: { folderId: own }, multipart: attach([file]) });
+    }
+    await personalDenial('GET', 'documents/{id}/file', { params: {id} });
+    await personalDenial('PATCH', 'documents/{id}/share', { params: {id}, body: {workspaceId, confirmAccessChange:true} });
+    await personalDenial('DELETE', 'documents/{id}', { params: {id}, body: {reason} });
+    const visible = await get('personal/folders', admin, {membership: 'non-owner'});
+    assert.ok(visible.every((folder) => folder.id !== own));
     for (const suffix of ['', '/matches', '/structure']) {
       const opts = { params: { id }, query: { q: 'sinteticopersonal' } };
       await get(base + suffix, reader, { ...opts, membership: 'owner', state: 'private' });
@@ -167,7 +203,11 @@ module.exports = async function documents({ run, get, post, patch, call, server,
       await call('GET /api/' + workspace + suffix, reader, 404,
         { params, query, membership, state: 'shared', deny: true });
   };
-  await run('other Sala', () => deny('other Sala'));
+  await run('other Sala', async () => {
+    await deny('other Sala');
+    await outside('PATCH', 'documents/{id}/folder', { params: resource, body: {folderId: contracts, confirmVisibilityChange: true} });
+    await outside('DELETE', 'documents/{id}', { params: resource, body: {reason} });
+  });
   await member(workspaceId, 'VIEWER');
   await run('viewer', async () => {
     for (const suffix of ['', '/matches', '/structure'])

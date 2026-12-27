@@ -48,7 +48,13 @@ module.exports = async function curation({ prisma, run, call, get, post, patch, 
       assert.ok(list.results.some((r) => r.id === id));
       assert.ok(list.results.every((r) => r.id !== restricted.id));
       assert.ok(list.total < allowed.total);
-      await call('GET /api/' + detail, role, 404, {params:{id:restricted.id}, state:'restricted', deny:true});
+      const denied = {params:{id:restricted.id}, state:'restricted', membership:'internal', deny:true};
+      await call('GET /api/' + detail, role, 404, denied);
+      for (const suffix of ['', '/citation', '/matches', '/structure', '/file']) {
+        await call('GET /api/corpus/documents/{id}' + suffix, role, 404, {
+          ...denied, query: suffix === '/matches' ? { q: 'prueba' } : suffix === '/citation' ? {page:1} : {},
+        });
+      }
     }
     await call('GET /api/' + queue, reviewer, 400, {query:{filter:'unknown'}});
   });

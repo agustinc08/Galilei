@@ -179,6 +179,12 @@ module.exports = async function editorial({ run, get, post, patch, remove, call 
       await get(detail, reader, { params: scope, membership: 'owner', state: 'private' });
       await call('GET /api/' + detail, admin, 404,
         { params: scope, membership: 'non-owner', state: 'private', deny: true });
+      const nonOwner = { params: scope, membership: 'non-owner', state: 'private', deny: true };
+      await call('PATCH /api/' + detail, admin, 404, { ...nonOwner, body: { name: 'Cambio TEST' } });
+      if (name === 'timelines') {
+        await call('POST /api/' + detail + '/export', admin, 404, { ...nonOwner, body: {} });
+      }
+      await call('DELETE /api/' + detail, admin, 404, nonOwner);
       await patch(detail, reader, { name: 'Investigación TEST' }, scope);
       if (name === 'timelines') await post(detail + '/export', reader, {}, scope);
       await remove(detail, reader, scope);
@@ -190,6 +196,17 @@ module.exports = async function editorial({ run, get, post, patch, remove, call 
     const route = 'research/collections/{id}';
     await get(route, reader, { params: scope, membership: 'owner' });
     const { data: item } = await post(route + '/items/{sentenciaId}', reader, {}, { ...scope, sentenciaId: id });
+    for (const [method, path, body] of [
+      ['GET', ''], ['PATCH', '', { nombre: 'Actualización TEST' }],
+      ['POST', '/export', {}], ['POST', '/items/{sentenciaId}', {}],
+      ['PATCH', '/items/{itemId}/note', {nota: 'Actualización TEST'}],
+      ['DELETE', '/items/{itemId}'], ['DELETE', ''],
+    ]) {
+      await call(method + ' /api/' + route + path, admin, 404, {
+        body, params: { ...scope, sentenciaId: second.id, itemId: item.id },
+        membership: 'non-owner', state: 'private', deny: true,
+      });
+    }
     await patch(route + '/items/{itemId}/note', reader, { nota: 'Lectura de prueba' }, { ...scope, itemId: item.id });
     await remove(route + '/items/{itemId}', reader, { ...scope, itemId: item.id });
     await remove(route, reader, scope);
