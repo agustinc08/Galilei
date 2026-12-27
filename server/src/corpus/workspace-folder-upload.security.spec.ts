@@ -258,3 +258,54 @@ describe('document names', () => {
     expect(put).not.toHaveBeenCalled();
   });
 });
+
+describe('Workspace move revalidates the association at write time', () => {
+  it.each(['personal', 'revoked'])(
+    'stops a stale move after a concurrent change to %s',
+    async (change) => {
+      let changed = false;
+      const update = jest.fn(() => Promise.resolve({}));
+      const log = jest.fn(() => Promise.resolve({}));
+      const db = {
+        $queryRaw: () => Promise.resolve([]),
+        workspaceMembership: {
+          findFirst: () =>
+            Promise.resolve(
+              changed && change === 'revoked'
+                ? null
+                : { role: WorkspaceRole.ADMIN },
+            ),
+        },
+        workspaceDocument: {
+          findFirst: () =>
+            Promise.resolve(
+              changed && change === 'personal'
+                ? null
+                : {
+                    id: 'association',
+                    folderId: null,
+                    document: { sourceFiles: [] },
+                  },
+            ),
+          update,
+        },
+        accionLog: { create: log },
+        $transaction: (fn: (tx: unknown) => Promise<unknown>) => {
+          changed = true;
+          return fn(db);
+        },
+      };
+      const service = new WorkspaceDocumentService(
+        db as unknown as PrismaService,
+        {} as BusquedaService,
+        {} as CorpusDocumentAccessService,
+        {} as DocumentStorageAdapter,
+      );
+      await expect(
+        service.moveDocument('space', 'doc', editor, null),
+      ).rejects.toMatchObject({ status: 404 });
+      expect(update).not.toHaveBeenCalled();
+      expect(log).not.toHaveBeenCalled();
+    },
+  );
+});

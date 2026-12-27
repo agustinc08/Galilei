@@ -1798,6 +1798,43 @@ describe('Sprint 15 private workspace PostgreSQL isolation', () => {
       expect(
         await service.moveDocument(workspaceA.id, idA, adminA, null),
       ).toMatchObject({ documentId: idA, folderId: null });
+      // A personal transfer and a folder move must never leave a link
+      // owned by a user pointing into another authorization scope.
+      const transfer = () =>
+        service.makeDocumentPersonal(workspaceA.id, idA, adminA, {
+          confirmAccessChange: true,
+        });
+      const [within, personal] = await Promise.allSettled([
+        service.moveDocument(workspaceA.id, idA, adminA, folder.id, true),
+        transfer(),
+      ]);
+      expect(
+        [within, personal].some((result) => result.status === 'fulfilled'),
+      ).toBe(true);
+      if (within.status === 'rejected')
+        expect([404, 409]).toContain(
+          (within.reason as { status: number }).status,
+        );
+      if (personal.status === 'rejected') {
+        expect(personal.reason).toMatchObject({ status: 409 });
+        await transfer();
+      }
+      expect(
+        await prisma.workspaceDocument.findFirstOrThrow({
+          where: { documentId: idA },
+        }),
+      ).toMatchObject({
+        ownerUserId: adminA.id,
+        workspaceId: null,
+        folderId: null,
+      });
+      await expect(
+        service.moveDocument(workspaceA.id, idA, adminA, folder.id, true),
+      ).rejects.toMatchObject({ status: 404 });
+      await service.sharePersonalDocument(idA, adminA, {
+        workspaceId: workspaceA.id,
+        confirmAccessChange: true,
+      });
       await expect(
         service.documentsInWorkspace(workspaceA.id, adminB),
       ).rejects.toMatchObject({ status: 404 });

@@ -1309,99 +1309,125 @@ export class WorkspaceDocumentService {
     folderId?: string | null,
     confirmVisibilityChange = false,
   ) {
-    const membership = await this.requireMembership(workspaceId, user);
-    this.requireRole(membership.role, [
-      WorkspaceRole.ADMIN,
-      WorkspaceRole.EDITOR,
-    ]);
-    const link = await this.prisma.workspaceDocument.findFirst({
-      where: { workspaceId, documentId, ownerUserId: null },
-      select: {
-        id: true,
-        folderId: true,
-        document: {
-          select: { sourceFiles: { select: { id: true }, take: 1 } },
+    try {
+      await this.prisma.$transaction(
+        async (tx) => {
+          const membership = await this.requireMembership(
+            workspaceId,
+            user,
+            tx,
+          );
+          this.requireRole(membership.role, [
+            WorkspaceRole.ADMIN,
+            WorkspaceRole.EDITOR,
+          ]);
+          const link = await tx.workspaceDocument.findFirst({
+            where: { workspaceId, documentId, ownerUserId: null },
+            select: {
+              id: true,
+              folderId: true,
+              document: {
+                select: { sourceFiles: { select: { id: true }, take: 1 } },
+              },
+            },
+          });
+          if (!link) throw new NotFoundException('Documento no encontrado.');
+          if (
+            !(await canReadWorkspaceDocument(tx, documentId, {
+              kind: 'WORKSPACE',
+              workspaceId,
+              userId: user.id,
+            }))
+          )
+            throw new NotFoundException('Documento no encontrado.');
+          if (folderId) {
+            const readableIds = await readableFolderIds(tx, {
+              kind: 'WORKSPACE',
+              workspaceId,
+              userId: user.id,
+            });
+            if (!readableIds.includes(folderId))
+              throw new NotFoundException('Carpeta no encontrada.');
+          }
+          const fromScope = link.folderId
+            ? await this.effectiveFolderScope(link.folderId, tx)
+            : WorkspaceVisibilityScope.DEPENDENCY_SHARED;
+          const toScope = folderId
+            ? await this.effectiveFolderScope(folderId, tx)
+            : WorkspaceVisibilityScope.DEPENDENCY_SHARED;
+          if (
+            link.document.sourceFiles.length &&
+            toScope !== WorkspaceVisibilityScope.DEPENDENCY_SHARED
+          )
+            throw new ForbiddenException(
+              'Los documentos sincronizados de una carpeta de red se mantienen compartidos con la dependencia.',
+            );
+          const changesRestrictedAudience =
+            link.folderId !== (folderId || null) &&
+            (fromScope === WorkspaceVisibilityScope.RESTRICTED ||
+              toScope === WorkspaceVisibilityScope.RESTRICTED);
+          if (
+            (fromScope !== toScope || changesRestrictedAudience) &&
+            !confirmVisibilityChange
+          )
+            throw new BadRequestException(
+              toScope === WorkspaceVisibilityScope.DEPENDENCY_SHARED
+                ? 'Este cambio ampliará el acceso a todos los integrantes autorizados de la dependencia. Confirmá el cambio para continuar.'
+                : toScope === WorkspaceVisibilityScope.RESTRICTED
+                  ? 'Este cambio limitará o cambiará el acceso a las personas autorizadas en la carpeta de destino. Confirmá el cambio para continuar.'
+                  : 'Este cambio modifica quién puede ver el documento.',
+            );
+          if (
+            toScope === WorkspaceVisibilityScope.DEPENDENCY_SHARED &&
+            fromScope !== WorkspaceVisibilityScope.DEPENDENCY_SHARED &&
+            membership.role !== WorkspaceRole.ADMIN
+          )
+            throw new ForbiddenException(
+              'Sólo una persona responsable puede ampliar el acceso a toda la dependencia.',
+            );
+
+          await tx.workspaceDocument.update({
+            where: {
+              id: link.id,
+              workspaceId,
+              ownerUserId: null,
+              folderId: link.folderId,
+            },
+            data: { folderId: folderId || null },
+          });
+          await tx.accionLog.create({
+            data: {
+              usuarioId: user.id,
+              entidad: 'WorkspaceDocument',
+              entidadId: null,
+              accion: 'DOCUMENT_MOVE',
+              descripcion: 'Documento movido entre carpetas.',
+              datosAntes: {
+                workspaceId,
+                folderId: link.folderId,
+                visibilityScope: fromScope,
+              },
+              datosDespues: {
+                workspaceId,
+                folderId: folderId || null,
+                visibilityScope: toScope,
+              },
+            },
+          });
         },
-      },
-    });
-    if (!link) throw new NotFoundException('Documento no encontrado.');
-    if (
-      membership.role !== WorkspaceRole.ADMIN &&
-      !(await this.documents.canReadWorkspaceDocument(
-        documentId,
-        workspaceId,
-        user.id,
-      ))
-    )
-      throw new NotFoundException('Documento no encontrado.');
-    const readableIds = await readableFolderIds(this.prisma, {
-      kind: 'WORKSPACE',
-      workspaceId,
-      userId: user.id,
-    });
-    if (folderId && !readableIds.includes(folderId))
-      throw new NotFoundException('Carpeta no encontrada.');
-    if (link.document.sourceFiles.length && folderId) {
-      const targetScope = await this.effectiveFolderScope(folderId);
-      if (targetScope !== WorkspaceVisibilityScope.DEPENDENCY_SHARED)
-        throw new ForbiddenException(
-          'Los documentos sincronizados de una carpeta de red se mantienen compartidos con la dependencia.',
+        { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+      );
+    } catch (error) {
+      if (
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        ['P2034', 'P2025'].includes(error.code)
+      ) {
+        throw new ConflictException(
+          'El documento o sus permisos cambiaron. Volvé a intentar.',
         );
+      }
+      throw error;
     }
-    const fromScope = link.folderId
-      ? await this.effectiveFolderScope(link.folderId)
-      : WorkspaceVisibilityScope.DEPENDENCY_SHARED;
-    const toScope = folderId
-      ? await this.effectiveFolderScope(folderId)
-      : WorkspaceVisibilityScope.DEPENDENCY_SHARED;
-    const changesRestrictedAudience =
-      link.folderId !== (folderId || null) &&
-      (fromScope === WorkspaceVisibilityScope.RESTRICTED ||
-        toScope === WorkspaceVisibilityScope.RESTRICTED);
-    if (
-      (fromScope !== toScope || changesRestrictedAudience) &&
-      !confirmVisibilityChange
-    )
-      throw new BadRequestException(
-        toScope === WorkspaceVisibilityScope.DEPENDENCY_SHARED
-          ? 'Este cambio ampliará el acceso a todos los integrantes autorizados de la dependencia. Confirmá el cambio para continuar.'
-          : toScope === WorkspaceVisibilityScope.RESTRICTED
-            ? 'Este cambio limitará o cambiará el acceso a las personas autorizadas en la carpeta de destino. Confirmá el cambio para continuar.'
-            : 'Este cambio modifica quién puede ver el documento.',
-      );
-    if (
-      toScope === WorkspaceVisibilityScope.DEPENDENCY_SHARED &&
-      fromScope !== WorkspaceVisibilityScope.DEPENDENCY_SHARED &&
-      membership.role !== WorkspaceRole.ADMIN
-    )
-      throw new ForbiddenException(
-        'Sólo una persona responsable puede ampliar el acceso a toda la dependencia.',
-      );
-    await this.prisma.$transaction(async (tx) => {
-      await tx.workspaceDocument.update({
-        where: { id: link.id },
-        data: { folderId: folderId || null },
-      });
-      await tx.accionLog.create({
-        data: {
-          usuarioId: user.id,
-          entidad: 'WorkspaceDocument',
-          entidadId: null,
-          accion: 'DOCUMENT_MOVE',
-          descripcion: 'Documento movido entre carpetas.',
-          datosAntes: {
-            workspaceId,
-            folderId: link.folderId,
-            visibilityScope: fromScope,
-          },
-          datosDespues: {
-            workspaceId,
-            folderId: folderId || null,
-            visibilityScope: toScope,
-          },
-        },
-      });
-    });
     return { documentId, folderId: folderId || null };
   }
 
