@@ -3,7 +3,8 @@ import {
   IsBoolean,
   IsNotEmpty,
   IsObject,
-  IsOptional,
+  Matches,
+  ValidateIf,
   IsString,
   MaxLength,
 } from 'class-validator';
@@ -12,6 +13,7 @@ export class CreateBusquedaGuardadaDto {
   @ApiProperty({ example: 'Busqueda por danos y perjuicios' })
   @IsString()
   @IsNotEmpty()
+  @Matches(/\S/u, { message: 'Ingresá un nombre para la búsqueda.' })
   @MaxLength(150)
   nombre!: string;
 
@@ -26,7 +28,7 @@ export class CreateBusquedaGuardadaDto {
   queryJson!: Record<string, unknown>;
 
   @ApiProperty({ required: false, default: true })
-  @IsOptional()
+  @ValidateIf((_dto: unknown, value: unknown) => value !== undefined)
   @IsBoolean()
   alertasActivas?: boolean;
 }

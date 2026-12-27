@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import {
   BadRequestException,
   ConflictException,
@@ -217,15 +218,17 @@ export class BusquedasGuardadasService {
   }
 
   async update(usuarioId: number, id: number, dto: UpdateBusquedaGuardadaDto) {
-    await this.findOne(usuarioId, id);
-    const resetsBaseline = dto.queryJson !== undefined;
+    const { data: original } = await this.findOne(usuarioId, id);
+    const resetsBaseline =
+      dto.queryJson !== undefined &&
+      !isDeepStrictEqual(original.queryJson, dto.queryJson);
     const baseline = resetsBaseline ? new Date() : undefined;
 
     const data = await this.prisma.busquedaGuardada.update({
       where: { id },
       data: {
         ...(dto.nombre !== undefined && { nombre: dto.nombre }),
-        ...(dto.queryJson !== undefined && {
+        ...(resetsBaseline && {
           queryJson: dto.queryJson as Prisma.InputJsonValue,
         }),
         ...(dto.alertasActivas !== undefined && {

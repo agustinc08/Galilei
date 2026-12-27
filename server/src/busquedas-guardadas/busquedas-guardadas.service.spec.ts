@@ -1,3 +1,5 @@
+import { ValidationPipe } from '@nestjs/common';
+import { UpdateBusquedaGuardadaDto } from './dto/update-busqueda-guardada.dto';
 import type { PrismaService } from '../prisma/prisma.service';
 import type { BusquedaService } from '../busqueda/busqueda.service';
 import { NotFoundException } from '@nestjs/common';
@@ -80,6 +82,41 @@ describe('BusquedasGuardadasService novelties', () => {
     });
     expect(prisma.sentencia.findMany).not.toHaveBeenCalled();
     expect(busquedaService.federatedSearch).not.toHaveBeenCalled();
+  });
+
+  it('preserves pending novelties when only the display name changes', async () => {
+    const { service, prisma } = makeService();
+    prisma.busquedaGuardada.findFirst.mockResolvedValue({
+      id: 4,
+      usuarioId: 7,
+      queryJson: { q: 'civil', sala: 'A' },
+      lastNewCount: 3,
+    });
+    await service.update(7, 4, {
+      nombre: 'Civil',
+      queryJson: { sala: 'A', q: 'civil' },
+    });
+    expect(prisma.busquedaGuardada.update).toHaveBeenCalledWith({
+      where: { id: 4 },
+      data: { nombre: 'Civil' },
+    });
+  });
+
+  it.each([
+    { nombre: '  ' },
+    { nombre: null },
+    { alertasActivas: null },
+    { queryJson: null },
+  ])('rejects invalid updates %j before persistence', async (input) => {
+    await expect(
+      new ValidationPipe({ whitelist: true, transform: true }).transform(
+        input,
+        {
+          type: 'body',
+          metatype: UpdateBusquedaGuardadaDto,
+        },
+      ),
+    ).rejects.toMatchObject({ status: 400 });
   });
 
   it('allows the owner to pause alerts without changing the saved query or baseline', async () => {
