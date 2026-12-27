@@ -23,7 +23,7 @@ const js=ts.transpileModule(fs.readFileSync(process.argv[2],'utf8'),{
 });
 fs.writeFileSync('dist/src/corpus/document-local-processors.reference.js',js.outputText,{flag:'wx'});
 NODE
-for suite in development; do
+for suite in development reserved; do
   for version in baseline candidate; do
     node scripts/dev/ocr-benchmark.cjs "$suite" "$version" "$out"
   done

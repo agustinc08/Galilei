@@ -115,7 +115,7 @@ jobs:
         run: node server/scripts/dev/test-soak-verifier.cjs
       - name: Exercise sustained activity on a separate ephemeral TEST stack
         if: github.ref == 'refs/heads/feature/galilei-final-stability-certification'
-        run: bash server/scripts/dev/hosted-test-services.sh pilot
+        run: bash server/scripts/dev/hosted-test-services.sh soak
       - name: Save synthetic session and idle measurements
         if: ${{ !cancelled() && github.ref == 'refs/heads/feature/galilei-final-stability-certification' }}
         uses: actions/upload-artifact@v7

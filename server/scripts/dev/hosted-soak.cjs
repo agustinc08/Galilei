@@ -75,7 +75,14 @@ async function main(){
       return {visible,title,matchingMetadata:rows.length};
     };
     report.recognition=[];
-    for(const suite of ['development'])report.recognition.push(await require('./hosted-ocr-index.cjs')(search,suite));
+    for(const suite of ['development','reserved']){
+      const evaluate=require('./hosted-ocr-index.cjs');
+      const prior=await evaluate(search,suite,'baseline');
+      const current=await evaluate(search,suite,'candidate');
+      report.recognition.push(prior,current);
+      persist();
+      assert.ok(current.hits>=prior.hits,'OCR phrase recall regressed');
+    }
     persist();
     report.before=await parity();
     app=await require('./hosted-test-app.cjs')();
@@ -207,6 +214,10 @@ async function main(){
           const sample=await observeResources();
           report.series.push(sample);
           assert.ok(safe(sample),'resource guard');
+        }
+        if(i===0){
+          report.firstMinute=await parity();
+          assert.equal(report.firstMinute.visible,report.before.visible+sent.size);
         }
         const window=summarize(samples.slice(offset),60000);
         report.windows.push({minute:i+1,ocrMs,...window});

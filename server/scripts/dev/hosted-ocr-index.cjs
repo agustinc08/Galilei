@@ -8,14 +8,15 @@ const {randomUUID}=require('node:crypto');
 const {SEARCH_INDEX_DEFINITION_V4,phraseSequence,lexicalTokens}=require('../../dist/src/busqueda/opensearch/opensearch-mapping');
 const {normalizeSearchText}=require('../../dist/src/busqueda/utils/search-normalizer');
 
-module.exports=async function evaluate(client,suite){
+module.exports=async function evaluate(client,suite,version){
   assert.equal(process.env.GITHUB_ACTIONS,'true');
   assert.equal(process.env.RUNNER_ENVIRONMENT,'github-hosted');
   assert.equal(process.env.OPENSEARCH_NODE,'http://127.0.0.1:19239');
   assert.ok(['development','reserved'].includes(suite));
+  assert.ok(['baseline','candidate'].includes(version));
   assert.equal((await client.info()).body.cluster_name,'galilei-hosted-test');
   const dir=path.join(process.env.RUNNER_TEMP,'galilei-recognition');
-  const data=JSON.parse(fs.readFileSync(path.join(dir,suite+'-candidate.json'),'utf8'));
+  const data=JSON.parse(fs.readFileSync(path.join(dir,suite+'-'+version+'.json'),'utf8'));
   assert.equal(data.sha,process.env.GITHUB_SHA);
   assert.equal(data.pages.length,40);
   const index='galilei-ci-recall-v004-'+randomUUID();
@@ -58,6 +59,6 @@ module.exports=async function evaluate(client,suite){
     if(row.rejected)assert.equal(record.phraseHit,false);
   }
   const hits=rows.filter(r=>r.phraseHit).length;
-  console.log('HOSTED_OCR_INDEX',suite,indexed,hits,'/40');
-  return {suite,indexed,hits,pages:rows};
+  console.log('HOSTED_OCR_INDEX',suite,version,indexed,hits,'/40');
+  return {suite,version,indexed,hits,pages:rows};
 };
