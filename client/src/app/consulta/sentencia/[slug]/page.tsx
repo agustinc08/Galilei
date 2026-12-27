@@ -92,7 +92,7 @@ export default function ConsultaSentenciaPublicaPage() {
       <header className={styles.hero}>
         <div className={styles.heroTopline}>
           <div>
-            <p className={styles.eyebrow}>Jurisprudencia · Sumario</p>
+            <p className={styles.eyebrow}>Jurisprudencia · {data.sumarios.length === 0 ? 'Ficha del fallo' : data.sumarios.length === 1 ? 'Sumario' : 'Sumarios'}</p>
             <h1>{title}</h1>
             <p className={styles.heroCitation}>{data.cita.citaBreve}</p>
           </div>

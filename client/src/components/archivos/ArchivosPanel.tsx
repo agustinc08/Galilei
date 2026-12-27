@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import styles from '@/components/sentencias/sentencias.module.css';
 import { Button } from '@/components/ui/Button';
 import { EmptyState } from '@/components/ui/EmptyState';
@@ -13,60 +13,47 @@ import type { ArchivoPdf } from '@/types/archivo';
 
 type Props = {
   sentenciaId: number;
-  allowDelete?: boolean;
+  readOnlyFiles?: ArchivoPdf[];
 };
 
-export function ArchivosPanel({ sentenciaId, allowDelete = true }: Props) {
+export function ArchivosPanel({ sentenciaId, readOnlyFiles }: Props) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
-  const [files, setFiles] = useState<ArchivoPdf[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
+  const [loadedFiles, setFiles] = useState<ArchivoPdf[]>([]);
+  const files = readOnlyFiles ?? loadedFiles;
+  const [isLoading, setIsLoading] = useState(!readOnlyFiles);
+  const [listFailed, setListFailed] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  const loadFiles = useCallback((signal?: AbortSignal) =>
+    api.get<{ data: ArchivoPdf[] }>(`/archivos/sentencia/${sentenciaId}`, { signal })
+      .then((response) => {
+        if (signal?.aborted) return;
+        setListFailed(false);
+        setFiles(response.data);
+      })
+      .catch((loadError: unknown) => {
+        if (signal?.aborted) return;
+        setFiles([]);
+        setListFailed(true);
+        setError(loadError instanceof Error ? loadError.message : 'No se pudieron cargar los archivos.');
+      })
+      .finally(() => {
+        if (!signal?.aborted) setIsLoading(false);
+      }), [sentenciaId]);
+
   useEffect(() => {
-    let active = true;
+    if (readOnlyFiles) return;
+    const controller = new AbortController();
+    void loadFiles(controller.signal);
+    return () => controller.abort();
+  }, [loadFiles, readOnlyFiles]);
 
-    const loadInitialFiles = async () => {
-      if (active) {
-        setIsLoading(true);
-        setError(null);
-      }
-
-      try {
-        const response = await api.get<{ data: ArchivoPdf[] }>(`/archivos/sentencia/${sentenciaId}`);
-        if (active) {
-          setFiles(response.data);
-        }
-      } catch (loadError) {
-        if (active) {
-          setError(loadError instanceof Error ? loadError.message : 'No se pudieron cargar los archivos.');
-        }
-      } finally {
-        if (active) {
-          setIsLoading(false);
-        }
-      }
-    };
-
-    void loadInitialFiles();
-
-    return () => {
-      active = false;
-    };
-  }, [sentenciaId]);
-
-  const loadFiles = async () => {
+  const refreshFiles = () => {
     setIsLoading(true);
     setError(null);
-    try {
-      const response = await api.get<{ data: ArchivoPdf[] }>(`/archivos/sentencia/${sentenciaId}`);
-      setFiles(response.data);
-    } catch (loadError) {
-      setError(loadError instanceof Error ? loadError.message : 'No se pudieron cargar los archivos.');
-    } finally {
-      setIsLoading(false);
-    }
+    return loadFiles();
   };
 
   const uploadFile = async (file: File) => {
@@ -84,21 +71,11 @@ export function ArchivosPanel({ sentenciaId, allowDelete = true }: Props) {
       formData.append('file', file);
       await api.post(`/archivos/upload/sentencia/${sentenciaId}`, formData);
       setMessage('PDF cargado correctamente.');
-      await loadFiles();
+      await refreshFiles();
     } catch (uploadError) {
       setError(uploadError instanceof Error ? uploadError.message : 'No se pudo subir el PDF.');
     } finally {
       setIsUploading(false);
-    }
-  };
-
-  const handleDelete = async (id: number) => {
-    try {
-      await api.delete(`/archivos/${id}`);
-      setMessage('PDF eliminado correctamente.');
-      await loadFiles();
-    } catch (deleteError) {
-      setError(deleteError instanceof Error ? deleteError.message : 'No se pudo eliminar el PDF.');
     }
   };
 
@@ -113,7 +90,7 @@ export function ArchivosPanel({ sentenciaId, allowDelete = true }: Props) {
 
   return (
     <div className={styles.section}>
-      <div className={styles.inlineActions}>
+      {!readOnlyFiles ? <div className={styles.inlineActions}>
         <input
           ref={fileInputRef}
           type="file"
@@ -127,22 +104,27 @@ export function ArchivosPanel({ sentenciaId, allowDelete = true }: Props) {
             event.target.value = '';
           }}
         />
-        <Button onClick={() => fileInputRef.current?.click()} disabled={isUploading}>
+        <Button onClick={() => fileInputRef.current?.click()} disabled={isUploading || isLoading || listFailed}>
           {isUploading ? 'Subiendo PDF...' : 'Subir PDF'}
         </Button>
-        <Button variant="secondary" onClick={() => void loadFiles()}>
+        <Button variant="secondary" disabled={isLoading || isUploading} onClick={() => void refreshFiles()}>
           Recargar
         </Button>
-      </div>
+      </div> : null}
 
-      {message ? <StatusMessage variant="success" title="Operacion exitosa" message={message} /> : null}
+      {message ? <StatusMessage variant="success" title="Operación exitosa" message={message} /> : null}
       {error ? <StatusMessage variant="error" title="Error" message={error} /> : null}
 
       {isLoading ? (
         <LoadingSpinner label="Cargando archivos..." />
-      ) : files.length === 0 ? (
-        <EmptyState title="No hay PDFs asociados" description="Sube un archivo PDF para esta sentencia." />
+      ) : listFailed ? null : files.length === 0 ? (
+        <EmptyState title="No hay PDFs asociados" description={readOnlyFiles ? 'Esta sentencia aún no tiene archivos disponibles.' : 'Subí un archivo PDF para esta sentencia.'} />
       ) : (
+        <>
+        <details>
+          <summary>¿Por qué se conserva el PDF?</summary>
+          <p>El original se conserva para acreditar su procedencia. Para retirarlo de la consulta pública, archivá el fallo desde su ficha.</p>
+        </details>
         <Table>
           <thead>
             <tr>
@@ -165,17 +147,14 @@ export function ArchivosPanel({ sentenciaId, allowDelete = true }: Props) {
                     <Button variant="secondary" onClick={() => void handleDownload(archivo)}>
                       Descargar
                     </Button>
-                    {allowDelete ? (
-                      <Button variant="danger" onClick={() => void handleDelete(archivo.id)}>
-                        Eliminar
-                      </Button>
-                    ) : null}
+
                   </div>
                 </td>
               </tr>
             ))}
           </tbody>
         </Table>
+        </>
       )}
     </div>
   );

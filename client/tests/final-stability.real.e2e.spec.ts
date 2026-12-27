@@ -847,6 +847,49 @@ test.describe('connected case file', () => {
     };
   });
 
+  test('Jurisprudencia opens a ruling and copies its published reader without privileged requests',async ({page})=>{
+    await login(page, accounts.jurisprudencia);
+    const blocked:string[] = [];
+    page.on('response',res=>{
+      const path = new URL(res.url()).pathname;
+      if(path.startsWith('/api/') && res.status() >= 400) blocked.push(path.split('/').slice(0,3).join('/'));
+    });
+    await page.context().grantPermissions(['clipboard-read','clipboard-write']);
+    await page.goto(links['sentencia-detalle']);
+    await expect(page.getByRole('button',{name:'Guardar reseña',exact:true})).toBeVisible();
+    await expect(page.getByRole('button',{name:'Publicar reseña',exact:true})).toHaveCount(0);
+    await expect(page.getByRole('button',{name:'Subir PDF',exact:true})).toHaveCount(0);
+    await expect(page.getByText('Resolucion-TEST.pdf',{exact:true}).first()).toBeVisible();
+    await page.getByRole('button',{name:'Copiar enlace público',exact:true}).click();
+    expect(await page.evaluate(()=>navigator.clipboard.readText())).toBe(new URL(links['fallo-publico'],page.url()).href);
+    expect(blocked).toEqual([]);
+  });
+
+  test('PDF selection guards invalid input, retains provenance and clears files after a change',async ({page})=>{
+    await login(page,accounts.admin);
+    await page.goto('/archivos');
+    const search = page.getByLabel('ID de sentencia',{exact:true});
+    const submit = page.getByRole('button',{name:'Consultar archivos',exact:true});
+    await search.fill('2.5');
+    await expect(submit).toBeDisabled();
+    await expect(search).toHaveAttribute('aria-invalid','true');
+    await search.fill(links['sentencia-detalle'].split('/').at(-1)!);
+    await submit.click();
+    const file = page.getByText('Resolucion-TEST.pdf',{exact:true}).first();
+    await expect(file).toBeVisible();
+    await expect(page.getByRole('button',{name:'Eliminar',exact:true})).toHaveCount(0);
+    await page.getByText('¿Por qué se conserva el PDF?',{exact:true}).click();
+    await expect(page.getByText(/El original se conserva/u)).toBeVisible();
+    await search.fill('2147483647');
+    await expect(file).toHaveCount(0);
+    const missing = page.waitForResponse(res=>new URL(res.url()).pathname==='/api/archivos/sentencia/2147483647');
+    await submit.click();
+    expect((await missing).status()).toBe(404);
+    await expect(page.getByText(/Sentencia no encontrada/u)).toBeVisible();
+    await expect(file).toHaveCount(0);
+    await expect(page.getByRole('button',{name:'Subir PDF',exact:true})).toBeDisabled();
+  });
+
   for (const [width, height] of [[1920, 1080], [1366, 768], [1280, 720], [1024, 768], [390, 844]]) {
     for (const [group, start, end] of [['context', 0, 5], ['internal', 5, 9], ['public', 9, 13]] as const) {
       test('resolved ' + group + ' views at ' + width, async ({ page }) => {
@@ -907,6 +950,7 @@ test.describe('connected case file', () => {
           if (['consulta-detalle', 'sentencia-detalle', 'consulta-ficha'].includes(name)) {
             await expect.soft(page.locator('body')).toContainText(/1 mar.*2024/u);
           }
+          if (name === 'consulta-detalle') await expect.soft(page.getByText('Jurisprudencia · Ficha del fallo')).toBeVisible();
           if (name === 'corpus-detalle') {
             await expect.soft(page.getByText('La revisión no está disponible para este documento.')).toBeVisible();
           }

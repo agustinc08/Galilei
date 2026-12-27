@@ -28,7 +28,7 @@ import { Textarea } from '@/components/ui/Textarea';
 import { useCatalogos } from '@/hooks/use-catalogos';
 import { api } from '@/lib/api';
 import { htmlToPlainText } from '@/lib/html-to-plain-text';
-import { API_ORIGIN } from '@/lib/env';
+import ui from '@/components/ui/ui.module.css';
 import { trackEvento } from '@/lib/tracking';
 import { cn, formatDate, toDateInput } from '@/lib/utils';
 import { useAuth } from '@/hooks/use-auth';
@@ -44,7 +44,7 @@ import type {
   SentenciaFormValues,
 } from '@/types/sentencia';
 
-const API_BASE = API_ORIGIN;
+
 
 type FalloSimilar = {
   id: number;
@@ -63,6 +63,7 @@ export default function SentenciaDetailPage() {
   const contextualReturn = safeContextualReturnTarget(searchParams.get('returnTo'));
   const id = Number(params.id);
   const { user } = useAuth();
+  const canManageSources = user?.rol.nombre === 'ADMIN' || user?.rol.nombre === 'OPERADOR';
   const { salas, tiposFallo, tribunalesOrigen } = useCatalogos();
   const [sentencia, setSentencia] = useState<SentenciaCompleta | null>(null);
   const [cita, setCita] = useState<CitaSentencia | null>(null);
@@ -110,7 +111,7 @@ export default function SentenciaDetailPage() {
       try {
         const [sentenciaResponse, favoritosResponse, timelineResponse, similaresResponse] = await Promise.all([
           api.get<ApiResponse<SentenciaCompleta>>(`/sentencias/${id}/completa`),
-          api.get<ApiResponse<Favorito[]>>('/favoritos'),
+          canManageSources ? api.get<ApiResponse<Favorito[]>>('/favoritos') : Promise.resolve({ data: [] as Favorito[] }),
           api.get<ApiResponse<AccionLog[]>>(`/sentencias/${id}/timeline`),
           api.get<ApiResponse<FalloSimilar[]>>(`/sentencias/${id}/similares`, {
             query: { limit: 5 },
@@ -153,7 +154,7 @@ export default function SentenciaDetailPage() {
     return () => {
       active = false;
     };
-  }, [id]);
+  }, [id, canManageSources]);
 
   const initialValues = useMemo<SentenciaFormValues>(
     () => ({
@@ -547,7 +548,9 @@ export default function SentenciaDetailPage() {
   }
 
   const internalLink = typeof window !== 'undefined' ? window.location.href : '';
-  const publicLink = sentencia.slugPublico ? `${API_BASE}/api/public/sentencias/${sentencia.slugPublico}` : '';
+  const publicLink = sentencia.activo && sentencia.publicado && sentencia.slugPublico && typeof window !== 'undefined'
+    ? new URL('/fallos/' + encodeURIComponent(sentencia.slugPublico), window.location.origin).href
+    : '';
   const isAdmin = user?.rol.nombre === 'ADMIN';
 
   return (
@@ -570,9 +573,9 @@ export default function SentenciaDetailPage() {
                 <Button variant="secondary" onClick={() => void archiveSentence()}>Archivar</Button>
               </>
             ) : <span>Fallo archivado</span>}
-            {sentencia.publicado && sentencia.slugPublico ? <Link href={`/fallos/${sentencia.slugPublico}`}><Button variant="secondary">Ver publicación</Button></Link> : null}
-            <Link href={contextualReturn?.href ?? '/sentencias'}>
-              <Button variant="ghost">{contextualReturn ? `← ${contextualReturn.label}` : 'Volver a gestión'}</Button>
+            {sentencia.publicado && sentencia.slugPublico ? <Link href={`/fallos/${sentencia.slugPublico}`} className={`${ui.button} ${ui.secondary}`}>Ver publicación</Link> : null}
+            <Link href={contextualReturn?.href ?? '/sentencias'} className={`${ui.button} ${ui.ghost}`}>
+              {contextualReturn ? `← ${contextualReturn.label}` : 'Volver a gestión'}
             </Link>
             {isAdmin ? (
               <Button variant="secondary" onClick={() => void toggleDestacada()}>
@@ -659,7 +662,7 @@ export default function SentenciaDetailPage() {
               publicadaAt={resenaPublicadaAt}
               onChange={setResena}
               onSave={() => void saveResena()}
-              onTogglePublicacion={() => void toggleResenaPublicacion()}
+              onTogglePublicacion={canManageSources ? () => void toggleResenaPublicacion() : undefined}
               onGenerateIa={() => void generarResenaAi()}
             />
           </SectionCard>
@@ -667,7 +670,7 @@ export default function SentenciaDetailPage() {
           <SectionCard
             title="Este fallo cita a"
           >
-            <CitasFalloPanel
+            {canManageSources ? <CitasFalloPanel
               citas={citas}
               formValues={manualCita}
               isSaving={isSavingCitas}
@@ -681,18 +684,18 @@ export default function SentenciaDetailPage() {
                 })
               }
               onDelete={(citaId) => void eliminarCita(citaId)}
-            />
+            /> : <ReferenceList entries={citas.map(item => [item.referencia, item.confirmada ? 'Confirmada' : 'Sin confirmar'].join(' · '))} />}
           </SectionCard>
 
           <SectionCard title="Normas relacionadas">
-            <ReferenciasNormativasPanel
+            {canManageSources ? <ReferenciasNormativasPanel
               referencias={sentencia.referenciasNormativas ?? []}
               isSaving={isSavingReferencias}
               isDetecting={isDetectingNormas}
               onCreate={crearReferenciaNormativa}
               onDelete={eliminarReferenciaNormativa}
               onDetect={() => void detectarNormas()}
-            />
+            /> : <ReferenceList entries={(sentencia.referenciasNormativas ?? []).map(r => [r.tipoNorma, r.numeroNorma, r.articulo && 'Art. ' + r.articulo, r.inciso, r.textoReferencia].filter(Boolean).join(' · '))} />}
           </SectionCard>
 
           <SectionCard title="Fallos similares">
@@ -734,21 +737,21 @@ export default function SentenciaDetailPage() {
           </SectionCard>
 
           <SectionCard title="Jurisprudencia relacionada">
-            <ReferenciasJurisprudencialesPanel
+            {canManageSources ? <ReferenciasJurisprudencialesPanel
               referencias={sentencia.referenciasJurisprudenciales ?? []}
               isSaving={isSavingReferencias}
               onCreate={crearReferenciaJurisprudencial}
               onDelete={eliminarReferenciaJurisprudencial}
-            />
+            /> : <ReferenceList entries={(sentencia.referenciasJurisprudenciales ?? []).map(r => r.referencia)} />}
           </SectionCard>
 
           <SectionCard title="Doctrina">
-            <ReferenciasDoctrinariasPanel
+            {canManageSources ? <ReferenciasDoctrinariasPanel
               referencias={sentencia.referenciasDoctrinarias ?? []}
               isSaving={isSavingReferencias}
               onCreate={crearReferenciaDoctrinaria}
               onDelete={eliminarReferenciaDoctrinaria}
-            />
+            /> : <ReferenceList entries={(sentencia.referenciasDoctrinarias ?? []).map(r => [r.autor, r.titulo, r.anio, r.fuente, r.textoReferencia].filter(Boolean).join(' · '))} />}
           </SectionCard>
 
           <SectionCard
@@ -783,10 +786,10 @@ export default function SentenciaDetailPage() {
           </SectionCard>
 
           <SectionCard title="PDFs">
-            <ArchivosPanel sentenciaId={id} allowDelete={Boolean(isAdmin)} />
+            <ArchivosPanel key={id} sentenciaId={id} readOnlyFiles={canManageSources ? undefined : sentencia.archivosPdf ?? []} />
           </SectionCard>
 
-          <SectionCard title="Anonimizacion">
+          {canManageSources ? <SectionCard title="Anonimización">
             <AnonimizacionPanel
               anonimizado={Boolean(sentencia.anonimizado)}
               actor={sentencia.actor}
@@ -797,7 +800,7 @@ export default function SentenciaDetailPage() {
               onAnonimizar={anonimizarSentencia}
               onDesanonimizar={desanonimizarSentencia}
             />
-          </SectionCard>
+          </SectionCard> : null}
 
           <SectionCard title="Historial">
             <SentenciaTimeline items={timeline} />
@@ -807,11 +810,11 @@ export default function SentenciaDetailPage() {
         <div className={cn(styles.panelStack, styles.stickyAside)}>
           <SectionCard title="Acciones">
             <div className={styles.inlineActions}>
-              <FavoriteButton active={isFavorita} onToggle={() => void toggleFavorito()} />
+              {canManageSources ? <FavoriteButton active={isFavorita} onToggle={() => void toggleFavorito()} /> : null}
               <Button
                 variant="secondary"
                 onClick={() => {
-                  void trackEvento({
+                  if (canManageSources) void trackEvento({
                     tipoEvento: 'view_documento',
                     sentenciaId: sentencia.id,
                     metadata: { origen: 'detalle-interno' },
@@ -829,7 +832,7 @@ export default function SentenciaDetailPage() {
               </Button>
               <PrintButton
                 onPrint={() => {
-                  void trackEvento({
+                  if (canManageSources) void trackEvento({
                     tipoEvento: 'print_ficha',
                     sentenciaId: sentencia.id,
                     metadata: { origen: 'detalle-interno' },
@@ -837,8 +840,10 @@ export default function SentenciaDetailPage() {
                   window.open(`/sentencias/${id}/imprimir`, '_blank', 'noopener');
                 }}
               />
-              <ShareLinkButton url={internalLink} label="Copiar enlace interno" sentenciaId={sentencia.id} />
-              {publicLink ? <ShareLinkButton url={publicLink} label="Copiar enlace público" sentenciaId={sentencia.id} /> : null}
+              {canManageSources ? <ShareLinkButton url={internalLink} label="Copiar enlace interno" sentenciaId={sentencia.id} />
+                : <CopyButton value={internalLink} label="Copiar enlace interno" />}
+              {publicLink && (canManageSources ? <ShareLinkButton url={publicLink} label="Copiar enlace público" sentenciaId={sentencia.id} />
+                : <CopyButton value={publicLink} label="Copiar enlace público" />)}
             </div>
             <div className={styles.inlineActions}>
               {sentencia.publicado && !sentencia.slugPublico ? (
@@ -863,4 +868,9 @@ export default function SentenciaDetailPage() {
       </div>
     </div>
   );
+}
+
+function ReferenceList({entries}: {entries: string[]}) {
+  if (!entries.length) return <p>Sin referencias registradas.</p>;
+  return <ul>{entries.map((entry, index) => <li key={index}>{entry || 'Sin descripción'}</li>)}</ul>;
 }

@@ -12,14 +12,14 @@ import { LoadingSpinner } from '@/components/ui/LoadingSpinner';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { StatusMessage } from '@/components/ui/StatusMessage';
 import { Table } from '@/components/ui/Table';
-import { useAuth } from '@/hooks/use-auth';
+import ui from '@/components/ui/ui.module.css';
 import { api } from '@/lib/api';
 import { formatDate } from '@/lib/utils';
 import type { PaginatedResponse } from '@/types/common';
 import type { Sentencia } from '@/types/sentencia';
 
 export default function ArchivosPage() {
-  const { user } = useAuth();
+  const [selectedSentenciaId, setSelectedSentenciaId] = useState<number | null>(null);
   const [sentenciaId, setSentenciaId] = useState('');
   const [recent, setRecent] = useState<Sentencia[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -48,14 +48,14 @@ export default function ArchivosPage() {
     void loadRecent();
   }, []);
 
-  const selectedSentenciaId = Number(sentenciaId);
-  const isAdmin = user?.rol.nombre === 'ADMIN';
+  const numericId = Number(sentenciaId);
+  const validId = /^[1-9]\d*$/u.test(sentenciaId) && numericId <= 2147483647;
 
   return (
     <div className={styles.section}>
       <PageHeader
         title="Archivos PDF"
-        description="Carga, descarga y administracion de archivos asociados a sentencias."
+        description="Carga, descarga y administración de archivos asociados a sentencias."
       />
 
       {error ? <StatusMessage variant="error" title="Error" message={error} /> : null}
@@ -63,16 +63,27 @@ export default function ArchivosPage() {
       <Card>
         <div className={styles.section}>
           <strong>Seleccionar sentencia</strong>
-          <div className={styles.inlineActions}>
+          <form className={styles.inlineActions} onSubmit={(event) => {
+            event.preventDefault();
+            if (validId) setSelectedSentenciaId(numericId);
+          }}>
             <Input
               label="ID de sentencia"
-              type="number"
-              min={1}
+              type="text"
+              inputMode="numeric"
+              aria-invalid={Boolean(sentenciaId) && !validId}
+              aria-describedby="sentencia-id-hint"
               value={sentenciaId}
-              onChange={(event) => setSentenciaId(event.target.value)}
+              onChange={(event) => {
+                setSentenciaId(event.target.value.trim());
+                setSelectedSentenciaId(null);
+              }}
             />
-          </div>
-          <p>Ingresa un ID manualmente o elige una sentencia reciente para administrar sus PDFs.</p>
+            <Button type="submit" disabled={!validId}>Consultar archivos</Button>
+          </form>
+          <p id="sentencia-id-hint" role="status">
+            {sentenciaId && !validId ? 'Ingresá un ID entero entre 1 y 2147483647.' : 'Ingresá el ID o elegí una sentencia reciente para administrar sus PDF.'}
+          </p>
         </div>
       </Card>
 
@@ -81,7 +92,7 @@ export default function ArchivosPage() {
       ) : recent.length === 0 ? (
         <EmptyState
           title="No hay sentencias recientes"
-          description="Cuando existan sentencias cargadas podras administrar sus archivos desde aqui."
+          description="Cuando existan sentencias cargadas podrás administrar sus archivos desde aquí."
         />
       ) : (
         <Card>
@@ -106,11 +117,11 @@ export default function ArchivosPage() {
                     <td>{formatDate(sentencia.fecha)}</td>
                     <td>
                       <div className={styles.inlineActions}>
-                        <Button variant="secondary" onClick={() => setSentenciaId(String(sentencia.id))}>
+                        <Button variant="secondary" onClick={() => { setSentenciaId(String(sentencia.id)); setSelectedSentenciaId(sentencia.id); }}>
                           Administrar PDFs
                         </Button>
-                        <Link href={`/sentencias/${sentencia.id}`}>
-                          <Button variant="secondary">Ver sentencia</Button>
+                        <Link href={`/sentencias/${sentencia.id}`} className={`${ui.button} ${ui.secondary}`}>
+                          Ver sentencia
                         </Link>
                       </div>
                     </td>
@@ -122,11 +133,11 @@ export default function ArchivosPage() {
         </Card>
       )}
 
-      {Number.isFinite(selectedSentenciaId) && selectedSentenciaId > 0 ? (
+      {selectedSentenciaId !== null ? (
         <Card>
           <div className={styles.section}>
             <strong>PDFs de la sentencia #{selectedSentenciaId}</strong>
-            <ArchivosPanel sentenciaId={selectedSentenciaId} allowDelete={isAdmin} />
+            <ArchivosPanel key={selectedSentenciaId} sentenciaId={selectedSentenciaId} />
           </div>
         </Card>
       ) : null}

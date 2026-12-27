@@ -15,7 +15,7 @@ type Props = {
   isGeneratingIa?: boolean;
   onChange: (value: string) => void;
   onSave: () => void;
-  onTogglePublicacion: () => void;
+  onTogglePublicacion?: () => void;
   onGenerateIa?: () => void;
 };
 
@@ -63,9 +63,9 @@ export function ResenaEditor({
         onChange={(event) => onChange(event.target.value)}
       />
       <div className={styles.inlineActions}>
-        <Button variant="secondary" onClick={onTogglePublicacion}>
+        {onTogglePublicacion ? <Button variant="secondary" onClick={onTogglePublicacion}>
           {publicada ? 'Despublicar reseña' : 'Publicar reseña'}
-        </Button>
+        </Button> : null}
         <Button onClick={onSave} disabled={isSaving}>
           {isSaving ? 'Guardando...' : 'Guardar reseña'}
         </Button>
