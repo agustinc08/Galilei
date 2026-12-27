@@ -80,7 +80,7 @@ El alta, el lote o el formulario general podían modificar publicación o activi
 
 ### G10 · Continuidad ante caída de PostgreSQL
 
-**Pendiente de verificación completa** · [15d1aa3](https://github.com/agustinc08/Galilei/commit/15d1aa3) · `server/src/busqueda/search-pool.ts:14`
+**Corregido** · [15d1aa3](https://github.com/agustinc08/Galilei/commit/15d1aa3) · `server/src/busqueda/search-pool.ts:14`
 
 Al detener el clúster restaurado en 52076233283 la API dejó de aceptar conexiones y no pudo informar el estado degradado. Interrumpe las consultas y requiere reinicio. Los tres pools de búsqueda dejaban sin capturar el evento error de una conexión ociosa. Se reprodujo en los tres. Se maneja ese evento con registro limitado sin datos privados. No se reintentan escrituras ni se ocultan errores de consulta.
 
@@ -378,7 +378,7 @@ El comando habitual de frontend no ejecutaba las pruebas existentes de correspon
 
 ### G47 · Contraste del texto secundario
 
-**Pendiente de verificación completa** · [fe597aa](https://github.com/agustinc08/Galilei/commit/fe597aa) · `client/src/app/consulta/sentencia/[slug]/sumario-detail.module.css:36`
+**Corregido** · [fe597aa](https://github.com/agustinc08/Galilei/commit/fe597aa) · `client/src/app/consulta/sentencia/[slug]/sumario-detail.module.css:36`
 
 En ocho entradas había ayudas, estados o identificadores de difícil lectura. Se registraron 70 alertas agrupadas en 40 pantallas de prueba, mínimo 3,86. Seis grises secundarios no alcanzaban 4,5 para texto normal en sus fondos. Se oscurecieron los textos afectados en las cinco hojas de estilo, conservando tamaños y disposición.
 
@@ -516,7 +516,7 @@ El resumen del control visual mostraba 116 escenarios y desglosaba sólo 115, si
 
 ### G58 · Navegador de la evidencia OCR
 
-**Pendiente de verificación completa** · [6b71cdd](https://github.com/agustinc08/Galilei/commit/6b71cdd) · `client/tests/ux-ocr-review.spec.cjs:258`
+**Corregido** · [6b71cdd](https://github.com/agustinc08/Galilei/commit/6b71cdd) · `client/tests/ux-ocr-review.spec.cjs:258`
 
 El JSON de OCR generado por Linux declaraba Edge Chromium sin usar ese canal. El dato estaba fijo en el test. El informe ahora usa motor, versión y canal del proceso y proyecto concretos.
 
