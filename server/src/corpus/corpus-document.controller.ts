@@ -47,11 +47,13 @@ export class CorpusDocumentController {
     @Query('filter') filter: string | undefined,
     @Query('page') page: string | undefined,
     @Query('pageSize') pageSize: string | undefined,
+    @CurrentUser() user: AuthenticatedUser,
   ) {
     return this.documents.institutionalReviewQueue(
       filter ?? 'all',
       paginationNumber(page, 1),
       paginationNumber(pageSize, 50),
+      user.rol.nombre === ROLES.ADMIN ? 'ADMIN' : 'INTERNAL',
     );
   }
 

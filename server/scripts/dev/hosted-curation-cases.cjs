@@ -31,6 +31,27 @@ module.exports = async function curation({ prisma, run, call, get, post, patch, 
     await get(detail, operator, { params: doc });
     await call('GET /api/' + detail, operator, 404, { params: absent });
   });
+  await run('review scope and total', async () => {
+    const queue = 'corpus/documents/admin/review';
+    const restricted = await prisma.corpusDocument.create({ data: {
+      title: 'Revisión reservada TEST', status: 'INDEXED', visibility: 'RESTRICTED',
+      ingestions: {create: {
+        sourceSystemId:source.id, checksum:createHash('sha256').update(marker+'restricted').digest('hex'),
+        originalFilename:'restringido-test.pdf', idempotencyKey:randomUUID(), metadataOriginal:{testFixture:true},
+      }},
+    }});
+    const query = {filter:'all', pageSize:100};
+    const allowed = await get(queue, 'ADMIN', {query, state:'restricted'});
+    assert.ok(allowed.results.some((r) => r.id === restricted.id));
+    for(const role of [reviewer, operator, 'JURISPRUDENCIA']){
+      const list = await get(queue, role, {query, state:'internal'});
+      assert.ok(list.results.some((r) => r.id === id));
+      assert.ok(list.results.every((r) => r.id !== restricted.id));
+      assert.ok(list.total < allowed.total);
+      await call('GET /api/' + detail, role, 404, {params:{id:restricted.id}, state:'restricted', deny:true});
+    }
+    await call('GET /api/' + queue, reviewer, 400, {query:{filter:'unknown'}});
+  });
   await run('review decisions', async () => {
     const { id: association } = await prisma.corpusDocumentAssociation.create({ data: {
       documentId: id, targetDomain: 'JURISPRUDENCIA', targetType: 'SENTENCIA', confidence: 'UNRESOLVED',

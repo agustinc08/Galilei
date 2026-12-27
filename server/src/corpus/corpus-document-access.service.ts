@@ -662,8 +662,20 @@ export class CorpusDocumentAccessService {
     };
   }
 
-  async institutionalReviewQueue(filter = 'all', page = 1, pageSize = 50) {
+  async institutionalReviewQueue(
+    filter = 'all',
+    page = 1,
+    pageSize = 50,
+    access: 'ADMIN' | 'INTERNAL' = 'INTERNAL',
+  ) {
     const institutional = {
+      documentScope: 'GENERAL',
+      visibility: {
+        in:
+          access === 'ADMIN'
+            ? ['PUBLIC', 'INTERNAL', 'RESTRICTED']
+            : ['PUBLIC', 'INTERNAL'],
+      },
       ingestions: {
         some: {
           sourceSystem: {
@@ -697,7 +709,8 @@ export class CorpusDocumentAccessService {
       ];
     else if (filter === 'sourceMissing')
       where.locations = { some: { sourceMissing: true } };
-    else if (filter !== 'all') throw new Error('REVIEW_FILTER_UNSUPPORTED');
+    else if (filter !== 'all')
+      throw new BadRequestException('Filtro de revisión no reconocido.');
     const safePage = Math.max(1, Math.trunc(page));
     const safePageSize = Math.min(100, Math.max(1, Math.trunc(pageSize)));
     const [total, documents] = await Promise.all([

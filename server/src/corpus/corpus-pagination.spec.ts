@@ -1,3 +1,4 @@
+import { resolvedMock } from '../../test/resolved-mock';
 import { PersonalDocumentController } from './personal-document.controller';
 import { WorkspaceDocumentService } from './workspace-document.service';
 import { Test } from '@nestjs/testing';
@@ -34,10 +35,16 @@ it('rejects invalid pagination instead of silently returning the first page', as
   }).compile();
   const app = module.createNestApplication({ logger: false });
   app.setGlobalPrefix('api');
-  app.use((req: { user?: { id: number } }, _res: unknown, next: () => void) => {
-    req.user = { id: 1 };
-    next();
-  });
+  app.use(
+    (
+      req: { user?: { id: number; rol: { nombre: string } } },
+      _res: unknown,
+      next: () => void,
+    ) => {
+      req.user = { id: 1, rol: { nombre: 'REVISOR' } };
+      next();
+    },
+  );
   try {
     await app.init();
     const http = request(app.getHttpServer() as Server);
@@ -69,5 +76,29 @@ it('rejects invalid pagination instead of silently returning the first page', as
     expect(list).toHaveBeenCalledTimes(10);
   } finally {
     await app.close();
+  }
+});
+
+it('rejects unsupported review queues before reading records', async () => {
+  const service = new CorpusDocumentAccessService({} as never);
+  await expect(
+    service.institutionalReviewQueue('not-a-filter'),
+  ).rejects.toMatchObject({ status: 400 });
+});
+
+it('applies general document visibility to review results and their counts', async () => {
+  const count = resolvedMock(0);
+  const findMany = resolvedMock([]);
+  const service = new CorpusDocumentAccessService({
+    corpusDocument: { count, findMany },
+  } as never);
+  await service.institutionalReviewQueue();
+  for (const read of [count, findMany]) {
+    expect(read.mock.calls[0]?.[0]).toMatchObject({
+      where: {
+        documentScope: 'GENERAL',
+        visibility: { in: ['PUBLIC', 'INTERNAL'] },
+      },
+    });
   }
 });
