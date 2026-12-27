@@ -126,7 +126,8 @@ test('sube una carpeta con estructura, omite formatos ajenos y aísla un archivo
   expect(issueText).toContain('ilegible.pdf');
   expect(issueText).not.toContain('informe.docx');
 
-  const folderButton = page.getByRole('button', { name: /Contratos ñ 2026/iu });
+  const folderButton = page.getByRole('button', { name: /^Contratos ñ 2026\s*4$/iu });
+  await expect(page.getByRole('button', { name: 'Renombrar carpeta Contratos ñ 2026', exact: true })).toBeVisible();
   await expect(folderButton).toBeVisible();
   await expect(folderButton.locator('svg[class*="folderIcon"]')).toHaveAttribute('aria-hidden', 'true');
   await expect(folderButton).toContainText('4');
