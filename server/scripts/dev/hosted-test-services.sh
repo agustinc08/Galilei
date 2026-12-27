@@ -88,24 +88,41 @@ if [[ -f "$RUNNER_TEMP/galilei-measurements/recovery.json" ]]; then
   verify_single_node
   witness="$OPENSEARCH_NODE/galilei-ci-restore-active/_doc/hosted-backup-fixture"
   hash_canary() { curl -fsS --max-time 8 "$witness" | jq -ecS 'select(.found==true)|{_index,_id,_version,_source}' | sha256sum; }
-  before=$(hash_canary)
-  start=$(date +%s%3N)
-  kill -TERM "$search_pid"
-  stop=0
-  wait "$search_pid" || stop=$?
-  search_pid=
-  [[ "$stop" == 0 || "$stop" == 143 ]]
-  if curl -s --max-time 3 "$OPENSEARCH_NODE/" >/dev/null; then echo 'Expected TEST search to be offline'; exit 1; fi
-  OPENSEARCH_JAVA_OPTS='-Xms768m -Xmx768m' "$os/bin/opensearch" > "$root/opensearch-restart.log" 2>&1 &
-  search_pid=$!
-  curl -fsS --retry 30 --retry-delay 2 --retry-connrefused --max-time 8 "$OPENSEARCH_NODE/" >/dev/null
-  verify_single_node
-  curl -fsS --max-time 65 "$OPENSEARCH_NODE/_cluster/health?wait_for_status=yellow&timeout=60s" | \
-    jq -e '.timed_out==false and .active_primary_shards>0' >/dev/null
-  [[ "$before" == "$(hash_canary)" ]]
-  elapsed=$(( $(date +%s%3N) - start ))
-  jq -n --arg sha "$GITHUB_SHA" --argjson ms "$elapsed" \
-    '{sha:$sha,restartMs:$ms,sameCanary:true,offlineConfirmed:true}' > "$RUNNER_TEMP/galilei-measurements/search-restart.json"
-  echo "HOSTED_SEARCH_RESTART=PASS milliseconds=$elapsed"
+  scans="$RUNNER_TEMP/galilei-measurements/scanner.json"
+  scan_hash() {
+    local id
+    id="$(jq -er '.documentId' "$scans")"
+    [[ "$id" =~ ^[a-z0-9]{20,36}$ ]]
+    curl -fsS --max-time 8 "$OPENSEARCH_NODE/galilei-ci-restore-active/_doc/$id" | \
+      jq -ecS 'select(.found==true and ._source.visibility=="RESTRICTED")|{_index,_id,_version,_source}' | sha256sum
+  }
+  durations=()
+  for round in 1 2; do
+    [[ "$(ps -o ppid= -p "$search_pid" | tr -d ' ')" == "$BASHPID" ]]
+    verify_single_node
+    if [[ -f "$scans" ]]; then prior_scan="$(scan_hash)"; fi
+    before=$(hash_canary)
+    start=$(date +%s%3N)
+    kill -TERM "$search_pid"
+    stop=0
+    wait "$search_pid" || stop=$?
+    search_pid=
+    [[ "$stop" == 0 || "$stop" == 143 ]]
+    if curl -s --max-time 3 "$OPENSEARCH_NODE/" >/dev/null; then echo 'Expected TEST search to be offline'; exit 1; fi
+    OPENSEARCH_JAVA_OPTS='-Xms768m -Xmx768m' "$os/bin/opensearch" > "$root/opensearch-restart-$round.log" 2>&1 &
+    search_pid=$!
+    curl -fsS --retry 30 --retry-delay 2 --retry-connrefused --max-time 8 "$OPENSEARCH_NODE/" >/dev/null
+    verify_single_node
+    curl -fsS --max-time 65 "$OPENSEARCH_NODE/_cluster/health?wait_for_status=yellow&timeout=60s" | \
+      jq -e '.timed_out==false and .active_primary_shards>0' >/dev/null
+    [[ "$before" == "$(hash_canary)" ]]
+    elapsed=$(( $(date +%s%3N) - start ))
+    if [[ -f "$scans" ]]; then [[ "$prior_scan" == "$(scan_hash)" ]]; fi
+    durations+=("$elapsed")
+    echo "HOSTED_SEARCH_RESTART=PASS round=$round milliseconds=$elapsed"
+  done
+  series="$(printf '%s\n' "${durations[@]}" | jq -s '.')"
+  jq -n --arg sha "$GITHUB_SHA" --argjson series "$series" --argjson scanned "$(test -f "$scans" && echo true || echo false)" \
+    '{sha:$sha,restartMs:($series|max),restartTrialsMs:$series,sameCanary:true,offlineConfirmed:true,scannerIntact:$scanned}' > "$RUNNER_TEMP/galilei-measurements/search-restart.json"
 fi
 exit "$status"

@@ -212,3 +212,12 @@ smoke_rollback_app "$previous"
 smoke_rollback_app "$repo"
 node scripts/dev/hosted-recovery-fixtures.cjs rollback
 echo "HOSTED_APP_ROLLBACK=PASS baseline=$base"
+
+# The restore smoke tests have released both API processes. Only the TEST
+# restore can be restarted here. The worker lease expires by PostgreSQL time.
+[[ "$(sql "$dst" -c "SELECT current_setting('data_directory')")" == "$drill/pgdata" ]]
+node scripts/dev/hosted-scanner-crash.cjs interrupt
+"$pg/pg_ctl" -D "$drill/pgdata" -m fast -w stop
+if "$pg/pg_isready" "${args[@]}" -d "$dst" -t 1 >/dev/null; then exit 1; fi
+"$pg/pg_ctl" -D "$drill/pgdata" -l "$drill/postgres.log" -o "-h 127.0.0.1 -p 55435 -k $drill" -w start
+node scripts/dev/hosted-scanner-crash.cjs recover
