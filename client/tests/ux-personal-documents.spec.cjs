@@ -247,3 +247,37 @@ test('la búsqueda personal descarta resultados acumulados cuando el servidor de
   await expect(page.getByText(/No encontramos documentos con ese texto/)).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Cargar más resultados' })).toHaveCount(0);
 });
+
+test('crear carpeta personal y renombrarla usa el nombre vigente al recargar @personal-preview', async ({ page }) => {
+  await mountPersonalPdf(page, ['DOCUMENTO PERSONAL']);
+  const folders = [];
+  const writes = [];
+  await page.route('**/api/personal/folders**', async route => {
+    const method = route.request().method();
+    if (method === 'GET') return route.fulfill({ json: folders });
+    const body = route.request().postDataJSON();
+    writes.push([method, body]);
+    if (method === 'POST') {
+      folders.push({ id: 'test-root', ...body, visibilityLabel: 'Privado', _count: { documents: 0, children: 0 } });
+    } else {
+      expect(method).toBe('PATCH');
+      expect(route.request().url()).toMatch(/\/personal\/folders\/test-root$/u);
+      folders[0].name = body.name;
+    }
+    await route.fulfill({ status: method === 'POST' ? 201 : 200, json: folders[0] });
+  });
+  await page.goto('/personal');
+  await page.locator('#personal-folder-name').fill('Mesa temporal');
+  await page.getByRole('button', { name: 'Crear', exact: true }).click();
+  await expect.poll(() => writes.length).toBe(1);
+  await page.getByRole('button', { name: 'Renombrar carpeta Mesa temporal', exact: true }).click();
+  await page.locator('#personal-new-name').fill('Recursos de revisión');
+  await page.getByRole('button', { name: 'Renombrar', exact: true }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  expect(writes).toEqual([
+    ['POST', { name: 'Mesa temporal', parentId: null }],
+    ['PATCH', { name: 'Recursos de revisión', expectedName: 'Mesa temporal' }],
+  ]);
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Renombrar carpeta Recursos de revisión' })).toBeVisible();
+});

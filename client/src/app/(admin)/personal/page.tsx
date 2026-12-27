@@ -714,7 +714,7 @@ export default function PersonalDocumentsPage() {
             </ul>
             <form className={styles.inlineForm} onSubmit={createFolder}>
               <Input id="personal-folder-name" label="Nueva carpeta" value={newFolder} onChange={(event) => setNewFolder(event.target.value)} maxLength={100} />
-              <Button variant="secondary" disabled={busy || !newFolder.trim()}>Crear</Button>
+              <Button type="submit" variant="secondary" disabled={busy || !newFolder.trim()}>Crear</Button>
             </form>
           </Card>
 
