@@ -870,8 +870,38 @@ test.describe('connected case file', () => {
           signedIn = true;
         }
         for (const [name, url] of Object.entries(links).slice(start, end)) {
-          await page.goto(url);
-          await page.waitForLoadState('networkidle');
+          const pending = new Set<import('@playwright/test').Request>();
+          const calls = new Map<string, number>();
+          const started = (request: import('@playwright/test').Request) => {
+            const path = new URL(request.url()).pathname;
+            if (!path.startsWith('/api/')) return;
+            pending.add(request);
+            calls.set(path, (calls.get(path) ?? 0) + 1);
+          };
+          const finished = (request: import('@playwright/test').Request) => pending.delete(request);
+          page.on('request', started);
+          page.on('requestfinished', finished);
+          page.on('requestfailed', finished);
+          await test.step('Render ' + name, async () => {
+            await page.goto(url);
+            if (name === 'corpus-detalle') {
+              // PDF.js may retain a worker connection. Require actual raster and
+              // text output, the loaded page count and completion of API calls.
+              const ready = page.getByTestId('pdf-viewer-ready');
+              await expect(ready).toContainText('página 1');
+              await expect(page.locator('canvas').first()).toBeVisible();
+              await expect(page.locator('.react-pdf__Page__textContent')).toContainText('NATIVE PAGE ONE TEXT SOURCE');
+              await expect(page.getByText('de 4',{exact:true})).toBeVisible();
+              await expect.poll(() => pending.size).toBe(0);
+              expect(calls.get('/api' + url.replace('/corpus/', '/corpus/documents/') + '/file')).toBe(1);
+              expect(Math.max(...calls.values())).toBeLessThanOrEqual(2);
+            } else {
+              await page.waitForLoadState('networkidle');
+            }
+          });
+          page.off('request', started);
+          page.off('requestfinished', finished);
+          page.off('requestfailed', finished);
           expect.soft(new URL(page.url()).pathname, name).toBe(url);
           await captureScreen(page, name);
           if (['consulta-detalle', 'sentencia-detalle', 'consulta-ficha'].includes(name)) {
@@ -939,4 +969,66 @@ test('saved search supports a nontechnical owner through rename and canceled del
   await expect(page.getByText('Búsqueda eliminada.')).toBeVisible();
   await expect(row).toHaveCount(0);
   expect((await page.request.get(url)).status()).toBe(404);
+});
+
+test('cancel remaining files and resume the original Sala selection without duplicate documents', async ({page, request}) => {
+  const admin = await apiSession(request, 'admin');
+  const response = await request.post('/api/workspaces', {headers: admin.headers,
+    data:{ code:'UI-RESUME', name:'Sala TEST reanudación', type:'SALA' }});
+  expect(response.status()).toBe(201);
+  const {id} = await response.json() as {id:string};
+  const space = '/api/workspaces/' + id;
+  const batch = 'Contratos de ensayo';
+  const dir = getE2eArtifactPath('input',batch);
+  mkdirSync(dir,{recursive:true});
+  const names = Array.from({length:12},(_,i)=>'Revisión '+String(i+1)+'.txt');
+  for (const name of names) writeFileSync(dir+'/'+name,'Contenido de prueba para el archivo '+name);
+  await login(page,accounts.admin);
+  await page.goto('/spaces/manage?workspaceId='+encodeURIComponent(id));
+  await page.locator('input[webkitdirectory]').setInputFiles(dir);
+  await expect(page.getByText(/12 archivos admitidos/u)).toBeVisible();
+  // Hold the first in-flight transmissions until the user cancels pending work.
+  // Each request still goes to the real service. No responses are substituted.
+  let release!: () => void;
+  const promise = new Promise<void>((resolve) => {release = resolve;});
+  let sent = 0;
+  await page.route('**'+space+'/documents/upload**',async (route)=>{
+    sent++;
+    await promise;
+    await route.continue();
+  });
+  const summary = () => page.waitForResponse((r)=>new URL(r.url()).pathname===space+'/folder-uploads/summary'
+    && r.request().method()==='POST');
+  const first = summary();
+  try {
+    await page.getByRole('button',{name:'Subir carpeta',exact:true}).click();
+    await expect.poll(()=>sent).toBeGreaterThan(0);
+    await expect(page.locator('progress').first()).toBeVisible();
+    await page.getByRole('button',{name:'Cancelar archivos pendientes'}).click();
+  } finally {
+    release();
+  }
+  const stopped = await first;
+  expect(stopped.status()).toBe(201);
+  const partial = stopped.request().postDataJSON() as {addedFiles:number;notSentFiles:number};
+  expect(partial.addedFiles).toBe(sent);
+  expect(partial.notSentFiles).toBeGreaterThan(0);
+  expect(partial.addedFiles+partial.notSentFiles).toBe(names.length);
+  const second = summary();
+  await page.getByRole('button',{name:'Reanudar no enviados'}).click();
+  const resumed = await second;
+  expect(resumed.status()).toBe(201);
+  expect(resumed.request().postDataJSON()).toMatchObject({addedFiles:partial.notSentFiles,duplicateFiles:0,failedFiles:0,notSentFiles:0});
+  expect(sent).toBe(names.length);
+  await expect(page.getByText(/12 archivo\(s\) incorporado\(s\).*0 con error/u)).toBeVisible();
+  await page.reload();
+  const folders = await page.request.get(space+'/folders');
+  expect(folders.status()).toBe(200);
+  const matches = (await folders.json() as {id:string;name:string}[]).filter((row)=>row.name===batch);
+  expect(matches).toHaveLength(1);
+  const docs = await page.request.get(space+'/documents',{params:{folderId:matches[0].id}});
+  expect(docs.status()).toBe(200);
+  const rows = await docs.json() as {documentId:string;document:{file:{filename:string}}}[];
+  expect(rows.map((row)=>row.document.file.filename).sort()).toEqual(names.sort());
+  expect(new Set(rows.map((row)=>row.documentId)).size).toBe(names.length);
 });
