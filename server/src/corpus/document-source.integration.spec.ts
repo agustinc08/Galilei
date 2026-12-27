@@ -1,4 +1,10 @@
 import {
+  claimScan,
+  renewScan,
+  scanWrite,
+  ScanLeaseLost,
+} from './source-scan-lease';
+import {
   mkdtemp,
   mkdir,
   readFile,
@@ -722,6 +728,218 @@ describe('Sprint 15.2 document sources PostgreSQL integration', () => {
       });
     },
     300000,
+  );
+  (enabled ? it : it.skip)(
+    'fences a suspended scanner, renews while active and commits with one owner across PostgreSQL clients',
+    async () => {
+      const root = await mkdtemp(path.join(os.tmpdir(), 'galilei-lease-'));
+      tempRoots.push(root);
+      const source = await sources.create(workspaceA.id, adminA, {
+        name: 'TEST contención',
+        path: root,
+      });
+      const sourceId = source.id,
+        workspaceId = workspaceA.id;
+      const filename = path.join(root, 'Control.txt');
+      await writeFile(filename, 'Primera versión para interrupción de prueba.');
+      function latch() {
+        let resolve!: () => void;
+        const promise = new Promise<void>((done) => {
+          resolve = done;
+        });
+        return { resolve, promise };
+      }
+      const release = latch(),
+        entered = latch();
+      let visits = 0;
+      class Suspended extends LocalFixtureScanner {
+        override async hash(
+          ...args: Parameters<DocumentSourceScanner['hash']>
+        ) {
+          visits++;
+          const digest = await super.hash(...args);
+          entered.resolve();
+          await release.promise;
+          return digest;
+        }
+      }
+      const clients = [
+        new PrismaService(),
+        new PrismaService(),
+        new PrismaService(),
+      ];
+      const instances = clients.map(
+        (db, i) =>
+          new DocumentSourceService(
+            db,
+            new WorkspaceDocumentService(
+              db,
+              {} as never,
+              new CorpusDocumentAccessService(db),
+              new LocalDocumentStorageAdapter(testStorage),
+            ),
+            i === 2 ? new LocalFixtureScanner() : new Suspended(),
+          ),
+      );
+      const queue = () =>
+        prisma.sourceScanRun.create({
+          data: {
+            sourceId,
+            activeLockSourceId: sourceId,
+            requestedById: adminA.id,
+          },
+        });
+      const current = (id: string) =>
+        prisma.sourceScanRun.findUniqueOrThrow({ where: { id } });
+      const claim = (instance: DocumentSourceService, id: string) =>
+        instance.executeScan(id, sourceId, workspaceId, adminA.id);
+      const expire = (id: string) =>
+        prisma.sourceScanRun.update({
+          where: { id },
+          data: { leaseExpiresAt: new Date(0) },
+        });
+      const until = async (
+        id: string,
+        predicate: (r: Awaited<ReturnType<typeof current>>) => boolean,
+      ) => {
+        for (let tries = 0; tries < 450; tries++) {
+          const row = await current(id);
+          if (predicate(row)) return row;
+          await new Promise((resolve) => setTimeout(resolve, 50));
+        }
+        throw new Error('SCAN_TEST_TIMEOUT');
+      };
+      try {
+        const first = await queue();
+        await Promise.all(
+          instances.slice(0, 2).map((api) => api.onModuleInit()),
+        );
+        await entered.promise;
+        const active = await current(first.id);
+        expect(active).toMatchObject({ status: 'RUNNING', attempt: 1 });
+        await claim(instances[2], first.id);
+        expect(visits).toBe(1);
+        await expect(
+          instances[2].scan(workspaceId, sourceId, adminA),
+        ).rejects.toMatchObject({ status: 409 });
+        const renewed = await until(
+          first.id,
+          (r) =>
+            !!r.leaseExpiresAt &&
+            r.leaseExpiresAt.getTime() > active.leaseExpiresAt!.getTime(),
+        );
+        expect(renewed.leaseToken).toBe(active.leaseToken);
+        await writeFile(
+          filename,
+          'Documento nuevo con frase de control sincronizacionprivada.',
+        );
+        await expire(first.id);
+        await instances[2].onModuleInit();
+        const finished = await until(first.id, (r) => r.status === 'COMPLETED');
+        expect(finished).toMatchObject({
+          attempt: 2,
+          activeLockSourceId: null,
+          leaseToken: null,
+          leaseExpiresAt: null,
+          newCount: 1,
+        });
+        const stale = {
+          runId: first.id,
+          sourceId,
+          workspaceId,
+          requestedById: adminA.id,
+          attempt: active.attempt,
+          leaseToken: active.leaseToken!,
+        };
+        expect(await renewScan(prisma, stale)).toBe(false);
+        await expect(
+          scanWrite(prisma, stale, (tx) =>
+            tx.sourceFile.updateMany({
+              where: { sourceId },
+              data: { status: 'MISSING' },
+            }),
+          ),
+        ).rejects.toBeInstanceOf(ScanLeaseLost);
+        release.resolve();
+        const rows = await prisma.sourceFile.findMany({ where: { sourceId } });
+        expect(rows).toHaveLength(1);
+        const docId = rows[0].documentId!;
+        const file = await workspaceDocuments.file(workspaceId, docId, viewerA);
+        expect(file.content).toEqual(await readFile(filename));
+        await expect(
+          workspaceDocuments.file(workspaceB.id, docId, adminB),
+        ).rejects.toMatchObject({ status: 404 });
+        const again = await queue();
+        await Promise.all(instances.map((api) => claim(api, again.id)));
+        expect(await current(again.id)).toMatchObject({
+          status: 'COMPLETED',
+          attempt: 1,
+          unchangedCount: 1,
+          hashCount: 0,
+        });
+        expect(
+          await prisma.workspaceDocument.count({
+            where: { workspaceId, documentId: docId },
+          }),
+        ).toBe(1);
+        expect(
+          await prisma.corpusExtraction.count({ where: { documentId: docId } }),
+        ).toBe(1);
+        expect(
+          await prisma.sourceFile.findMany({ where: { sourceId } }),
+        ).toMatchObject([{ documentId: docId, status: 'UNCHANGED' }]);
+        expect(await current(first.id)).toEqual(finished);
+
+        const interrupted = await queue();
+        const request = {
+          runId: interrupted.id,
+          sourceId,
+          workspaceId,
+          requestedById: adminA.id,
+        };
+        const crashed = await claimScan(clients[0], request);
+        expect(crashed).not.toBeNull();
+        await clients[0].$disconnect();
+        await expire(interrupted.id);
+        await claim(instances[2], interrupted.id);
+        expect(await current(interrupted.id)).toMatchObject({
+          attempt: 2,
+          status: 'COMPLETED',
+          newCount: 0,
+        });
+        const cancel = await queue();
+        const owner = await claimScan(clients[1], {
+          ...request,
+          runId: cancel.id,
+        });
+        await sources.update(workspaceId, sourceId, adminA, { enabled: false });
+        expect(await renewScan(prisma, owner!)).toBe(false);
+        expect(await current(cancel.id)).toMatchObject({
+          status: 'FAILED',
+          activeLockSourceId: null,
+        });
+        await sources.update(workspaceId, sourceId, adminA, { enabled: true });
+        const retry = await runScan(
+          sources,
+          prisma,
+          workspaceId,
+          sourceId,
+          adminA,
+        );
+        expect(retry).toMatchObject({ status: 'COMPLETED', unchangedCount: 1 });
+        expect(
+          await prisma.corpusExtraction.count({ where: { documentId: docId } }),
+        ).toBe(1);
+        console.log(
+          'HOSTED_SCAN_LEASE=PASS starters=2 competing=3 heartbeat=true expired=true stale=denied crash=claimed cancel=true retry=true documents=1 extractions=1',
+        );
+      } finally {
+        release.resolve();
+        for (const instance of instances) instance.onModuleDestroy();
+        await Promise.all(clients.map((client) => client.$disconnect()));
+      }
+    },
+    60000,
   );
 });
 
