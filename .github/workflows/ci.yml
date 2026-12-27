@@ -75,7 +75,7 @@ jobs:
 
   server:
     name: Server validation
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v6
       - uses: pnpm/action-setup@v6.1.1
@@ -109,6 +109,19 @@ jobs:
         with:
           name: galilei-recognition
           path: ${{ runner.temp }}/galilei-recognition/*.json
+          if-no-files-found: error
+
+      - name: Verify memory, latency, duration, coverage and queue acceptance checks
+        run: node server/scripts/dev/test-soak-verifier.cjs
+      - name: Exercise sustained activity on a separate ephemeral TEST stack
+        if: github.ref == 'refs/heads/feature/galilei-final-stability-certification'
+        run: bash server/scripts/dev/hosted-test-services.sh pilot
+      - name: Save synthetic session and idle measurements
+        if: ${{ !cancelled() && github.ref == 'refs/heads/feature/galilei-final-stability-certification' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: galilei-soak
+          path: ${{ runner.temp }}/galilei-soak/trial.json
           if-no-files-found: error
 
   dependency-audit:

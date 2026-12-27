@@ -1,6 +1,13 @@
 #!/usr/bin/env bash
 set -euo pipefail
 [[ "${GITHUB_ACTIONS:-}" == true && "${RUNNER_ENVIRONMENT:-}" == github-hosted ]]
+if [[ "$#" -gt 0 ]]; then
+  [[ "$#" == 1 && ( "$1" == pilot || "$1" == soak ) ]]
+  [[ "$GITHUB_REF" == refs/heads/feature/galilei-final-stability-certification ]]
+  export GALILEI_TEST_PROFILE="$1"
+else
+  unset GALILEI_TEST_PROFILE
+fi
 root="$(mktemp -d "${RUNNER_TEMP:?}/galilei-test.XXXXXXXX")"
 pg=/usr/lib/postgresql/16/bin
 db_pid_file="$root/pgdata/postmaster.pid"

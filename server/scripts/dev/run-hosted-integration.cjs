@@ -38,6 +38,22 @@ async function main() {
   const run = (file, args) => execFileSync(process.execPath, [file, ...args], { stdio: 'inherit', env });
   run('node_modules/prisma/build/index.js', ['migrate', 'deploy']);
   run('scripts/dev/hosted-test-seed.cjs', []);
+  if (env.GALILEI_TEST_PROFILE) {
+    if (!['pilot','soak'].includes(env.GALILEI_TEST_PROFILE) ||
+        env.GITHUB_REF !== 'refs/heads/feature/galilei-final-stability-certification') throw new Error('Hosted profile mismatch');
+    const fixture=new Client({ connectionString: env.DATABASE_URL });
+    await fixture.connect();
+    try {
+      await fixture.query(`INSERT INTO "CorpusDocument" (id,title,"searchText",visibility,status,"updatedAt")
+        VALUES ('soak-control','Test controljudicial','controljudicial responsabilidad civil','PUBLIC','INDEXED',CURRENT_TIMESTAMP)`);
+    } finally { await fixture.end(); }
+    run('scripts/dev/hosted-search-rebuild.cjs', []);
+    Object.assign(env,{JWT_EXPIRES_IN:'10m', OCR_ENABLED:'true', BJC_OCR_QUEUE_NAME:'hosted-soak',
+      FRONTEND_URL:'http://127.0.0.1:4619', BJC_API_BIND_HOST:'127.0.0.1',
+      BJC_DOCUMENT_UPLOAD_BATCH_MIB:'1',API_RATE_LIMIT_DOWNLOAD_MAX:'8', API_RATE_LIMIT_AUTH_MAX:'60'});
+    run('scripts/dev/hosted-soak.cjs', []);
+    return;
+  }
   run('scripts/dev/hosted-search-rebuild.cjs', []);
   // Snapshot the clean seed before the volume tests enqueue thousands of changes.
   // The browser must see a fresh queue, storage and alias, as a normal TEST user would.

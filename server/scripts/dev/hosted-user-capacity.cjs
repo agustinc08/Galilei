@@ -70,7 +70,7 @@ module.exports = async function measureSessions({ server, tokens, root, authStar
     const sample = async () => {
       const row = (await db.query(`SELECT
         (SELECT count(*)::int FROM pg_stat_activity WHERE datname = current_database()) AS connections,
-        (SELECT count(*)::int FROM "WorkspaceOcrJob" WHERE status IN ('PENDING','PROCESSING')) AS pending,
+        (SELECT count(*)::int FROM "WorkspaceOcrJob" WHERE status IN ('PENDING','RUNNING')) AS pending,
         (SELECT coalesce(round(extract(epoch FROM max(now()-"createdAt"))),0)::int FROM "WorkspaceOcrJob" WHERE status='PENDING') AS oldest,
         deadlocks, temp_bytes FROM pg_stat_database WHERE datname=current_database()`)).rows[0];
       const { body } = await search.nodes.stats({ metric: 'jvm,process,fs' });
