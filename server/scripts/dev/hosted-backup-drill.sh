@@ -38,7 +38,16 @@ SQL
 export OCR_ENABLED=true BJC_OCR_QUEUE_NAME=hosted-restore
 node scripts/dev/hosted-search-rebuild.cjs backup-fixtures
 node scripts/dev/hosted-recovery-fixtures.cjs seed
+manifest() {
+  sql "$1" -q -f scripts/dev/hosted-table-manifest.sql
+}
+manifest "$src" > "$drill/before.tsv"
+for table in Usuario CorpusDocument CorpusDocumentFile WorkspaceMembership WorkspaceFolder WorkspaceFolderGrant WorkspaceOcrJob; do
+  grep -Eq "^$table[|][1-9][0-9]*[|][0-9a-f]{64}$" "$drill/before.tsv"
+done
 started=$SECONDS
+now_ms() { date +%s%3N; }
+start_ms=$(now_ms)
 "$pg/pg_dump" "${args[@]}" -Fc --no-owner --no-acl -f "$drill/database.dump" "$src"
 tar -C "$root/storage" -cf "$drill/storage.tar" .
 (cd "$drill" && sha256sum database.dump storage.tar > backup.sha256 && sha256sum -c backup.sha256)
@@ -50,11 +59,21 @@ tar -C "$drill/restored-storage" -xf "$drill/storage.tar"
 "$pg/initdb" -D "$drill/pgdata" -U bjc_dev -A scram-sha-256 --pwfile="$drill/pg-password" --encoding=UTF8 >/dev/null
 rm -- "$drill/pg-password"
 # Reuse the port allowed by both builds after stopping the checked source cluster.
+# An explicit post-snapshot row demonstrates the recovery point without changing the archive.
+sql "$src" -c "CREATE TABLE hosted_after_backup AS SELECT 1 AS marker" >/dev/null
+outage_ms=$(now_ms)
 "$pg/pg_ctl" -D "$root/pgdata" -m fast -w stop
+if "$pg/pg_isready" "${args[@]}" -d "$src" -t 1 >/dev/null; then
+  echo 'Expected original TEST cluster to be unavailable'; exit 1
+fi
 "$pg/pg_ctl" -D "$drill/pgdata" -l "$drill/postgres.log" -o "-h 127.0.0.1 -p 55435 -k $drill" -w start
 [[ "$(sql postgres -c "SELECT current_setting('data_directory')")" == "$drill/pgdata" ]]
 "$pg/createdb" "${args[@]}" "$dst"
 "$pg/pg_restore" "${args[@]}" --exit-on-error --no-owner --no-acl -d "$dst" "$drill/database.dump"
+manifest "$dst" > "$drill/after.tsv"
+cmp --silent "$drill/before.tsv" "$drill/after.tsv"
+[[ -z "$(sql "$dst" -c "SELECT to_regclass('public.hosted_after_backup')")" ]]
+restored_ms=$(now_ms)
 [[ "$(sql "$dst" -c 'SELECT f.sha256 FROM hosted_backup_fixture h JOIN "CorpusDocumentFile" f ON f."documentId"=h.id AND f.sha256=h.checksum')" == "$(sha256sum "$drill/restored-storage/$storage_key" | cut -d ' ' -f1)" ]]
 if sql "$dst" -c "INSERT INTO hosted_backup_fixture VALUES ('missing','invalid')" >/dev/null 2>&1; then
   echo 'Restored foreign key was not enforced'; exit 1
@@ -66,6 +85,14 @@ after="$(curl -fsS "$OPENSEARCH_NODE/galilei-ci-restore-active/_doc/hosted-backu
 export DATABASE_URL="$restore_url" BJC_CORPUS_STORAGE_PATH="$drill/restored-storage"
 export OPENSEARCH_INDEX_ALIAS=galilei-ci-restore-active OPENSEARCH_INDEX_PREFIX=galilei-ci-restore
 node scripts/dev/hosted-recovery-fixtures.cjs restored
+end_ms=$(now_ms)
+jq -n --arg sha "$GITHUB_SHA" --argjson totalMs "$((end_ms - start_ms))" \
+  --argjson dumpBytes "$(stat -c%s "$drill/database.dump")" --argjson archiveBytes "$(stat -c%s "$drill/storage.tar")" \
+  --argjson offlineToDbMs "$((restored_ms - outage_ms))" --argjson offlineToVerifiedMs "$((end_ms - outage_ms))" \
+  --rawfile counts <(cut -d'|' -f1,2 "$drill/after.tsv") \
+  '{sha:$sha, totalMs:$totalMs, offlineToDbMs:$offlineToDbMs, offlineToVerifiedMs:$offlineToVerifiedMs,
+    dumpBytes:$dumpBytes, archiveBytes:$archiveBytes, tables:($counts|split("\n")|map(select(length>0)|split("|")|{key:.[0],value:(.[1]|tonumber)})|from_entries),
+    rowDigestsEqual:true, afterSnapshotAbsent:true}' > "${RUNNER_TEMP:?}/galilei-measurements/recovery.json"
 echo "HOSTED_FULL_RESTORE=PASS independent_postgres=true elapsed_seconds=$((SECONDS - started))"
 
 base=264f1479f7bd147fcab82a6cfbe0b042e25046b1
