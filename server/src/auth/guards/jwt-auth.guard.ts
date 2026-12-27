@@ -3,7 +3,7 @@ import { Reflector } from '@nestjs/core';
 import { AuthGuard } from '@nestjs/passport';
 import { ExtractJwt } from 'passport-jwt';
 import { IS_PUBLIC_KEY } from '../constants';
-import type { Request } from 'express';
+import type { Request, Response } from 'express';
 import { assertBrowserOrigin, browserSessionToken } from '../browser-session';
 const readBearerToken = ExtractJwt.fromAuthHeaderAsBearerToken();
 
@@ -22,7 +22,11 @@ export class JwtAuthGuard extends AuthGuard('jwt') {
     if (isPublic) {
       return true;
     }
-    const request = context.switchToHttp().getRequest<Request>();
+    const http = context.switchToHttp();
+    http
+      .getResponse<Response>()
+      .setHeader('Cache-Control', 'private, no-store');
+    const request = http.getRequest<Request>();
     if (
       !readBearerToken(request) &&
       browserSessionToken(request) &&

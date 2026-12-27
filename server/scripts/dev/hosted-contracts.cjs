@@ -91,6 +91,7 @@ async function main() {
         console.error('CONTRACT_STATUS', key, role ?? 'anonymous', opts.test ?? '', status, res.status);
         throw new Error('Unexpected HTTP status');
       }
+      if (!route.public) assert.match(res.headers['cache-control'] ?? '', /\bno-store\b/u);
       if (opts.check) await opts.check(res);
       const permission = opts.deny ? 'DENY' : !route.public && status < 300 && role ? 'ALLOW' : null;
       const entry = {
