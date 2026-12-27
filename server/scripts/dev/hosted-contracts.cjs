@@ -6,9 +6,6 @@ const path = require('node:path');
 const { randomUUID } = require('node:crypto');
 const { Client } = require('pg');
 const request = require('supertest');
-const { NestFactory } = require('@nestjs/core');
-const { ValidationPipe } = require('@nestjs/common');
-
 async function main() {
   const env = process.env;
   assert.equal(env.RUNNER_ENVIRONMENT, 'github-hosted');
@@ -29,12 +26,7 @@ async function main() {
   } finally {
     await db.end();
   }
-  const { createApplicationAfterPreflight } = require('../../dist/src/config/runtime-bootstrap');
-  const { AppModule } = require('../../dist/src/app.module');
-  const { SafeExceptionFilter } = require('../../dist/src/safe-exception.filter');
-  const { LocalApiRateLimiter } = require('../../dist/src/rate-limit.middleware');
-  const { application: app } = await createApplicationAfterPreflight(env,
-    () => NestFactory.create(AppModule, { logger: ['error'] }));
+  const app = await require('./hosted-test-app.cjs')();
   const read = (file) => JSON.parse(fs.readFileSync(path.join(root, file), 'utf8'));
   const { routes } = read('http-route-catalog.json');
   const catalog = new Map(routes.map((r) => [r.method + ' ' + r.url, r]));
@@ -48,14 +40,6 @@ async function main() {
   const failures = [];
   let attempts = 0;
   try {
-    const limiter = new LocalApiRateLimiter();
-    app.set('json replacer',require('../../dist/src/http-json-value').httpJsonValue);
-    app.use(limiter.middleware());
-    app.useGlobalInterceptors(limiter.authenticated());
-    app.useGlobalFilters(new SafeExceptionFilter());
-    app.useGlobalPipes(new ValidationPipe({ whitelist: true, transform: true, forbidNonWhitelisted: true }));
-    app.setGlobalPrefix('api');
-    await app.listen(0, '127.0.0.1');
     const server = app.getHttpServer();
     const paths = app.getHttpAdapter().getInstance().router.stack.flatMap(({ route }) => {
       if (!route || !route.path.startsWith('/api/')) return [];
