@@ -29,6 +29,7 @@ export class OllamaService {
         { method: 'GET' },
         4001,
       );
+      await response.body?.cancel();
       if (!response.ok) {
         return {
           ok: false,
@@ -53,7 +54,7 @@ export class OllamaService {
         generationModel: this.generationModel,
         embeddingModel: this.embeddingModel,
         message:
-          'No se pudo conectar con Ollama. Verificá que esté corriendo en http://localhost:11434.',
+          'No se pudo conectar con Ollama. Volvé a intentarlo más tarde.',
       };
     }
   }
@@ -77,13 +78,21 @@ export class OllamaService {
     });
 
     if (!response.ok) {
+      await response.body?.cancel();
       throw new ServiceUnavailableException(
         `Ollama no pudo generar la reseña. Código: ${response.status}.`,
       );
     }
 
-    const payload = (await response.json()) as GenerateResponse;
-    return payload.response?.trim() ?? '';
+    const payload = await this.readJson<GenerateResponse>(response);
+    const draft =
+      typeof payload?.response === 'string' ? payload.response.trim() : '';
+    if (!draft) {
+      throw new ServiceUnavailableException(
+        'No se obtuvo una reseña. Volvé a intentarlo más tarde.',
+      );
+    }
+    return draft;
   }
 
   async embeddings(text: string): Promise<number[]> {
@@ -108,14 +117,19 @@ export class OllamaService {
     });
 
     if (!response.ok) {
+      await response.body?.cancel();
       throw new ServiceUnavailableException(
         `Ollama no pudo generar embeddings. Codigo: ${response.status}.`,
       );
     }
 
-    const payload = (await response.json()) as EmbeddingResponse;
-    const embedding = payload.embedding ?? payload.embeddings?.[0] ?? [];
-    if (!Array.isArray(embedding) || embedding.length === 0) {
+    const payload = await this.readJson<EmbeddingResponse>(response);
+    const embedding = payload?.embedding ?? payload?.embeddings?.[0] ?? [];
+    if (
+      !Array.isArray(embedding) ||
+      embedding.length === 0 ||
+      !embedding.every(Number.isFinite)
+    ) {
       throw new ServiceUnavailableException(
         'Ollama no devolvio un embedding valido.',
       );
@@ -129,21 +143,26 @@ export class OllamaService {
     init: RequestInit,
     timeoutMs: number,
   ) {
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), timeoutMs);
+    // Keep the deadline active while reading the body, even after receipt of headers.
+    return fetch(`${this.baseUrl}${path}`, {
+      ...init,
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+  }
+
+  private async readJson<T>(response: Response): Promise<T> {
     try {
-      return await fetch(`${this.baseUrl}${path}`, {
-        ...init,
-        signal: controller.signal,
-      });
-    } finally {
-      clearTimeout(timeout);
+      return (await response.json()) as T;
+    } catch {
+      throw new ServiceUnavailableException(
+        'La respuesta del modelo está incompleta. Volvé a intentarlo más tarde.',
+      );
     }
   }
 
   private ollamaUnavailable(action: string) {
     return new ServiceUnavailableException(
-      `No se pudo conectar con Ollama para ${action}. Verificá que esté corriendo en http://localhost:11434.`,
+      `No se pudo conectar con Ollama para ${action}. Volvé a intentarlo más tarde.`,
     );
   }
 }
