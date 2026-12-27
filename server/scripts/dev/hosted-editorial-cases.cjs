@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const { Client } = require('pg');
 const { readFileSync } = require('node:fs');
 
-module.exports = async function editorial({ run, get, post, patch, remove, call }) {
+module.exports = async function editorial({ run, get, post, patch, remove, call, identities, catalog }) {
   const admin = 'ADMIN';
   const reader = 'LECTOR';
   const base = 'sentencias/{id}';
@@ -113,15 +113,21 @@ module.exports = async function editorial({ run, get, post, patch, remove, call 
   });
   await run('favorite', async () => {
     const route = 'favoritos/{sentenciaId}';
-    await post(route, admin, {}, { sentenciaId: id });
-    await remove(route, admin, { sentenciaId: id });
+    for (const actor of [admin, 'OPERADOR']) {
+      await post(route, actor, {}, { sentenciaId: id });
+      await remove(route, actor, { sentenciaId: id });
+    }
   });
   await run('number lookup', () => get('sentencias/por-numero/{numeroSentencia}', admin,
     { params: { numeroSentencia: number } }));
   for (const suffix of ['', '/cita', '/citas', '/completa', '/documento', '/estructura', '/exportar-ficha',
     '/ficha', '/posibles-duplicados', '/referencias-doctrinarias', '/referencias-jurisprudenciales',
     '/referencias-normativas', '/resena', '/resumen', '/similares', '/timeline']) {
-    await run('internal ' + suffix, () => get(base + suffix, admin, { params, state: 'published' }));
+    const route = catalog.get('GET /api/' + base + suffix);
+    for (const actor of identities.keys()) {
+      if (route.roles.length && !route.roles.includes('ROLES.' + actor)) continue;
+      await run('internal ' + suffix + ' ' + actor, () => get(base + suffix, actor, { params, state: 'published' }));
+    }
   }
   for (const suffix of ['', '/cita', '/citas', '/coincidencias', '/documento', '/estructura', '/ficha',
     '/mismo-expediente', '/pdf', '/relacionados', '/relaciones-verificadas']) {
@@ -211,6 +217,7 @@ module.exports = async function editorial({ run, get, post, patch, remove, call 
     await remove(route + '/items/{itemId}', reader, { ...scope, itemId: item.id });
     await remove(route, reader, scope);
   });
+  await require('./hosted-role-cases.cjs')({ identities, run, get, post, patch, call, id, slugs });
   await run('withdrawal', async () => {
     await patch(base + '/despublicar', admin, {}, params);
     await call('GET /api/' + publicBase, null, 404, { params: { slug: slugs[0] }, state: 'withdrawn' });

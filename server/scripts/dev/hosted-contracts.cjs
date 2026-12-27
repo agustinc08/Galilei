@@ -161,11 +161,18 @@ async function main() {
         'sentencias/buscar': { query: 'daños' }, 'sumarios/buscar': { query: 'daños' },
         'personal/search': { q: 'daños' }, 'personal/search/names': { q: 'daños' },
       }[url] ?? (url.includes('busqueda/sugerencias') ? { q: 'daño' } : undefined);
-      await run('read ' + key, () => get(url, actor, { query, check: (res) => {
+      const readRoles = route.public ? [actor] : Object.keys(roleKeys).filter((role) =>
+        !route.roles.length || route.roles.includes('ROLES.' + role));
+      for (const readRole of readRoles) {
+        await run('read ' + key + ' ' + readRole, () => get(url, readRole, { query,
+          membership: url.startsWith('personal/') || url.startsWith('research/') ? 'owner' : undefined,
+          check: (res) => {
         if (url === 'ia/health') assert.deepEqual(Object.keys(res.body).sort(), ['message', 'ok']);
         if (url === 'usuarios') assert.ok(res.body.data.every((user) => !('passwordHash' in user)));
         if (url === 'public/busqueda') assert.ok(Array.isArray(res.body.federated.results));
+        if (url === 'auth/me') assert.equal(res.body.id, identities.get(readRole));
       } }));
+      }
     }
     await run('own comparison notes', async () => {
       await get('research/comparisons/notes', reader, { query: { slugs: 'test-uno,test-dos' } });
@@ -181,8 +188,10 @@ async function main() {
     await run('catalogs', async () => {
       for (const name of ['salas', 'tipos-fallo', 'tribunales-origen']) {
         const url = 'catalogos/' + name;
-        const { data } = await post(url, admin, { nombre: 'Sintético ' + name });
-        await patch(url + '/{id}', admin, { nombre: 'TEST ' + name }, { id: data.id });
+        for (const actor of [admin, 'OPERADOR']) {
+          const { data } = await post(url, actor, { nombre: 'Sintético ' + name + ' ' + actor });
+          await patch(url + '/{id}', actor, { nombre: 'TEST ' + name + ' ' + actor }, { id: data.id });
+        }
       }
     });
     await run('user lifecycle', async () => {
@@ -313,14 +322,16 @@ async function main() {
       run, get, post, patch, call, server, tokens, identities,
     }));
     await run('editorial workflow', () => require('./hosted-editorial-cases.cjs')({
-      run, get, post, patch, remove, call,
+      run, get, post, patch, remove, call, identities, catalog,
     }));
     await run('capacity fixture', () => require('./hosted-user-capacity.cjs')({ server, tokens, root }));
     await run('retention dry run', () => require('./hosted-ops-snapshot.cjs')(root));
-    await run('logout', async () => {
-      await post('auth/logout', admin, {});
-      await call('GET /api/auth/me', admin, 401, { deny: true, state: 'logged out' });
-    });
+    for (const role of identities.keys()) {
+      await run('logout ' + role, async () => {
+        await post('auth/logout', role, {}, {}, { membership: 'self', state: 'active' });
+        await call('GET /api/auth/me', role, 401, { deny: true, state: 'logged out' });
+      });
+    }
     console.log('HOSTED_CONTRACTS', JSON.stringify({ attempts, failures: failures.length }));
     if (failures.length) process.exitCode = 1;
   } finally {
