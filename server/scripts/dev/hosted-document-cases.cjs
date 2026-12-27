@@ -1,0 +1,179 @@
+'use strict';
+const assert = require('node:assert/strict');
+const { createHash } = require('node:crypto');
+const fs = require('node:fs');
+const path = require('node:path');
+const { Client } = require('pg');
+const request = require('supertest');
+
+const digest = (bytes) => createHash('sha256').update(bytes).digest('hex');
+const admin = 'ADMIN';
+const reader = 'LECTOR';
+const workspace = 'workspaces/{workspaceId}';
+const folders = workspace + '/folders';
+const uploads = workspace + '/documents/upload';
+const current = workspace + '/documents/{id}';
+const reason = 'Fin del ensayo sintético';
+const entry = (name, bytes) => ({ name, bytes: Buffer.from(bytes) });
+const attach = (files) => (req) => {
+  for (const { name, bytes } of files) req.attach('files', bytes, name);
+};
+
+module.exports = async function documents({ run, get, post, patch, call, server, tokens, identities }) {
+  const out = path.join(process.env.RUNNER_TEMP, 'galilei-measurements');
+  fs.mkdirSync(out, { recursive: true });
+  const save = (name, data) => fs.writeFileSync(path.join(out, name + '.json'),
+    JSON.stringify({ sha: process.env.GITHUB_SHA, data }, null, 2));
+  const { id: workspaceId } = await post('workspaces', admin, { name: 'Sala TEST A', type: 'SALA', code: 'AUDIT-TEST-A' });
+  const { id: salaB } = await post('workspaces', admin, { name: 'Sala TEST B', type: 'SALA', code: 'AUDIT-TEST-B' });
+  const params = { workspaceId };
+  const member = (scope, role, active = true) => post(workspace + '/members', admin,
+    { userId: identities.get(reader), role, active }, { workspaceId: scope });
+  const folder = (name, parentId) => post(folders, admin, { name, parentId }, params);
+  const { id: root } = await folder('Expedientes');
+  await folder('2025', root);
+  const { id: year } = await folder('2026', root);
+  const { id: folderId } = await folder('Daños y perjuicios', year);
+  const { id: contracts } = await folder('Contratos', year);
+  for (const name of ['Familia', 'Responsabilidad civil']) await folder(name, year);
+  for (const name of ['Sentencias', 'Jurisprudencia', 'Modelos', 'Resoluciones', 'Doctrina', 'Documentación de trabajo'])
+    await folder(name);
+  await member(salaB, 'EDITOR');
+  await run('duplicate folder transaction', async () => {
+    for (const url of ['/api/personal/folders', '/api/workspaces/' + workspaceId + '/folders']) {
+      const responses = await Promise.all([1, 2].map(() => request(server).post(url)
+        .set('Authorization', 'Bearer ' + tokens.get(admin)).send({ name: 'Concurrencia TEST' }).timeout(10000)));
+      assert.deepEqual(responses.map((r) => r.status).sort(), [201, 400]);
+    }
+    console.log('HOSTED_FOLDER_RACE=PASS personal=1/2 workspace=1/2');
+  });
+  await run('workspace lifecycle', async () => {
+    const active = 'workspaces/admin/{workspaceId}/active';
+    await patch(active, admin, { active: false }, { workspaceId: salaB });
+    await call('GET /api/' + folders, reader, 404,
+      { params: { workspaceId: salaB }, state: 'inactive', membership: 'EDITOR', deny: true });
+    await patch(active, admin, { active: true }, { workspaceId: salaB });
+    await get(folders, reader, { params: { workspaceId: salaB }, membership: 'EDITOR', state: 'active' });
+    for (const name of ['member-candidates', 'membership-candidates', 'members', 'activity', 'sources', 'search/sources'])
+      await get(workspace + '/' + name, admin, { params, membership: 'ADMIN', query: { q: 'reader' } });
+  });
+  await run('folder rules', async () => {
+    const item = folders + '/{folderId}';
+    const { id } = await folder('Temporal');
+    const scope = { workspaceId, folderId: id };
+    await call('PATCH /api/' + item, admin, 400, { params: scope, body: { name: '..' } });
+    await patch(item, admin, { name: 'Renombrada' }, scope);
+    await get(item + '/access', admin, { params: scope, membership: 'ADMIN' });
+    await call('DELETE /api/' + item, admin, 400, { params: scope, body: { reason: 'x' } });
+    await call('DELETE /api/' + item, admin, 200, { params: scope, body: { reason } });
+    await call('POST /api/' + folders, admin, 400, { params, body: { name: 'Expedientes' } });
+    await call('POST /api/personal/folders', admin, 400, { body: { name: 'a\u0000b' } });
+    await call('GET /api/' + workspace + '/documents', admin, 400, { params, query: { page: '0' } });
+    await call('GET /api/' + workspace + '/search', admin, 400, { params, query: { q: 'texto', page: '-1' } });
+  });
+  await run('personal files', async () => {
+    const { id: own } = await post('personal/folders', reader, { name: 'Trabajo privado' });
+    await patch('personal/folders/{id}', reader, { name: 'Carpeta de trabajo' }, { id: own });
+    const file = entry('Peña — TEST.txt', 'Archivo privado de prueba sinteticopersonal para revisión');
+    const uploaded = await post('personal/documents/upload', reader, undefined, {}, {
+      query: { folderId: own }, multipart: attach([file]),
+      check: (r) => assert.ok(r.body.results[0].documentId),
+    });
+    const { documentId: id } = uploaded.results[0];
+    const base = 'personal/documents/{id}';
+    for (const suffix of ['', '/matches', '/structure']) {
+      const opts = { params: { id }, query: { q: 'sinteticopersonal' } };
+      await get(base + suffix, reader, { ...opts, membership: 'owner', state: 'private' });
+      await call('GET /api/' + base + suffix, admin, 404, { ...opts, membership: 'non-owner', state: 'private', deny: true });
+    }
+    await call('DELETE /api/' + base, reader, 400, { params: { id }, body: {} });
+    await call('DELETE /api/' + base, reader, 200, { params: { id }, body: { reason } });
+    await call('GET /api/' + base, reader, 404, { params: { id }, state: 'deleted' });
+    await post('personal/documents/folder-upload', reader, undefined, {}, {
+      query: { folderId: own }, multipart: (req) => req.attach('files', 'src/corpus/fixtures/sprint154a1-hybrid.pdf'),
+      check: (r) => assert.ok(r.body.results[0].documentId),
+    });
+  });
+
+  const upload = (files, check) => post(uploads, admin, undefined, params, {
+    query: { folderId }, multipart: attach(files), check, membership: 'ADMIN', state: 'shared',
+  });
+  const file = entry('Año 2026 resolución TEST.txt', 'Decisión de prueba sobre responsabilidad civil sinteticofraseqa.');
+  const check = (r) => assert.ok(r.body.results.every((item) => item.documentId && item.status !== 'ERROR'));
+  const { results: [{ documentId: id }] } = await upload([file], check);
+  const resource = { workspaceId, id };
+  const query = { q: 'sinteticofraseqa' };
+  const deny = async (membership) => {
+    for (const suffix of ['', '/file', '/matches', '/structure'])
+      await call('GET /api/' + current + suffix, reader, 404,
+        { params: resource, query, membership, state: 'shared', deny: true });
+    for (const suffix of ['/search', '/search/names', '/folders', '/documents', '/search/sources'])
+      await call('GET /api/' + workspace + suffix, reader, 404,
+        { params, query, membership, state: 'shared', deny: true });
+  };
+  await run('other Sala', () => deny('other Sala'));
+  await member(workspaceId, 'VIEWER');
+  await run('viewer', async () => {
+    for (const suffix of ['', '/matches', '/structure'])
+      await get(current + suffix, reader, { params: resource, query, membership: 'VIEWER', state: 'shared' });
+    await get(current + '/file', reader, { params: resource, membership: 'VIEWER', state: 'shared',
+      query: { download: 'true' }, check: (r) => assert.equal(digest(r.text ?? r.body), digest(file.bytes)) });
+    await call('POST /api/' + folders, reader, 403, { params, body: { name: 'Nueva' }, membership: 'VIEWER', deny: true });
+    await call('POST /api/' + uploads, reader, 403, { params, multipart: attach([file]), membership: 'VIEWER', deny: true });
+    await get(workspace + '/search/names', reader, { params, query: { q: 'resolución' }, membership: 'VIEWER' });
+  });
+  await member(workspaceId, 'VIEWER', false);
+  await run('revocation', () => deny('revoked'));
+  await run('move and delete', async () => {
+    const move = current + '/folder';
+    await patch(move, admin, { folderId: contracts, confirmVisibilityChange: true }, resource);
+    await get(workspace + '/documents', admin, { params, query: { folderId: contracts },
+      check: (r) => assert.equal(r.body.length, 1) });
+    await call('DELETE /api/' + current, admin, 400, { params: resource });
+    await call('DELETE /api/' + current, admin, 200, { params: resource, body: { reason } });
+    await call('GET /api/' + current + '/file', admin, 404, { params: resource, state: 'deleted' });
+  });
+  await run('partial rejection', async () => {
+    await upload([entry('cero.txt', ''), entry('dañado.pdf', '%PDF-bad'),
+      entry('no-admitido.test', 'invalid'), entry('válido.txt', 'Lote válido de control sintético.')],
+    (r) => assert.deepEqual(r.body.results.map((x) => x.status === 'ERROR'), [true, true, true, false]));
+    await call('POST /api/' + uploads, admin, 400, { params, multipart: attach(Array(21).fill(file)) });
+  });
+  const db = new Client({ connectionString: process.env.DATABASE_URL });
+  await db.connect();
+  const volumes = [];
+  try {
+    for (const count of [1, 10, 20, 50, 100]) {
+      const items = Array.from({ length: count }, (_, i) =>
+        entry('Resolución año ' + count + ' Nº ' + i + '.txt', 'Prueba sintética de lote ' + count + ' índice ' + i));
+      const started = performance.now();
+      const ids = [];
+      for (let i = 0; i < count; i += 20) {
+        const { results } = await upload(items.slice(i, i + 20), check);
+        ids.push(...results.map((x) => x.documentId));
+      }
+      const ms = Math.round(performance.now() - started);
+      assert.equal(new Set(ids).size, count);
+      const { rows } = await db.query('SELECT d."documentId", d."folderId", f."originalFilename", f."storageKey", f.sha256 FROM "WorkspaceDocument" d JOIN "CorpusDocumentFile" f ON f."documentId"=d."documentId" WHERE d."workspaceId"=$1 AND d."documentId"=ANY($2::text[])', [workspaceId, ids]);
+      assert.equal(rows.length, count);
+      for (const row of rows) {
+        const expected = items[ids.indexOf(row.documentId)];
+        assert.equal(row.folderId, folderId);
+        assert.equal(row.originalFilename, expected.name);
+        assert.equal(row.sha256, digest(expected.bytes));
+        assert.equal(row.storageKey, row.sha256.slice(0, 2) + '/' + row.sha256 + '.txt');
+        assert.equal(digest(fs.readFileSync(path.join(process.env.BJC_CORPUS_STORAGE_PATH, row.storageKey))), row.sha256);
+      }
+      const duplicate = await upload([items[0]], check);
+      assert.equal(duplicate.results[0].duplicate, true);
+      assert.equal(duplicate.results[0].documentId, ids[0]);
+      const row = { count, requests: Math.ceil(count / 20), ms, rss: process.memoryUsage.rss(),
+        bytes: items.reduce((total, x) => total + x.bytes.length, 0), verified: rows.length };
+      volumes.push(row);
+      console.log('HOSTED_DOCUMENT_BATCH', JSON.stringify(row));
+      save('uploads', volumes);
+    }
+  } finally {
+    await db.end();
+  }
+};

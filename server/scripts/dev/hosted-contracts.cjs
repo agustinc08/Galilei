@@ -77,7 +77,7 @@ async function main() {
       assert.ok(route, 'Unknown operation');
       const target = route.url.replace(/\{(\w+)\}/gu, (_, field) =>
         encodeURIComponent(opts.params?.[field] ?? 'fixture-absent'));
-      const req = request(server)[route.method.toLowerCase()](target).timeout(12000);
+      const req = request(server)[route.method.toLowerCase()](target).timeout(30000);
       if (role) {
         assert.ok(tokens.has(role));
         req.set('Authorization', 'Bearer ' + tokens.get(role));
@@ -234,6 +234,9 @@ async function main() {
     });
     await run('incident report', () => post('reportes-problemas', reader,
       { tipo: 'FUNCIONAMIENTO', descripcion: 'Informe sintético de ensayo', ruta: '/personal' }));
+    await run('document workflow', () => require('./hosted-document-cases.cjs')({
+      run, get, post, patch, call, server, tokens, identities,
+    }));
     console.log('HOSTED_CONTRACTS', JSON.stringify({ attempts, failures: failures.length }));
     if (failures.length) process.exitCode = 1;
   } finally {

@@ -55,6 +55,79 @@ describe('Workspace folder upload membership and path security', () => {
     });
   });
 
+  it.each(['.', '..', 'informe\u0000sala', 'sub\u007ffolder'])(
+    'rejects invalid names during personal creation and both rename flows (%j)',
+    async (name) => {
+      const { service } = makeService(WorkspaceRole.EDITOR);
+      await expect(
+        service.createPersonalFolder(editor, { name }),
+      ).rejects.toMatchObject({ status: 400 });
+      await expect(
+        service.renamePersonalFolder('folder', editor, { name }),
+      ).rejects.toMatchObject({ status: 400 });
+      await expect(
+        service.renameFolder('sala-qa', 'folder', editor, { name }),
+      ).rejects.toMatchObject({ status: 400 });
+    },
+  );
+
+  it('serializes duplicate personal folder names and audits the successful write once', async () => {
+    const rows: { id: string; name: string }[] = [];
+    const log = jest.fn(() => Promise.resolve({}));
+    let tail = Promise.resolve();
+    const db = {
+      $queryRaw: () => Promise.resolve([]),
+      workspaceFolder: {
+        findFirst: () => Promise.resolve(rows[0]),
+        create: ({ data }: { data: { name: string } }) => {
+          const row = { id: String(rows.length + 1), name: data.name };
+          rows.push(row);
+          return Promise.resolve(row);
+        },
+      },
+      accionLog: { create: log },
+      $transaction: async (fn: (tx: unknown) => Promise<unknown>) => {
+        let release: (() => void) | undefined;
+        try {
+          return await fn({
+            ...db,
+            // The second transaction waits at the row lock, as in PostgreSQL.
+            $queryRaw: async (sql: unknown) => {
+              if (Array.isArray(sql) && String(sql).includes('FOR UPDATE')) {
+                const prior = tail;
+                tail = new Promise<void>((done) => {
+                  release = done;
+                });
+                await prior;
+                return [{ id: editor.id }];
+              }
+              return [];
+            },
+          });
+        } finally {
+          release?.();
+        }
+      },
+    };
+    const service = new WorkspaceDocumentService(
+      db as unknown as PrismaService,
+      {} as BusquedaService,
+      {} as CorpusDocumentAccessService,
+    );
+    const results = await Promise.allSettled(
+      [1, 2].map(() =>
+        service.createPersonalFolder(editor, { name: 'Expedientes' }),
+      ),
+    );
+    expect(rows).toHaveLength(1);
+    expect(log).toHaveBeenCalledTimes(1);
+    expect(results.filter((result) => result.status === 'rejected')).toEqual([
+      expect.objectContaining({
+        reason: expect.objectContaining({ status: 400 }),
+      }),
+    ]);
+  });
+
   it('denies upload and folder creation to a dependency Viewer', async () => {
     const { service } = makeService(WorkspaceRole.VIEWER);
 

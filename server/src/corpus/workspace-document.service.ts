@@ -61,6 +61,24 @@ const MAX_FILES = 20;
 const MAX_FILE_BYTES = 20 * 1024 * 1024;
 const extractor = new BasicDocumentTextExtractor();
 
+function validatedFolderName(value: string) {
+  const name = value.trim();
+  const hasControlCharacters = Array.from(name).some((character) => {
+    const code = character.charCodeAt(0);
+    return code < 0x20 || code === 0x7f;
+  });
+  if (
+    !name ||
+    name.length > 100 ||
+    name === '.' ||
+    name === '..' ||
+    /[\\/]/u.test(name) ||
+    hasControlCharacters
+  )
+    throw new BadRequestException('Nombre de carpeta inválido.');
+  return name;
+}
+
 function normalizeFolderImportId(value?: string) {
   return typeof value === 'string' && /^[a-z0-9_-]{8,80}$/iu.test(value)
     ? value
@@ -373,74 +391,70 @@ export class WorkspaceDocumentService {
       WorkspaceRole.ADMIN,
       WorkspaceRole.EDITOR,
     ]);
-    const name = input.name.trim();
+    const name = validatedFolderName(input.name);
     const folderImportId = normalizeFolderImportId(input.folderImportId);
-    const hasControlCharacters = Array.from(name).some((character) => {
-      const code = character.charCodeAt(0);
-      return code < 0x20 || code === 0x7f;
-    });
-    if (
-      !name ||
-      name.length > 100 ||
-      name === '.' ||
-      name === '..' ||
-      /[\\/]/u.test(name) ||
-      hasControlCharacters
-    )
-      throw new BadRequestException('Nombre de carpeta inválido.');
-    const parentId = input.parentId || null;
-    const readableIds = await readableFolderIds(this.prisma, {
-      kind: 'WORKSPACE',
-      workspaceId,
-      userId: user.id,
-    });
-    let parentScope: WorkspaceVisibilityScope | null = null;
-    if (parentId) {
-      if (!readableIds.includes(parentId))
-        throw new NotFoundException('Carpeta no encontrada.');
-      parentScope = await this.effectiveFolderScope(parentId);
-    }
-    const visibilityScope =
-      input.visibilityScope ??
-      (parentId
-        ? WorkspaceVisibilityScope.INHERIT
-        : WorkspaceVisibilityScope.DEPENDENCY_SHARED);
-    const workspaceScopes: WorkspaceVisibilityScope[] = [
-      WorkspaceVisibilityScope.INHERIT,
-      WorkspaceVisibilityScope.DEPENDENCY_SHARED,
-      WorkspaceVisibilityScope.RESTRICTED,
-    ];
-    if (
-      !workspaceScopes.includes(visibilityScope) ||
-      (!parentId && visibilityScope === WorkspaceVisibilityScope.INHERIT)
-    )
-      throw new BadRequestException('Elegí un alcance válido para la carpeta.');
-    if (visibilityScope === WorkspaceVisibilityScope.RESTRICTED)
-      this.requireRole(membership.role, [
+    // Lock the owner before testing sibling names, including root folders.
+    return this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT "id" FROM "DocumentWorkspace" WHERE "id" = ${workspaceId} FOR UPDATE`;
+      const active = await this.requireMembership(workspaceId, user, tx);
+      this.requireRole(active.role, [
         WorkspaceRole.ADMIN,
         WorkspaceRole.EDITOR,
       ]);
-    if (
-      parentScope === WorkspaceVisibilityScope.RESTRICTED &&
-      visibilityScope === WorkspaceVisibilityScope.DEPENDENCY_SHARED
-    )
-      throw new BadRequestException(
-        'Esta carpeta está dentro de una carpeta restringida. Para ampliar el acceso, cambiá primero el acceso de la carpeta superior.',
-      );
-    if (
-      await this.prisma.workspaceFolder.findFirst({
-        where: { workspaceId, parentId, name },
-      })
-    )
-      throw new BadRequestException(
-        'Ya existe una carpeta con ese nombre en esta ubicación.',
-      );
-    const selectedMemberships =
-      visibilityScope === WorkspaceVisibilityScope.RESTRICTED
-        ? await this.selectedMemberships(workspaceId, input.userIds ?? [])
-        : [];
-    const folder = await this.prisma.$transaction(async (tx) => {
-      const created = await tx.workspaceFolder.create({
+      const parentId = input.parentId || null;
+      const readableIds = await readableFolderIds(tx, {
+        kind: 'WORKSPACE',
+        workspaceId,
+        userId: user.id,
+      });
+      let parentScope: WorkspaceVisibilityScope | null = null;
+      if (parentId) {
+        if (!readableIds.includes(parentId))
+          throw new NotFoundException('Carpeta no encontrada.');
+        parentScope = await this.effectiveFolderScope(parentId, tx);
+      }
+      const visibilityScope =
+        input.visibilityScope ??
+        (parentId
+          ? WorkspaceVisibilityScope.INHERIT
+          : WorkspaceVisibilityScope.DEPENDENCY_SHARED);
+      const workspaceScopes: WorkspaceVisibilityScope[] = [
+        WorkspaceVisibilityScope.INHERIT,
+        WorkspaceVisibilityScope.DEPENDENCY_SHARED,
+        WorkspaceVisibilityScope.RESTRICTED,
+      ];
+      if (
+        !workspaceScopes.includes(visibilityScope) ||
+        (!parentId && visibilityScope === WorkspaceVisibilityScope.INHERIT)
+      )
+        throw new BadRequestException(
+          'Elegí un alcance válido para la carpeta.',
+        );
+      if (visibilityScope === WorkspaceVisibilityScope.RESTRICTED)
+        this.requireRole(active.role, [
+          WorkspaceRole.ADMIN,
+          WorkspaceRole.EDITOR,
+        ]);
+      if (
+        parentScope === WorkspaceVisibilityScope.RESTRICTED &&
+        visibilityScope === WorkspaceVisibilityScope.DEPENDENCY_SHARED
+      )
+        throw new BadRequestException(
+          'Esta carpeta está dentro de una carpeta restringida. Para ampliar el acceso, cambiá primero el acceso de la carpeta superior.',
+        );
+      if (
+        await tx.workspaceFolder.findFirst({
+          where: { workspaceId, parentId, name },
+        })
+      )
+        throw new BadRequestException(
+          'Ya existe una carpeta con ese nombre en esta ubicación.',
+        );
+      const selectedMemberships =
+        visibilityScope === WorkspaceVisibilityScope.RESTRICTED
+          ? await this.selectedMemberships(workspaceId, input.userIds ?? [], tx)
+          : [];
+      const folder = await tx.workspaceFolder.create({
         data: {
           workspaceId,
           parentId,
@@ -452,7 +466,7 @@ export class WorkspaceDocumentService {
       if (selectedMemberships.length)
         await tx.workspaceFolderGrant.createMany({
           data: selectedMemberships.map((membershipId) => ({
-            folderId: created.id,
+            folderId: folder.id,
             membershipId,
           })),
         });
@@ -468,7 +482,7 @@ export class WorkspaceDocumentService {
           descripcion: 'Creación de carpeta documental.',
           datosDespues: {
             workspaceId,
-            folderId: created.id,
+            folderId: folder.id,
             parentId,
             visibilityScope,
             authorizedMembershipIds: selectedMemberships,
@@ -476,15 +490,15 @@ export class WorkspaceDocumentService {
           },
         },
       });
-      return created;
+
+      return {
+        id: folder.id,
+        parentId: folder.parentId,
+        name: folder.name,
+        visibilityScope: folder.visibilityScope,
+        visibilityLabel: workspaceVisibilityLabel(folder.visibilityScope),
+      };
     });
-    return {
-      id: folder.id,
-      parentId: folder.parentId,
-      name: folder.name,
-      visibilityScope: folder.visibilityScope,
-      visibilityLabel: workspaceVisibilityLabel(folder.visibilityScope),
-    };
   }
 
   async renameFolder(
@@ -498,47 +512,61 @@ export class WorkspaceDocumentService {
       WorkspaceRole.ADMIN,
       WorkspaceRole.EDITOR,
     ]);
-    const name = input.name.trim();
-    if (!name || name.length > 100 || /[\\/]/u.test(name))
-      throw new BadRequestException('Nombre de carpeta inválido.');
-    const current = await this.prisma.workspaceFolder.findFirst({
-      where: { id: folderId, workspaceId },
-      select: { id: true, name: true, parentId: true },
-    });
-    if (!current) throw new NotFoundException('Carpeta no encontrada.');
-    if (membership.role !== WorkspaceRole.ADMIN) {
-      const readableIds = await readableFolderIds(this.prisma, {
-        kind: 'WORKSPACE',
-        workspaceId,
-        userId: user.id,
+    const name = validatedFolderName(input.name);
+    // Lock the owner before testing sibling names, including root folders.
+    return this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT "id" FROM "DocumentWorkspace" WHERE "id" = ${workspaceId} FOR UPDATE`;
+      const active = await this.requireMembership(workspaceId, user, tx);
+      this.requireRole(active.role, [
+        WorkspaceRole.ADMIN,
+        WorkspaceRole.EDITOR,
+      ]);
+      const current = await tx.workspaceFolder.findFirst({
+        where: { id: folderId, workspaceId },
+        select: { id: true, name: true, parentId: true },
       });
-      if (!readableIds.includes(folderId))
-        throw new NotFoundException('Carpeta no encontrada.');
-    }
-    const duplicate = await this.prisma.workspaceFolder.findFirst({
-      where: {
+      if (!current) throw new NotFoundException('Carpeta no encontrada.');
+      if (active.role !== WorkspaceRole.ADMIN) {
+        const readableIds = await readableFolderIds(tx, {
+          kind: 'WORKSPACE',
+          workspaceId,
+          userId: user.id,
+        });
+        if (!readableIds.includes(folderId))
+          throw new NotFoundException('Carpeta no encontrada.');
+      }
+      const duplicate = await tx.workspaceFolder.findFirst({
+        where: {
+          workspaceId,
+          parentId: current.parentId,
+          name,
+          id: { not: folderId },
+        },
+        select: { id: true },
+      });
+      if (duplicate)
+        throw new BadRequestException(
+          'Ya existe una carpeta con ese nombre en esta ubicación.',
+        );
+      const folder = await tx.workspaceFolder.update({
+        where: { id: folderId },
+        data: { name },
+        select: { id: true, parentId: true, name: true },
+      });
+      await this.audit(
+        user.id,
         workspaceId,
-        parentId: current.parentId,
-        name,
-        id: { not: folderId },
-      },
-      select: { id: true },
-    });
-    if (duplicate)
-      throw new BadRequestException(
-        'Ya existe una carpeta con ese nombre en esta ubicación.',
+        'FOLDER_RENAME',
+        {
+          folderId,
+          previousName: current.name,
+          name,
+        },
+        {},
+        tx,
       );
-    const folder = await this.prisma.workspaceFolder.update({
-      where: { id: folderId },
-      data: { name },
-      select: { id: true, parentId: true, name: true },
+      return folder;
     });
-    await this.audit(user.id, workspaceId, 'FOLDER_RENAME', {
-      folderId,
-      previousName: current.name,
-      name,
-    });
-    return folder;
   }
 
   async recordFolderUploadSummary(
@@ -1578,7 +1606,11 @@ export class WorkspaceDocumentService {
     };
   }
 
-  private async selectedMemberships(workspaceId: string, userIds: number[]) {
+  private async selectedMemberships(
+    workspaceId: string,
+    userIds: number[],
+    db: Pick<PrismaService, 'workspaceMembership'> = this.prisma,
+  ) {
     if (
       !Array.isArray(userIds) ||
       userIds.length > 100 ||
@@ -1588,7 +1620,7 @@ export class WorkspaceDocumentService {
         'Seleccioná hasta 100 integrantes de la dependencia.',
       );
     const distinctIds = [...new Set(userIds)];
-    const memberships = await this.prisma.workspaceMembership.findMany({
+    const memberships = await db.workspaceMembership.findMany({
       where: {
         workspaceId,
         userId: { in: distinctIds },
@@ -1818,53 +1850,55 @@ export class WorkspaceDocumentService {
     user: AuthenticatedUser,
     input: { name: string; parentId?: string | null },
   ) {
-    const name = input.name.trim();
-    if (!name || name.length > 100 || /[\\/]/u.test(name))
-      throw new BadRequestException('Nombre de carpeta inválido.');
-    const parentId = input.parentId || null;
-    const readableIds = await readableFolderIds(this.prisma, {
-      kind: 'PERSONAL',
-      userId: user.id,
-    });
-    if (parentId && !readableIds.includes(parentId))
-      throw new NotFoundException('Carpeta no encontrada.');
-    if (
-      await this.prisma.workspaceFolder.findFirst({
-        where: { workspaceId: null, ownerUserId: user.id, parentId, name },
-        select: { id: true },
-      })
-    )
-      throw new BadRequestException(
-        'Ya existe una carpeta con ese nombre en esta ubicación.',
-      );
-    const folder = await this.prisma.workspaceFolder.create({
-      data: {
-        workspaceId: null,
-        ownerUserId: user.id,
+    const name = validatedFolderName(input.name);
+    // Lock the owner before testing sibling names, including root folders.
+    return this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT "id" FROM "Usuario" WHERE "id" = ${user.id} FOR UPDATE`;
+      const parentId = input.parentId || null;
+      const readableIds = await readableFolderIds(tx, {
+        kind: 'PERSONAL',
+        userId: user.id,
+      });
+      if (parentId && !readableIds.includes(parentId))
+        throw new NotFoundException('Carpeta no encontrada.');
+      if (
+        await tx.workspaceFolder.findFirst({
+          where: { workspaceId: null, ownerUserId: user.id, parentId, name },
+          select: { id: true },
+        })
+      )
+        throw new BadRequestException(
+          'Ya existe una carpeta con ese nombre en esta ubicación.',
+        );
+      const folder = await tx.workspaceFolder.create({
+        data: {
+          workspaceId: null,
+          ownerUserId: user.id,
+          parentId,
+          name,
+          visibilityScope: parentId
+            ? WorkspaceVisibilityScope.INHERIT
+            : WorkspaceVisibilityScope.PERSONAL,
+          createdById: user.id,
+        },
+      });
+      await tx.accionLog.create({
+        data: {
+          usuarioId: user.id,
+          entidad: 'WorkspaceFolder',
+          entidadId: null,
+          accion: 'PERSONAL_FOLDER_CREATE',
+          descripcion: 'Creación de carpeta personal.',
+          datosDespues: { folderId: folder.id, parentId },
+        },
+      });
+      return {
+        id: folder.id,
         parentId,
-        name,
-        visibilityScope: parentId
-          ? WorkspaceVisibilityScope.INHERIT
-          : WorkspaceVisibilityScope.PERSONAL,
-        createdById: user.id,
-      },
+        name: folder.name,
+        visibilityLabel: 'Privado',
+      };
     });
-    await this.prisma.accionLog.create({
-      data: {
-        usuarioId: user.id,
-        entidad: 'WorkspaceFolder',
-        entidadId: null,
-        accion: 'PERSONAL_FOLDER_CREATE',
-        descripcion: 'Creación de carpeta personal.',
-        datosDespues: { folderId: folder.id, parentId },
-      },
-    });
-    return {
-      id: folder.id,
-      parentId,
-      name: folder.name,
-      visibilityLabel: 'Privado',
-    };
   }
 
   async renamePersonalFolder(
@@ -1872,46 +1906,48 @@ export class WorkspaceDocumentService {
     user: AuthenticatedUser,
     input: { name: string },
   ) {
-    const name = input.name.trim();
-    if (!name || name.length > 100 || /[\\/]/u.test(name))
-      throw new BadRequestException('Nombre de carpeta inválido.');
-    const folder = await this.prisma.workspaceFolder.findFirst({
-      where: { id: folderId, workspaceId: null, ownerUserId: user.id },
-      select: { id: true, parentId: true, name: true },
-    });
-    if (!folder) throw new NotFoundException('Carpeta no encontrada.');
-    if (
-      await this.prisma.workspaceFolder.findFirst({
-        where: {
-          id: { not: folderId },
-          workspaceId: null,
-          ownerUserId: user.id,
-          parentId: folder.parentId,
-          name,
+    const name = validatedFolderName(input.name);
+    // Lock the owner before testing sibling names, including root folders.
+    return this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT "id" FROM "Usuario" WHERE "id" = ${user.id} FOR UPDATE`;
+      const folder = await tx.workspaceFolder.findFirst({
+        where: { id: folderId, workspaceId: null, ownerUserId: user.id },
+        select: { id: true, parentId: true, name: true },
+      });
+      if (!folder) throw new NotFoundException('Carpeta no encontrada.');
+      if (
+        await tx.workspaceFolder.findFirst({
+          where: {
+            id: { not: folderId },
+            workspaceId: null,
+            ownerUserId: user.id,
+            parentId: folder.parentId,
+            name,
+          },
+          select: { id: true },
+        })
+      )
+        throw new BadRequestException(
+          'Ya existe una carpeta con ese nombre en esta ubicación.',
+        );
+      const updated = await tx.workspaceFolder.update({
+        where: { id: folderId },
+        data: { name },
+        select: { id: true, parentId: true, name: true },
+      });
+      await tx.accionLog.create({
+        data: {
+          usuarioId: user.id,
+          entidad: 'WorkspaceFolder',
+          entidadId: null,
+          accion: 'PERSONAL_FOLDER_RENAME',
+          descripcion: 'Renombrado de carpeta personal.',
+          datosAntes: { folderId, name: folder.name },
+          datosDespues: { folderId, name },
         },
-        select: { id: true },
-      })
-    )
-      throw new BadRequestException(
-        'Ya existe una carpeta con ese nombre en esta ubicación.',
-      );
-    const updated = await this.prisma.workspaceFolder.update({
-      where: { id: folderId },
-      data: { name },
-      select: { id: true, parentId: true, name: true },
+      });
+      return { ...updated, visibilityLabel: 'Privado' };
     });
-    await this.prisma.accionLog.create({
-      data: {
-        usuarioId: user.id,
-        entidad: 'WorkspaceFolder',
-        entidadId: null,
-        accion: 'PERSONAL_FOLDER_RENAME',
-        descripcion: 'Renombrado de carpeta personal.',
-        datosAntes: { folderId, name: folder.name },
-        datosDespues: { folderId, name },
-      },
-    });
-    return { ...updated, visibilityLabel: 'Privado' };
   }
 
   async personalDocuments(
