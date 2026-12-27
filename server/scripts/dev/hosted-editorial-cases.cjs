@@ -336,29 +336,24 @@ module.exports = async function editorial({ run, get, post, patch, remove, call,
       console.log('HOSTED_MODEL_DRAFT=PASS stored=true');
     }),
   );
-  await run('candidate review', async () => {
-    await post(
-      base + '/citas',
-      admin,
-      { tipo: 'FALLOS', referencia: 'Expte. N° 1234/2020', confirmada: false },
-      params,
-    );
-    for (const actor of [admin, 'OPERADOR', 'REVISOR', 'JURISPRUDENCIA']) {
-      const { data } = await post(
-        'research/citation-candidates/{sentenciaId}/extract',
-        actor,
-        {},
-        { sentenciaId: id },
-      );
-      assert.ok(data.candidates.length);
-      await patch(
-        'research/citation-candidates/{id}/review',
-        actor,
-        { status: 'UNRESOLVED' },
-        { id: data.candidates[0].id },
-      );
-    }
-  });
+  for (const actor of [admin, 'OPERADOR', 'REVISOR', 'JURISPRUDENCIA']) {
+    await run('candidate review ' + actor, async () => {
+      const { data: source } = await post('sentencias', admin, sentence('REVISION-' + actor));
+      await post(base + '/citas', admin, {
+        tipo: 'FALLOS', referencia: 'Expte. N° 1234/2020', confirmada: false,
+      }, {id:source.id});
+      const extract = () => post('research/citation-candidates/{sentenciaId}/extract',actor,{},
+        {sentenciaId:source.id});
+      const { data } = await extract();
+      assert.ok(data.created > 0 && data.candidates.length === data.created);
+      await patch('research/citation-candidates/{id}/review',actor,{status:'UNRESOLVED'},
+        {id:data.candidates[0].id});
+      // Re-extraction is idempotent and must not re-open the resolved review.
+      const {data: repeated} = await extract();
+      assert.equal(repeated.created,0);
+      assert.ok(!repeated.candidates.some((row) => row.id === data.candidates[0].id));
+    });
+  }
   await run('compare', () => get('research/comparisons/resolve', null, { query: { ids: slugs.join(',') } }));
   await run('evolution', () => post('research/evolution/resolve', null, { slugs }));
   for (const name of ['timelines', 'comparisons']) {
