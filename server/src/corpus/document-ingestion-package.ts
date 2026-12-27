@@ -86,7 +86,7 @@ export class DocumentIngestionPackageValidator {
     } else {
       const csvPath = path.join(root, 'metadata.csv');
       if (await exists(csvPath)) {
-        const generated = await this.generateFromCsv(root, csvPath);
+        const generated = await this.generateFromCsv(csvPath);
         manifest = generated.manifest;
         rawBytes = Buffer.from(stableJson(manifest), 'utf8');
         manifestName = 'metadata.csv (manifest derivado)';
@@ -113,7 +113,7 @@ export class DocumentIngestionPackageValidator {
     if (existing) return existing;
     const csvPath = path.join(root, 'metadata.csv');
     const generated = (await exists(csvPath))
-      ? await this.generateFromCsv(root, csvPath)
+      ? await this.generateFromCsv(csvPath)
       : await this.generateFromFolder(root);
     const generatedAt =
       'generatedAt' in generated.manifest
@@ -434,7 +434,7 @@ export class DocumentIngestionPackageValidator {
     };
   }
 
-  private async generateFromCsv(root: string, csvPath: string) {
+  private async generateFromCsv(csvPath: string) {
     const bytes = await readFile(csvPath);
     let csv: string;
     let windowsEncoding = false;
