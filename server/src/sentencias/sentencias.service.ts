@@ -1371,45 +1371,56 @@ export class SentenciasService {
     return this.buildFichaHtml(ficha.data);
   }
 
-  async setPublicado(id: number, publicado: boolean, usuarioId?: number) {
-    await this.ensureExists(id);
-    const before = await this.prisma.sentencia.findUniqueOrThrow({
-      where: { id },
-    });
-    if (publicado && !before.activo) {
-      throw new BadRequestException('No se puede publicar un fallo archivado.');
-    }
+  private async lockSentence(tx: Prisma.TransactionClient, id: number) {
+    // Serialize state transitions before validating or updating linked files.
+    await tx.$queryRaw`SELECT "id" FROM "Sentencia" WHERE "id" = ${id} FOR UPDATE`;
+    const current = await tx.sentencia.findUnique({ where: { id } });
+    if (!current) throw new NotFoundException('Sentencia no encontrada');
+    return current;
+  }
 
-    const publishedAt = publicado ? new Date() : null;
-    const sentenciaActualizada = await this.prisma.$transaction(async (tx) => {
-      const updated = await tx.sentencia.update({
-        where: { id },
-        data: {
-          publicado,
-          publishedAt,
-          estadoCarga: publicado ? 'PUBLICADA' : 'BORRADOR',
-        },
-      });
-      const links = await tx.corpusDocumentLink.findMany({
-        where: {
-          targetDomain: 'JURISPRUDENCIA',
-          targetType: 'SENTENCIA',
-          targetId: String(id),
-          relationship: 'ASSOCIATED_WITH',
-        },
-        select: { documentId: true },
-      });
-      if (links.length) {
-        await tx.corpusDocument.updateMany({
-          where: {
-            id: { in: links.map((link) => link.documentId) },
-            documentScope: 'GENERAL',
+  async setPublicado(id: number, publicado: boolean, usuarioId?: number) {
+    const { before, sentenciaActualizada } = await this.prisma.$transaction(
+      async (tx) => {
+        const before = await this.lockSentence(tx, id);
+        if (publicado && !before.activo)
+          throw new BadRequestException(
+            'No se puede publicar un fallo archivado.',
+          );
+        const publishedAt = publicado ? new Date() : null;
+        const updated = await tx.sentencia.update({
+          where: { id },
+          data: {
+            publicado,
+            publishedAt,
+            estadoCarga: publicado
+              ? 'PUBLICADA'
+              : before.activo
+                ? 'BORRADOR'
+                : before.estadoCarga,
           },
-          data: { visibility: publicado ? 'PUBLIC' : 'INTERNAL' },
         });
-      }
-      return updated;
-    });
+        const links = await tx.corpusDocumentLink.findMany({
+          where: {
+            targetDomain: 'JURISPRUDENCIA',
+            targetType: 'SENTENCIA',
+            targetId: String(id),
+            relationship: 'ASSOCIATED_WITH',
+          },
+          select: { documentId: true },
+        });
+        if (links.length) {
+          await tx.corpusDocument.updateMany({
+            where: {
+              id: { in: links.map((link) => link.documentId) },
+              documentScope: 'GENERAL',
+            },
+            data: { visibility: publicado ? 'PUBLIC' : 'INTERNAL' },
+          });
+        }
+        return { before, sentenciaActualizada: updated };
+      },
+    );
 
     const sentencia =
       publicado && !sentenciaActualizada.slugPublico
@@ -1432,11 +1443,8 @@ export class SentenciasService {
   }
 
   async archive(id: number, usuarioId?: number) {
-    await this.ensureExists(id);
-    const before = await this.prisma.sentencia.findUniqueOrThrow({
-      where: { id },
-    });
-    const sentencia = await this.prisma.$transaction(async (tx) => {
+    const { before, sentencia } = await this.prisma.$transaction(async (tx) => {
+      const before = await this.lockSentence(tx, id);
       const updated = await tx.sentencia.update({
         where: { id },
         data: {
@@ -1463,7 +1471,7 @@ export class SentenciasService {
           },
           data: { visibility: 'INTERNAL' },
         });
-      return updated;
+      return { before, sentencia: updated };
     });
     if (usuarioId)
       await this.logsService.registrarAccion({

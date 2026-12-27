@@ -142,7 +142,11 @@ describe('Sprint J9 jurisprudencia workflow', () => {
       estadoCarga: 'PUBLICADA',
     };
     const tx = {
-      sentencia: { update: jest.fn().mockResolvedValue(updated) },
+      $queryRaw: jest.fn().mockResolvedValue([{ id: 3 }]),
+      sentencia: {
+        findUnique: jest.fn().mockResolvedValue(before),
+        update: jest.fn().mockResolvedValue(updated),
+      },
       corpusDocumentLink: {
         findMany: jest.fn().mockResolvedValue([{ documentId: 'doc-1' }]),
       },
@@ -181,6 +185,19 @@ describe('Sprint J9 jurisprudencia workflow', () => {
     expect(logs.registrarAccion).toHaveBeenCalledWith(
       expect.objectContaining({ accion: 'PUBLICAR' }),
     );
+
+    // A concurrent archivist may have committed after the initial lookup.
+    const archived = { ...before, activo: false, estadoCarga: 'ARCHIVADA' };
+    tx.sentencia.findUnique.mockResolvedValue(archived);
+    await expect(service.setPublicado(3, true, 7)).rejects.toMatchObject({
+      status: 400,
+    });
+    expect(tx.corpusDocument.updateMany).toHaveBeenCalledTimes(1);
+    await service.setPublicado(3, false, 7);
+    expect(tx.sentencia.update).toHaveBeenLastCalledWith({
+      where: { id: 3 },
+      data: { publicado: false, publishedAt: null, estadoCarga: 'ARCHIVADA' },
+    });
   });
 
   it('blocks a repeated SHA before creating a second draft', async () => {

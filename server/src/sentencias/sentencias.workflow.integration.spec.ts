@@ -139,7 +139,22 @@ describe('Sprint J9 PostgreSQL publication visibility', () => {
         ).visibility,
       ).toBe('INTERNAL');
 
-      await service.archive(sentence.id, user.id);
+      const outcomes = await Promise.allSettled([
+        service.archive(sentence.id, user.id),
+        service.setPublicado(sentence.id, true, user.id),
+      ]);
+      expect(outcomes[0].status).toBe('fulfilled');
+      if (outcomes[1].status === 'rejected')
+        expect(outcomes[1].reason).toMatchObject({ status: 400 });
+      const withdrawn = await service.setPublicado(sentence.id, false, user.id);
+      expect(withdrawn.data).toMatchObject({
+        publicado: false,
+        estadoCarga: 'ARCHIVADA',
+        publishedAt: null,
+      });
+      await expect(
+        service.setPublicado(sentence.id, true, user.id),
+      ).rejects.toMatchObject({ status: 400 });
       expect(
         (
           await prisma.sentencia.findUniqueOrThrow({
