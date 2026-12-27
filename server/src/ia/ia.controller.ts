@@ -11,7 +11,11 @@ export class IaController {
   @Public()
   @Get('health')
   @ApiOperation({ summary: 'Verifica disponibilidad de Ollama local' })
-  health() {
-    return this.ollamaService.health();
+  async health() {
+    const { ok } = await this.ollamaService.health();
+    return {
+      ok,
+      message: ok ? 'Ollama disponible.' : 'Ollama no disponible.',
+    };
   }
 }
