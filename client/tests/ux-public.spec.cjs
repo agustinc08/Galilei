@@ -281,6 +281,15 @@ test.describe('public Search and Viewer journey @public @responsive @search @vie
 
       await page.getByLabel('Zoom').selectOption('125');
       await expect(page.getByLabel('Zoom')).toHaveValue('125');
+      if (viewport.width <= 640) {
+        // Reload starts a new reader on mobile. Preserve the zoom when
+        // switching back to the details panel in this reader.
+        const open = page.getByRole('button', { name: 'Mostrar panel', exact: true });
+        await expect(open).toHaveAttribute('aria-expanded', 'false');
+        expect((await page.getByRole('region', {name:'Visor del documento'}).boundingBox()).height).toBeGreaterThan(320);
+        await open.click();
+        await expect(page.getByLabel('Zoom')).toHaveValue('125');
+      }
       await page.getByRole('button', { name: 'Ocultar panel', exact: true }).click();
       await expect(page.getByRole('button', { name: 'Mostrar panel', exact: true })).toBeVisible();
       await captureAndCheck(page, testInfo, { id: 'viewer-panel-closed', route: '/fallos/ux-qa-001' });
