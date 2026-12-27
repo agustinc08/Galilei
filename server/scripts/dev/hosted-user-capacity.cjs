@@ -12,7 +12,7 @@ const pg = require('pg');
 const request = require('supertest');
 const { distribution } = require('./hosted-capacity.cjs');
 
-module.exports = async function measureSessions({ server, tokens, root }) {
+module.exports = async function measureSessions({ server, tokens, root, authStart }) {
   const env = process.env;
   assert.equal(env.GITHUB_ACTIONS, 'true');
   assert.equal(env.RUNNER_ENVIRONMENT, 'github-hosted');
@@ -192,8 +192,22 @@ module.exports = async function measureSessions({ server, tokens, root }) {
     if (!await trial('burst', 100, 400)) return;
     // 50 additional accounts per full steady-state window keeps all login
     // quotas in force. The 15% latency reserve is a stop rule, not an SLA.
-    for (const n of [150, 200, 250]) {
+    assert.equal(env.JWT_EXPIRES_IN, '10m');
+    assert.ok(Number.isFinite(authStart));
+    for (const n of [150, 200, 250, 300, 350, 400, 450, 500]) {
       const last = report.runs.at(-1);
+      // Preserve the original ten-minute login, including the final logout checks.
+      // Budget a minute of real traffic, setup and 45 s for the remaining checks.
+      if (performance.now() - authStart > 480000) {
+        report.stopped = 'session lifetime reserve before ' + n;
+        persist();
+        return;
+      }
+      if (n > 250 && (!last.poolPeak.total || last.poolPeak.waiting >= last.poolPeak.total)) {
+        report.stopped = 'pool pressure before ' + n;
+        persist();
+        return;
+      }
       if (last.p95 * n / last.n > 850 || last.after.node.rss > 1.5 * 1024 ** 3) {
         report.stopped = 'latency or memory reserve before ' + n;
         persist();
@@ -210,7 +224,7 @@ module.exports = async function measureSessions({ server, tokens, root }) {
       await prepare(n);
       if (!await trial('burst',n,4*n)) return;
     }
-    report.stopped = '250-session ceiling of the isolated 4-vCPU trial';
+    report.stopped = '500-session ceiling of the isolated 4-vCPU trial';
     persist();
   } finally {
     await db.end();

@@ -126,6 +126,7 @@ async function main() {
     const post = (url, role, body, params, opts) => call('POST /api/' + url, role, 201, { body, params, ...opts });
     const patch = (url, role, body, params, opts) => call('PATCH /api/' + url, role, 200, { body, params, ...opts });
     const remove = (url, role, params) => call('DELETE /api/' + url, role, 200, { params });
+    const authStart = performance.now();
     const admin = 'ADMIN';
     const reader = 'LECTOR';
     for (const [role, key] of Object.entries(roleKeys)) {
@@ -372,7 +373,7 @@ async function main() {
     await run('editorial workflow', () => require('./hosted-editorial-cases.cjs')({
       run, get, post, patch, remove, call, identities, catalog,
     }));
-    await run('capacity fixture', () => require('./hosted-user-capacity.cjs')({ server, tokens, root }));
+    await run('capacity fixture', () => require('./hosted-user-capacity.cjs')({ server, tokens, root, authStart }));
     await run('retention dry run', () => require('./hosted-ops-snapshot.cjs')(root, retained));
     for (const role of identities.keys()) {
       await run('logout ' + role, async () => {

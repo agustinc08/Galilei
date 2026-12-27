@@ -162,7 +162,9 @@ jobs:
     name: PostgreSQL, OpenSearch and OCR integration
     if: github.event_name == 'push' && github.ref == 'refs/heads/feature/galilei-final-stability-certification'
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    # Covers the extra session windows, browser flows and recovery checks.
+    # Individual timeouts, JWT lifetime and latency thresholds stay in force.
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v6
         with:
