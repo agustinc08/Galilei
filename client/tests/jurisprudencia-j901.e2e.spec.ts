@@ -9,9 +9,12 @@ const apiBase = process.env.BJC_HOSTED_CERTIFICATION === '1' ? '/api' : 'http://
 const artifactRoot = getE2eArtifactPath('jurisprudencia-j901');
 const marker = `J9VALIDACIONUNICA${Date.now()}`;
 
-function makePdf(text: string) {
-  const escaped = text.replace(/\\/gu, '\\\\').replace(/\(/gu, '\\(').replace(/\)/gu, '\\)');
-  const stream = `BT /F1 11 Tf 48 760 Td (${escaped}) Tj ET`;
+// The native PDF viewer requires full Chromium in the hosted headless run.
+if (process.env.BJC_HOSTED_CERTIFICATION === '1') test.use({ channel: 'chromium' });
+
+function makePdf(lines: string[]) {
+  const escaped = lines.map((text) => text.replace(/\\/gu, '\\\\').replace(/\(/gu, '\\(').replace(/\)/gu, '\\)'));
+  const stream = `BT /F1 11 Tf 48 760 Td ${escaped.map(line => '(' + line + ') Tj').join(' 0 -18 Td ')} ET`;
   const objects = [
     '<< /Type /Catalog /Pages 2 0 R >>',
     '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
@@ -51,7 +54,12 @@ test('J9.0.1 operator valid PDF lifecycle is visible to readers then archived', 
   mkdirSync(artifactRoot, { recursive: true });
   const expediente = `CIV-${marker}/2026`;
   const numeroSentencia = `J9-${marker}/2026`;
-  const pdf = makePdf(`${expediente} Camara Nacional de Apelaciones en lo Civil Sala H Responsabilidad civil y dano moral ${marker}. Demandante de prueba Demandado de prueba.`);
+  const pdf = makePdf([
+    expediente,
+    'Camara Nacional de Apelaciones en lo Civil Sala H',
+    'Responsabilidad civil y dano moral ' + marker + '.',
+    'Demandante de prueba Demandado de prueba.',
+  ]);
   const pdfSha256 = createHash('sha256').update(pdf).digest('hex');
   let sentenceId: number | null = null;
   let publicSlug = '';
@@ -177,6 +185,35 @@ test('J9.0.1 operator valid PDF lifecycle is visible to readers then archived', 
   await expect(page.getByRole('spinbutton', { name: 'Página', exact: true })).toHaveValue('1');
   await expect(page.locator('iframe')).toHaveAttribute('src', /^blob:/u);
   evidence.pdfSearchFirstPageMs = Date.now() - viewerStartedAt;
+  if (process.env.BJC_HOSTED_CERTIFICATION === '1') {
+    // Search uses the extracted text and can finish before the native frame paints.
+    // Check for ink on a light sheet below the toolbar, excluding the frame edges.
+    await expect.poll(async () => {
+      const png = await page.locator('iframe').screenshot({ path: resolve(artifactRoot, 'viewer-frame.png'), timeout: 5_000 });
+      return page.evaluate(async (base64) => {
+        const bytes = Uint8Array.from(atob(base64), ch => ch.charCodeAt(0));
+        const bitmap = await createImageBitmap(new Blob([bytes], { type: 'image/png' }));
+        const { width, height } = bitmap;
+        const canvas = new OffscreenCanvas(width, height);
+        const ctx = canvas.getContext('2d')!;
+        ctx.drawImage(bitmap, 0, 0);
+        bitmap.close();
+        const { data } = ctx.getImageData(0, 0, width, height);
+        let withInk = 0;
+        for (let y = 72; y < height - 8; y++) {
+          let light = 0, dark = 0;
+          for (let x = Math.floor(width * 0.15); x < width * 0.85; x++) {
+            const i = (y * width + x) * 4;
+            if (Math.min(data[i], data[i + 1], data[i + 2]) > 240) light++;
+            if (Math.max(data[i], data[i + 1], data[i + 2]) < 110) dark++;
+          }
+          if (light > width * 0.32 && dark >= 10) withInk++;
+        }
+        return withInk;
+      }, png.toString('base64'));
+    }, { timeout: 15_000, message: 'J901 PDF page must paint content below the native toolbar' }).toBeGreaterThan(8);
+    evidence.pdfFirstPaintCheckedMs = Date.now() - viewerStartedAt;
+  }
   await page.screenshot({ path: resolve(artifactRoot, 'viewer-valid-upload.png'), fullPage: true });
   const pdfResponse = await request.get(`${apiBase}/public/sentencias/${publicSlug}/pdf`);
   expect(pdfResponse.status()).toBe(200);
