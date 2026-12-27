@@ -57,8 +57,19 @@ type FormValues = {
 
 const initialForm: FormValues = {
   nombre: "",
-  queryJson: '{\n  "tema": "danos"\n}',
+  queryJson: "{}",
 };
+
+function parseFilters(raw: string): Record<string, unknown> | null {
+  try {
+    const value: unknown = JSON.parse(raw);
+    return value && typeof value === "object" && !Array.isArray(value)
+      ? value as Record<string, unknown>
+      : null;
+  } catch {
+    return null;
+  }
+}
 
 export default function BusquedasGuardadasPage() {
   const router = useRouter();
@@ -68,6 +79,10 @@ export default function BusquedasGuardadasPage() {
   const [feedback, setFeedback] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<number | null>(null);
   const [form, setForm] = useState<FormValues>(initialForm);
+  const [saving, setSaving] = useState(false);
+  const filters = useMemo(() => parseFilters(form.queryJson), [form.queryJson]);
+  const simple = filters && Object.keys(filters).every((key) =>
+    ["q", "expediente", "sala", "tema"].includes(key) && typeof filters[key] === "string");
   const [noveltyView, setNoveltyView] = useState<NoveltyView | null>(null);
   const [noveltyLoadingId, setNoveltyLoadingId] = useState<number | null>(null);
 
@@ -130,36 +145,50 @@ export default function BusquedasGuardadasPage() {
   }, []);
 
   const resetForm = () => {
+    setError(null);
     setEditingId(null);
     setForm(initialForm);
   };
 
   const submit = async () => {
-    let parsedQuery: Record<string, unknown>;
-
-    try {
-      parsedQuery = JSON.parse(form.queryJson) as Record<string, unknown>;
-    } catch {
-      setError("El JSON de filtros no es valido.");
+    if (saving) return;
+    setFeedback(null);
+    const nombre = form.nombre.trim();
+    if (!nombre) {
+      setError("Ingresá un nombre para la búsqueda.");
       return;
     }
-
-    if (editingId) {
-      await api.patch(`/busquedas-guardadas/${editingId}`, {
-        nombre: form.nombre,
-        queryJson: parsedQuery,
-      });
-      setFeedback("Búsqueda actualizada.");
-    } else {
-      await api.post("/busquedas-guardadas", {
-        nombre: form.nombre,
-        queryJson: parsedQuery,
-      });
-      setFeedback("Búsqueda creada.");
+    if (!filters) {
+      setError("Revisá los filtros avanzados. Ingresá un objeto JSON válido.");
+      return;
     }
-
-    resetForm();
-    await load();
+    if (simple && !Object.values(filters).some((value) => String(value).trim()) && !editingId) {
+      setError("Indicá un texto, expediente, sala o tema para guardar.");
+      return;
+    }
+    setSaving(true);
+    setError(null);
+    try {
+      if (editingId) {
+        const previous = items.find((item) => item.id === editingId);
+        const sameFilters = previous && JSON.stringify(previous.queryJson) === JSON.stringify(filters);
+        await api.patch(`/busquedas-guardadas/${editingId}`, {
+          nombre,
+          ...(!sameFilters && { queryJson: filters }),
+        });
+        if (noveltyView?.searchId === editingId) setNoveltyView(null);
+        setFeedback("Búsqueda actualizada.");
+      } else {
+        await api.post("/busquedas-guardadas", { nombre, queryJson: filters });
+        setFeedback("Búsqueda creada.");
+      }
+      resetForm();
+      await load();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "No se pudo guardar. Revisá la conexión e intentá de nuevo.");
+    } finally {
+      setSaving(false);
+    }
   };
 
   const loadNovelties = async (
@@ -223,13 +252,13 @@ export default function BusquedasGuardadasPage() {
     <div className={styles.section}>
       <PageHeader
         title="Búsquedas guardadas"
-        description="Persistencia simple de filtros de consulta para reutilizarlos despues."
+        description="Guardá una consulta para volver a ejecutarla y revisar fallos nuevos."
       />
 
       {feedback ? (
         <StatusMessage
           variant="success"
-          title="Operacion realizada"
+          title="Operación realizada"
           message={feedback}
         />
       ) : null}
@@ -238,36 +267,46 @@ export default function BusquedasGuardadasPage() {
       ) : null}
 
       <Card>
-        <div className={styles.section}>
+        <form className={styles.section} onSubmit={(event) => { event.preventDefault(); void submit(); }}>
           <strong>{title}</strong>
           <Input
             label="Nombre"
+            maxLength={150}
+            disabled={saving || isLoading}
             value={form.nombre}
             onChange={(event) =>
               setForm((current) => ({ ...current, nombre: event.target.value }))
             }
           />
-          <Textarea
-            label="Filtros JSON"
-            value={form.queryJson}
-            onChange={(event) =>
-              setForm((current) => ({
-                ...current,
-                queryJson: event.target.value,
-              }))
-            }
-          />
+          {simple ? (
+            <>
+              {([["q", "Texto a buscar"], ["expediente", "Expediente"], ["sala", "Sala"], ["tema", "Tema"]] as const).map(([key, label]) =>
+                <Input key={key} label={label} value={String(filters[key] ?? "")} disabled={saving || isLoading}
+                  onChange={(event) => {
+                    const next = { ...filters };
+                    if (event.target.value) next[key] = event.target.value;
+                    else delete next[key];
+                    setForm({ ...form, queryJson: JSON.stringify(next, null, 2) });
+                  }}
+                />)}
+            </>
+          ) : <p>La búsqueda tiene filtros avanzados. Podés cambiar el nombre sin alterar los criterios.</p>}
+          <details open={simple ? undefined : true}>
+            <summary>Filtros avanzados</summary>
+            <Textarea label="Filtros JSON" value={form.queryJson} disabled={saving || isLoading}
+              onChange={(event) => setForm({ ...form, queryJson: event.target.value })} />
+          </details>
           <div className={styles.inlineActions}>
-            <Button onClick={() => void submit()}>
+            <Button type="submit" disabled={saving || isLoading}>
               {editingId ? "Guardar cambios" : "Guardar búsqueda"}
             </Button>
             {editingId ? (
-              <Button variant="secondary" onClick={resetForm}>
+              <Button variant="secondary" disabled={saving} onClick={resetForm}>
                 Cancelar
               </Button>
             ) : null}
           </div>
-        </div>
+        </form>
       </Card>
 
       {isLoading ? (
@@ -402,7 +441,7 @@ export default function BusquedasGuardadasPage() {
               <thead>
                 <tr>
                   <th>Nombre</th>
-                  <th>Ultima actualizacion</th>
+                  <th>Última actualización</th>
                   <th>Novedades</th>
                   <th>Acciones</th>
                 </tr>
@@ -493,6 +532,8 @@ export default function BusquedasGuardadasPage() {
                         <Button
                           variant="secondary"
                           onClick={() => {
+                            setError(null);
+                            setFeedback(null);
                             setEditingId(item.id);
                             setForm({
                               nombre: item.nombre,
@@ -508,9 +549,23 @@ export default function BusquedasGuardadasPage() {
                         </Button>
                         <Button
                           variant="danger"
+                          disabled={saving}
                           onClick={async () => {
-                            await api.delete(`/busquedas-guardadas/${item.id}`);
-                            await load();
+                            if (!window.confirm(`¿Eliminar la búsqueda «${item.nombre}» y sus alertas?`)) return;
+                            setSaving(true);
+                            setFeedback(null);
+                            setError(null);
+                            try {
+                              await api.delete(`/busquedas-guardadas/${item.id}`);
+                              if (editingId === item.id) resetForm();
+                              if (noveltyView?.searchId === item.id) setNoveltyView(null);
+                              setFeedback("Búsqueda eliminada.");
+                              await load();
+                            } catch {
+                              setError("No se pudo eliminar la búsqueda. Volvé a intentarlo.");
+                            } finally {
+                              setSaving(false);
+                            }
                           }}
                         >
                           Eliminar

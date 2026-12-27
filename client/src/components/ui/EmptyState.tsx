@@ -1,4 +1,3 @@
-import { Button } from './Button';
 import styles from './ui.module.css';
 
 export function EmptyState({
@@ -17,8 +16,8 @@ export function EmptyState({
       <strong>{title}</strong>
       {description ? <p>{description}</p> : null}
       {actionLabel && actionHref ? (
-        <a href={actionHref}>
-          <Button variant="secondary">{actionLabel}</Button>
+        <a href={actionHref} className={`${styles.button} ${styles.secondary}`}>
+          {actionLabel}
         </a>
       ) : null}
     </div>

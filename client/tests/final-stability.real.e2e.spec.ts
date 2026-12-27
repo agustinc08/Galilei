@@ -748,6 +748,15 @@ for (const [width, height] of [[1920, 1080], [1366, 768], [1280, 720], [1024, 76
         await page.goto('/' + route);
         await page.waitForLoadState('networkidle');
         if (section.account) expect.soft(new URL(page.url()).pathname, route).not.toBe('/login');
+        if (route === 'comparar') {
+          await expect(page.getByText('No se pudo completar la comparación')).toHaveCount(0);
+          await expect(page.getByText('Seleccioná fallos públicos')).toBeVisible();
+        }
+        if (route === 'consulta/imprimir') {
+          const back = page.getByRole('link', {name:'Volver a la consulta pública'});
+          await expect(back).toHaveAttribute('href','/consulta');
+          await expect(back.getByRole('button')).toHaveCount(0);
+        }
         if (route === 'corpus' || route === 'documentos') {
           await expect(page.getByRole('heading', {name: 'Pendientes de revisión'})).toBeVisible();
           await expect(page.getByText('No tenes permisos para realizar esta accion')).toHaveCount(0);
@@ -866,4 +875,44 @@ test.describe('connected case file', () => {
       });
     }
   }
+});
+
+test('saved search supports a nontechnical owner through rename and canceled deletion', async ({page}) => {
+  const name = 'Expediente de ensayo ' + randomUUID().slice(0, 8);
+  await login(page, accounts.operator);
+  await page.goto('/busquedas-guardadas');
+  const label = page.getByLabel('Nombre', { exact:true });
+  const submit = page.getByRole('button', { name:'Guardar búsqueda', exact:true });
+  await label.fill('   ');
+  await submit.click();
+  await expect(page.getByText('Ingresá un nombre para la búsqueda.')).toBeVisible();
+  await label.fill(name);
+  await page.getByLabel('Expediente',{exact:true}).fill('2024/731');
+  const created = page.waitForResponse(r=>r.request().method()==='POST' &&
+    new URL(r.url()).pathname==='/api/busquedas-guardadas');
+  await submit.click();
+  const response = await created;
+  expect(response.status()).toBe(201);
+  const { data: original } = await response.json() as {data:{id:number;queryJson:unknown;lastViewedAt:string}};
+  expect(original.queryJson).toEqual({expediente:'2024/731'});
+  const row = page.getByRole('row').filter({hasText:name});
+  await row.getByRole('button',{name:'Editar',exact:true}).click();
+  await label.fill(name+' editado');
+  const url = '/api/busquedas-guardadas/' + original.id;
+  const updated = page.waitForResponse(r=>r.request().method()==='PATCH' && new URL(r.url()).pathname===url);
+  await page.getByRole('button',{name:'Guardar cambios',exact:true}).click();
+  const patch = await updated;
+  expect(patch.status()).toBe(200);
+  expect(patch.request().postDataJSON()).toEqual({nombre:name+' editado'});
+  expect(await patch.json()).toMatchObject({data:{lastViewedAt:original.lastViewedAt,queryJson:original.queryJson}});
+  await expect(row).toContainText(name+' editado');
+  page.once('dialog',d=>d.dismiss());
+  const remove = row.getByRole('button',{name:'Eliminar',exact:true});
+  await remove.click();
+  expect((await page.request.get(url)).status()).toBe(200);
+  page.once('dialog',d=>d.accept());
+  await remove.click();
+  await expect(page.getByText('Búsqueda eliminada.')).toBeVisible();
+  await expect(row).toHaveCount(0);
+  expect((await page.request.get(url)).status()).toBe(404);
 });

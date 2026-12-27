@@ -272,7 +272,7 @@ export default function JudgmentComparisonPage() {
         <Button variant="secondary" onClick={() => void copyShareLink()} disabled={judgments.length < 2}>Copiar enlace público</Button>
       </div>
       <PageHeader title="Comparar fallos" description="Revisá lado a lado los datos publicados y las relaciones de cita verificadas. Las diferencias no expresan una valoración jurídica." />
-      {invalidSelection ? <StatusMessage variant="error" title="No se pudo completar la comparación" message="Elegí entre dos y cuatro fallos públicos para compararlos." /> : error ? <StatusMessage variant="error" title="No se pudo completar la comparación" message={error} /> : null}
+      {invalidSelection && idsValue !== null ? <StatusMessage variant="error" title="No se pudo completar la comparación" message="Elegí entre dos y cuatro fallos públicos para compararlos." /> : error ? <StatusMessage variant="error" title="No se pudo completar la comparación" message={error} /> : null}
       {message ? <StatusMessage variant="success" title="Listo" message={message} /> : null}
       {invalidSelection || !comparisonMatchesRequest || !comparison || judgments.length < 2 ? (
         <EmptyState title="Seleccioná fallos públicos" description="Agregá entre dos y cuatro fallos desde la búsqueda, una colección, favoritos o la ficha pública." />

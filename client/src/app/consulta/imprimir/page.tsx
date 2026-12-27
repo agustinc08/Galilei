@@ -33,6 +33,8 @@ export default function ConsultaImprimirPage() {
     return (
       <EmptyState
         title="Sin resultados para imprimir"
+        actionHref="/consulta"
+        actionLabel="Volver a la consulta pública"
         description="Vuelva a la consulta pública y seleccione resultados o ejecute una búsqueda."
       />
     );
