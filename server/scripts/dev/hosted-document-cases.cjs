@@ -203,6 +203,9 @@ module.exports = async function documents({ run, get, post, patch, call, server,
       await call('GET /api/' + workspace + suffix, reader, 404,
         { params, query, membership, state: 'shared', deny: true });
   };
+  await run('absent match input', () => call('GET /api/' + current + '/matches', admin, 404, {
+    params: { workspaceId, id: 'synthetic-missing-document' }, query, state:'absent fixture',
+  }));
   await run('other Sala', async () => {
     await deny('other Sala');
     await outside('PATCH', 'documents/{id}/folder', { params: resource, body: {folderId: contracts, confirmVisibilityChange: true} });

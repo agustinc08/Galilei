@@ -9,6 +9,12 @@ module.exports = async function intake({ get, post, patch, call, run }) {
   const reviewer = 'REVISOR';
   const base = 'corpus/institutional-ingestions';
   const unit = base + '/{id}';
+  await run('missing institutional attachment', () => call('POST /api/' + base + '/upload', operator, 400,
+    { test: 'required file', body: {} }));
+  await run('absent draft input', () => call('POST /api/' + unit + '/draft', operator, 404,
+    { state: 'absent fixture', body: {} }));
+  await run('absent OCR source', () => call('POST /api/ocr-human-review/documents/{documentId}/open', reviewer, 404,
+    { state: 'absent fixture', body: {} }));
   const upload = async (bytes, key = randomUUID()) => {
     const { data } = await post(base + '/upload', operator, undefined, {}, {
       multipart: (req) => req.set('Idempotency-Key', key).attach('file', bytes,

@@ -17,10 +17,17 @@ for (let index = 2; index < process.argv.length; index += 2) {
   inputs.set(flag, flag === '--jest' ? contents.trim().split(/\r?\n/u).filter(Boolean).map((line) => JSON.parse(line)) : JSON.parse(contents));
 }
 if (inputs.has('--check-coverage')) {
-  const { sha, summary } = inputs.get('--check-coverage');
-  if (inputs.size !== 1 || sha !== process.env.GITHUB_SHA || !summary?.inventoryMatch ||
-      summary.withoutRealHttp || summary.withoutPositiveHttp || summary.withoutValidationEvidence ||
-      summary.withoutNegativeAcl || summary.protectedWithoutAllow || summary.unmappedCases || summary.conflictingAuthorization) {
+  const { sha, summary, routes } = inputs.get('--check-coverage');
+  const gaps = ['withoutRealHttp', 'withoutPositiveHttp', 'withoutValidationEvidence',
+    'withoutNegativeAcl', 'protectedWithoutAllow', 'unmappedCases', 'conflictingAuthorization'];
+  if (inputs.size !== 1 || !sha || sha !== process.env.GITHUB_SHA || summary?.inventoryMatch !== true ||
+      !Array.isArray(routes) || !routes.length || routes.length !== summary.totalOperations ||
+      routes.length !== summary.observedOperations || summary.protectedOperations !== routes.filter((r) => !r.public).length ||
+      summary.sessionDenials !== summary.protectedOperations || gaps.some((key) => summary[key] !== 0) ||
+      routes.some(({ public: open, coverage: c, executedCases }) =>
+        !c?.realHttp || !c.positiveHttp || (c.validationRequired && !c.validationEvidence) ||
+        (!open && (!c.authorized || !c.sessionDenied || !c.negativeAcl)) ||
+        !executedCases?.length || executedCases.some((item) => item.sha !== sha || item.result !== 'PASS'))) {
     console.error('HTTP_ACL_GATE=FAIL', JSON.stringify(summary));
     process.exit(1);
   }
@@ -182,8 +189,12 @@ function routeInventory() {
       ids.add(id);
     }
     for (const route of routes) {
-      const real = route.executedCases.filter((entry) => entry.kind !== 'http-controlled');
-      const acl = route.executedCases.filter((entry) =>
+      // Keep focused modules in the artifact, but require the full application for each gate.
+      const real = route.executedCases.filter((entry) =>
+        (entry.kind === 'e2e-real' && entry.environment === 'hosted-api-postgresql-opensearch-v4') ||
+        (entry.kind === 'http-integration' && entry.suite === 'scripts/dev/hosted-contracts.cjs' &&
+          entry.environment === 'hosted-nest-appmodule-postgresql-v4'));
+      const acl = real.filter((entry) =>
         entry.scenario.startsWith('authorization-'));
       const has = (entries, check) => entries.some((entry) => check(entry.observed, entry));
       route.coverage = {
