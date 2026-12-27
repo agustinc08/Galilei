@@ -30,7 +30,7 @@ if [[ -d "$root/e2e-artifacts/screens" ]]; then
   cp -R "$root/e2e-artifacts/screens" "$RUNNER_TEMP/galilei-measurements/"
 fi
 contracts_status=0
-JWT_EXPIRES_IN=10m OLLAMA_BASE_URL=http://127.0.0.1:11434 \
+JWT_EXPIRES_IN=10m OCR_ENABLED=true BJC_OCR_QUEUE_NAME=hosted-browser-contracts OLLAMA_BASE_URL=http://127.0.0.1:11434 \
   node scripts/dev/hosted-contracts.cjs || contracts_status=$?
 node scripts/dev/http-contract-inventory.cjs --openapi "$root/openapi.json" \
   --playwright "$root/e2e-artifacts/report.json" \

@@ -1,0 +1,174 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const { Client } = require('pg');
+const { readFileSync } = require('node:fs');
+
+module.exports = async function editorial({ run, get, post, patch, remove, call }) {
+  const admin = 'ADMIN';
+  const reader = 'LECTOR';
+  const base = 'sentencias/{id}';
+  const publicBase = 'public/sentencias/{slug}';
+  const slugs = [];
+  const number = 'TEST-AUDIT-2026-01';
+  const sentence = (numeroSentencia) => ({
+    numeroSentencia, caratula: 'Caso de prueba de responsabilidad civil ' + numeroSentencia,
+    expediente: '2026/777', fecha: '2026-01-02', objeto: 'Daños y perjuicios',
+    actor: 'Persona Alfa TEST', demandado: 'Persona Beta TEST',
+  });
+  const { data: { id } } = await post('sentencias', admin, sentence(number));
+  const params = { id };
+  const pdf = readFileSync('src/corpus/fixtures/sprint154a1-hybrid.pdf');
+  let documentId;
+  await run('attach and retrieve original', async () => {
+    const upload = 'archivos/upload/sentencia/{sentenciaId}';
+    const options = { multipart: (req) => req.attach('file', pdf, 'fallo-test.pdf') };
+    const { data: file } = await post(upload, admin, undefined, { sentenciaId: id }, options);
+    const db = new Client({ connectionString: process.env.DATABASE_URL });
+    await db.connect();
+    try {
+      const { rows } = await db.query('SELECT "documentId" FROM "CorpusDocumentLink" WHERE "targetDomain"=$1 AND "targetType"=$2 AND "targetId"=$3', ['JURISPRUDENCIA', 'SENTENCIA', String(id)]);
+      assert.equal(rows.length, 1);
+      documentId = rows[0].documentId;
+    } finally {
+      await db.end();
+    }
+    await call('POST /api/' + upload, admin, 409, { ...options, params: { sentenciaId: id } });
+    await get('archivos/sentencia/{sentenciaId}', admin, { params: { sentenciaId: id } });
+    await get('archivos/{id}', admin, { params: { id: file.id } });
+    await get('archivos/{id}/download', admin, { params: { id: file.id },
+      check: (res) => assert.ok(pdf.equals(res.body)) });
+    await call('DELETE /api/archivos/{id}', admin, 409, { params: { id: file.id }, state: 'retained' });
+  });
+  await run('draft by PDF', async () => {
+    const url = 'archivos/upload/jurisprudencia';
+    await call('POST /api/' + url, admin, 400);
+    await post(url, admin, undefined, {}, {
+      multipart: (req) => req.attach('file', 'src/corpus/fixtures/sprint154a1-ten-pages.pdf'),
+      check: (res) => assert.ok(res.body.data.sentenciaId),
+    });
+  });
+  await run('draft workflows', async () => {
+    const sumario = { texto: 'Síntesis de una resolución sintética', tema: 'Daños' };
+    await post('sentencias/carga-rapida', admin, { sentencia: sentence('TEST-RAPIDA'), sumario });
+    await post('sentencias/crear-completa', admin, { sentencia: sentence('TEST-COMPLETA'), sumarios: [sumario] });
+    await post(base + '/sumarios/lote', admin, { sumarios: [sumario] }, params);
+  });
+  await run('edit and anonymize', async () => {
+    await patch(base, admin, { objeto: 'Responsabilidad civil' }, params);
+    await patch(base + '/anonimizar', admin, {}, params);
+    await patch(base + '/desanonimizar', admin, {}, params);
+    await patch(base + '/resumen', admin, { resumenIa: 'Resumen manual TEST', resumenFuente: 'manual' }, params);
+    await patch(base + '/resena', admin, { resena: 'Reseña sintética de ensayo' }, params);
+    await patch(base + '/resena/publicar', admin, {}, params);
+    await patch(base + '/resena/despublicar', admin, {}, params);
+  });
+  for (const [suffix, url, body] of [
+    ['citas', 'citas-fallo', { tipo: 'FALLOS', referencia: 'TEST-REF-01' }],
+    ['referencias-doctrinarias', 'referencias-doctrinarias', { autor: 'TEST', titulo: 'Ensayo de prueba' }],
+    ['referencias-jurisprudenciales', 'referencias-jurisprudenciales', { referencia: 'TEST-REF-02' }],
+    ['referencias-normativas', 'referencias-normativas', { tipoNorma: 'TEST', articulo: '123' }],
+  ]) {
+    await run('reference ' + url, async () => {
+      const { data } = await post(base + '/' + suffix, admin, body, params);
+      const ref = { id: data.id };
+      await patch(url + '/{id}', admin, body, ref);
+      await remove(url + '/{id}', admin, ref);
+    });
+  }
+  for (const suffix of ['citas/detectar', 'referencias-normativas/detectar', 'generar-cita']) {
+    await run(suffix, () => post(base + '/' + suffix, admin, {}, params));
+  }
+  await run('sumario lifecycle', async () => {
+    const { data } = await post('sumarios', admin, { sentenciaId: id, texto: 'Sumario TEST de sentencia sintética' });
+    const scope = { id: data.id };
+    await patch('sumarios/{id}/publicar', admin, {}, scope);
+    await patch('sumarios/{id}/despublicar', admin, {}, scope);
+    await remove('sumarios/{id}', admin, scope);
+  });
+  const { data: second } = await post('sentencias', admin, sentence('TEST-AUDIT-2026-02'));
+  for (const item of [id, second.id]) {
+    const { data } = await patch(base + '/publicar', admin, {}, { id: item });
+    assert.ok(data.publicado && data.slugPublico);
+    slugs.push(data.slugPublico);
+  }
+  await run('featured', async () => {
+    const updated = await post(base + '/generar-slug', admin, {}, params);
+    slugs[0] = updated.data.slugPublico;
+    await patch(base + '/destacar', admin, {}, params);
+    await patch(base + '/quitar-destacada', admin, {}, params);
+  });
+  await run('favorite', async () => {
+    const route = 'favoritos/{sentenciaId}';
+    await post(route, admin, {}, { sentenciaId: id });
+    await remove(route, admin, { sentenciaId: id });
+  });
+  await run('number lookup', () => get('sentencias/por-numero/{numeroSentencia}', admin,
+    { params: { numeroSentencia: number } }));
+  for (const suffix of ['', '/cita', '/citas', '/completa', '/documento', '/estructura', '/exportar-ficha',
+    '/ficha', '/posibles-duplicados', '/referencias-doctrinarias', '/referencias-jurisprudenciales',
+    '/referencias-normativas', '/resena', '/resumen', '/similares', '/timeline']) {
+    await run('internal ' + suffix, () => get(base + suffix, admin, { params, state: 'published' }));
+  }
+  for (const suffix of ['', '/cita', '/citas', '/coincidencias', '/documento', '/estructura', '/ficha',
+    '/mismo-expediente', '/pdf', '/relacionados', '/relaciones-verificadas']) {
+    const route = publicBase + suffix;
+    const query = suffix === '/coincidencias' ? { q: 'NATIVE' } : {};
+    await run('public ' + suffix, () => get(route, null,
+      { params: { slug: slugs[0] }, query, state: 'published',
+        check: suffix === '/pdf' ? (r) => assert.ok(pdf.equals(r.body)) : undefined }));
+    await run('missing ' + suffix, () => call('GET /api/' + route, null, 404,
+      { params: { slug: 'synthetic-missing-ruling' }, query, state: 'absent fixture' }));
+  }
+  if (documentId) {
+    for (const prefix of ['', 'public/']) {
+      for (const suffix of ['', '/file', '/structure', ...(prefix ? [] : ['/citation', '/matches'])]) {
+        const route = prefix + 'corpus/documents/{id}' + suffix;
+        const role = prefix ? null : admin;
+        const query = suffix === '/matches' ? { q: 'NATIVE' } : suffix === '/citation' ? { page: 1 } : {};
+        await run(route, () => get(route, role, { params: { id: documentId }, query, state: 'published' }));
+        await run('absent ' + route, () => call('GET /api/' + route, role, 404,
+          { params: { id: 'absent-synthetic-doc' }, query, state: 'absent fixture' }));
+      }
+    }
+  }
+  await run('candidate review', async () => {
+    await post(base + '/citas', admin, { tipo: 'FALLOS', referencia: 'Expte. N° 1234/2020' }, params);
+    const { data } = await post('research/citation-candidates/{sentenciaId}/extract', admin, {}, { sentenciaId: id });
+    assert.ok(data.candidates.length);
+    await patch('research/citation-candidates/{id}/review', admin,
+      { status: 'UNRESOLVED' }, { id: data.candidates[0].id });
+  });
+  await run('compare', () => get('research/comparisons/resolve', null, { query: { ids: slugs.join(',') } }));
+  await run('evolution', () => post('research/evolution/resolve', null, { slugs }));
+  for (const name of ['timelines', 'comparisons']) {
+    await run(name, async () => {
+      const route = 'research/' + name;
+      const { data } = await post(route, reader, { name: 'Responsabilidad civil TEST', slugs });
+      const scope = { id: data.id };
+      const detail = route + '/{id}';
+      await get(detail, reader, { params: scope, membership: 'owner', state: 'private' });
+      await call('GET /api/' + detail, admin, 404,
+        { params: scope, membership: 'non-owner', state: 'private', deny: true });
+      await patch(detail, reader, { name: 'Investigación TEST' }, scope);
+      if (name === 'timelines') await post(detail + '/export', reader, {}, scope);
+      await remove(detail, reader, scope);
+    });
+  }
+  await run('collection items', async () => {
+    const { data } = await post('research/collections', reader, { nombre: 'Colección privada TEST' });
+    const scope = { id: data.id };
+    const route = 'research/collections/{id}';
+    await get(route, reader, { params: scope, membership: 'owner' });
+    const { data: item } = await post(route + '/items/{sentenciaId}', reader, {}, { ...scope, sentenciaId: id });
+    await patch(route + '/items/{itemId}/note', reader, { nota: 'Lectura de prueba' }, { ...scope, itemId: item.id });
+    await remove(route + '/items/{itemId}', reader, { ...scope, itemId: item.id });
+    await remove(route, reader, scope);
+  });
+  await run('withdrawal', async () => {
+    await patch(base + '/despublicar', admin, {}, params);
+    await call('GET /api/' + publicBase, null, 404, { params: { slug: slugs[0] }, state: 'withdrawn' });
+    await remove(base, admin, params);
+    await call('PATCH /api/' + base + '/publicar', admin, 400, { params, state: 'archived' });
+  });
+};

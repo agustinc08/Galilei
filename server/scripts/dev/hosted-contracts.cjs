@@ -232,10 +232,63 @@ async function main() {
       await patch('roles/{id}', admin, { descripcion: 'TEST' }, { id });
       await remove('roles/{id}', admin, { id });
     });
-    await run('incident report', () => post('reportes-problemas', reader,
-      { tipo: 'FUNCIONAMIENTO', descripcion: 'Informe sintético de ensayo', ruta: '/personal' }));
+    await run('incident report', async () => {
+      const { data } = await post('reportes-problemas', reader,
+        { tipo: 'FUNCIONAMIENTO', descripcion: 'Informe sintético de ensayo', ruta: '/personal' });
+      await patch('admin/reportes-problemas/{id}', admin, { notasAdmin: 'Revisado' }, { id: data.id });
+      const logs = await get('logs', admin);
+      await get('logs/{id}', admin, { params: { id: logs.data[0].id } });
+    });
+    await run('norms', async () => {
+      const route = 'normas/{id}';
+      const { data: first } = await post('normas', admin, { codigo: 'TEST', articulo: '123' });
+      const { data: second } = await post('normas', admin, { codigo: 'TEST', articulo: '456' });
+      const params = { id: first.id };
+      await get(route, admin, { params });
+      await patch(route, admin, { titulo: 'Artículo de prueba' }, params);
+      const relation = { articuloDestinoId: second.id, tipoRelacion: 'equivalente' };
+      const { data } = await post(route + '/equivalencias', admin, relation, params);
+      await get(route + '/equivalencias', admin, { params });
+      await call('POST /api/' + route + '/equivalencias', admin, 400, { body: relation, params });
+      await remove('equivalencias-normativas/{id}', admin, { id: data.id });
+      await remove(route, admin, params);
+    });
+    await run('vocabulary', async () => {
+      const institute = 'institutos-juridicos/{id}';
+      const synonym = 'sinonimos-juridicos/{id}';
+      const source = { fuente: 'Procedencia sintética', identificadorFuente: 'TEST-0123' };
+      const { data: item } = await post('institutos-juridicos', admin,
+        { nombre: 'Voz sintética de ensayo', materia: 'Civil', ...source });
+      const params = { id: item.id };
+      await patch(institute, admin, { descripcion: 'Ejemplo de prueba' }, params);
+      await call('POST /api/' + institute + '/activacion', admin, 400, { body: { activo: true }, params });
+      await post(institute + '/revision', admin, { estado: 'APROBADO' }, params);
+      await post(institute + '/activacion', admin, { activo: true }, params);
+      const { data } = await post(institute + '/sinonimos', admin,
+        { termino: 'Voz de prueba', ...source }, params);
+      await get(institute + '/sinonimos', admin, { params });
+      const syn = { id: data.id };
+      await patch(synonym, admin, { termino: 'Voz alterna TEST' }, syn);
+      await post(synonym + '/revision', admin, { estado: 'APROBADO' }, syn);
+      await post(synonym + '/activacion', admin, { activo: true }, syn);
+      await remove(synonym, admin, syn);
+      await remove(institute, admin, params);
+    });
+    await run('runtime OCR verification', async () => {
+      await post('ocr-human-review/runtime/verify', admin, undefined, {}, {
+        multipart: (req) => req.attach('file', 'src/corpus/fixtures/sprint154a1-image-only.pdf'),
+        check: (res) => {
+          assert.equal(res.body.originalPreserved, true);
+          assert.equal(res.body.ocrAttempted, true);
+          assert.notEqual(res.body.status, 'CONTROLLED_ERROR');
+        },
+      });
+    });
     await run('document workflow', () => require('./hosted-document-cases.cjs')({
       run, get, post, patch, call, server, tokens, identities,
+    }));
+    await run('editorial workflow', () => require('./hosted-editorial-cases.cjs')({
+      run, get, post, patch, remove, call,
     }));
     console.log('HOSTED_CONTRACTS', JSON.stringify({ attempts, failures: failures.length }));
     if (failures.length) process.exitCode = 1;
