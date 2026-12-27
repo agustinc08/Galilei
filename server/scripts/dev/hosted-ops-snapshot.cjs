@@ -34,6 +34,10 @@ module.exports = async function snapshot(root) {
       (SELECT count(*) FROM pg_index i JOIN pg_class c ON c.oid=i.indrelid WHERE c.relnamespace='public'::regnamespace AND indisunique) AS unique_indexes,
       (SELECT count(*) FROM pg_index i JOIN pg_class c ON c.oid=i.indrelid WHERE c.relnamespace='public'::regnamespace AND NOT indisvalid) AS invalid_indexes`);
     snapshot.summary = summary;
+    snapshot.retainedByAction = await query(`SELECT accion, count(*) AS events,
+      sum(("datosDespues"->>'orphanCandidateCount')::int) AS candidates,
+      sum(("datosDespues"->>'sharedBlobCount')::int) AS shared
+      FROM "AccionLog" WHERE "datosDespues" ? 'orphanCandidateCount' GROUP BY accion`);
     snapshot.stages = await query(`SELECT 'workspace' AS queue, status, count(*) AS jobs FROM "WorkspaceOcrJob" GROUP BY status
       UNION ALL SELECT 'corpus', status, count(*) FROM "CorpusOcrJob" GROUP BY status
       UNION ALL SELECT 'outbox', CASE WHEN "processedAt" IS NOT NULL THEN 'done' WHEN "failedAt" IS NOT NULL THEN 'failed' ELSE 'pending' END, count(*) FROM "SearchIndexOutbox" GROUP BY 2`);
@@ -60,9 +64,10 @@ module.exports = async function snapshot(root) {
     }
     const stored = await query('SELECT "storageKey",sha256,"sizeBytes" FROM "CorpusDocumentFile"');
     await db.query('COMMIT');
+    const keys = new Set(stored.map(({storageKey}) => storageKey));
     const seen = new Map();
     const files = { references: stored.length, bytes: 0, referencedBytes: 0, physical: 0, temporary: 0,
-      unreferenced: 0, unreferencedBytes: 0, invalid: 0, missing: 0 };
+      candidateSizes: [], unreferenced: 0, unreferencedBytes: 0, invalid: 0, missing: 0 };
     const hash = async (f) => {
       const value = createHash('sha256');
       for await (const chunk of fs.createReadStream(f)) value.update(chunk);
@@ -79,8 +84,8 @@ module.exports = async function snapshot(root) {
           files.physical++;
           files.bytes += size;
           if (key.endsWith('.tmp')) files.temporary++;
-          const refs = stored.filter((r) => r.storageKey === key);
-          if (!refs.length) {
+          if (!keys.has(key)) {
+            files.candidateSizes.push(size);
             files.unreferenced++;
             files.unreferencedBytes += size;
           } else {

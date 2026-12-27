@@ -122,7 +122,7 @@ module.exports = async function measureSessions({ server, tokens, root }) {
       let missed = 0;
       if (mode === 'burst') {
         for (let start = 0; start < count; start += n) {
-          await Promise.all(Array.from({ length: n }, (_, i) => one(start + i)));
+          await Promise.all(Array.from({ length: Math.min(n, count - start) }, (_, i) => one(start + i)));
           if (values.some((ms) => ms > 5000) || statuses[200] !== values.length) break;
         }
       } else {
@@ -151,7 +151,11 @@ module.exports = async function measureSessions({ server, tokens, root }) {
       report.runs.push(row);
       const accepted = row.p95 <= 1000 && row.max < 5000 && !errors && !missed && values.length === count &&
         !pressure(after) && after.deadlocks === before.deadlocks;
-      if (!accepted) report.stopped = 'limit at ' + mode + '/' + n;
+      if (!accepted) {
+        report.stopped = 'limit at ' + mode + '/' + n;
+        report.reasons = { p95: row.p95, max: row.max, errors, missed, samples: values.length, expected: count,
+          pressure: pressure(after), newDeadlocks: after.deadlocks - before.deadlocks };
+      }
       console.log('HOSTED_USER_TRIAL', JSON.stringify({ mode, n, peak, samples: row.samples, errors, missed,
         p95: row.p95, accepted }));
       persist();
