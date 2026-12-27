@@ -56,6 +56,7 @@ model Usuario {
   ocrReviewApprovals             OcrHumanReviewApproval[]         @relation("OcrHumanReviewApprovalActor")
   workspaceFoldersCreated        WorkspaceFolder[]                @relation("WorkspaceFolderCreator")
   workspaceDocumentsUploaded     WorkspaceDocument[]              @relation("WorkspaceDocumentUploader")
+  archivedPersonalDocuments      PersonalDocumentArchive[]
   personalWorkspaceDocuments     WorkspaceDocument[]              @relation("WorkspaceDocumentOwner")
   personalWorkspaceFolders       WorkspaceFolder[]                @relation("WorkspaceFolderOwner")
   institutosJuridicosCreados     InstitutoJuridico[]              @relation("InstitutoJuridicoCreator")
@@ -698,6 +699,7 @@ model CorpusDocument {
   digestoCollections      DigestoCollectionMembership[]
   digestoTopics           CorpusDocumentTopic[]
   digestoTags             CorpusDocumentTag[]
+  personalArchives        PersonalDocumentArchive[]
   workspaceDocuments      WorkspaceDocument[]
   sourceFiles             SourceFile[]
   importRunItems          CorpusImportRunItem[]
@@ -809,6 +811,10 @@ model SourceScanRun {
   id                   String              @id @default(cuid())
   sourceId             String
   activeLockSourceId   String?             @unique
+  requestedById        Int?
+  attempt              Int                 @default(0)
+  leaseToken           String?
+  leaseExpiresAt       DateTime?
   status               SourceScanRunStatus @default(QUEUED)
   startedAt            DateTime            @default(now())
   completedAt          DateTime?
@@ -835,6 +841,7 @@ model SourceScanRun {
   createdAt            DateTime            @default(now())
 
   @@index([sourceId, startedAt(sort: Desc)])
+  @@index([status, leaseExpiresAt])
 }
 
 enum WorkspaceDependencyType {
@@ -945,6 +952,20 @@ model WorkspaceDocument {
   @@index([workspaceId, folderId, createdAt])
   @@index([ownerUserId, createdAt])
   @@index([documentId])
+}
+
+// Absence of a live WorkspaceDocument link keeps archived content outside all
+// existing private readers, including those in the rollback build.
+model PersonalDocumentArchive {
+  documentId   String         @id
+  ownerUserId  Int
+  uploadedById Int
+  folderId     String?
+  archivedAt   DateTime       @default(now())
+  document     CorpusDocument @relation(fields: [documentId], references: [id], onDelete: Restrict)
+  owner        Usuario        @relation(fields: [ownerUserId], references: [id], onDelete: Restrict)
+
+  @@index([ownerUserId, archivedAt])
 }
 
 model WorkspaceFolderGrant {
@@ -1464,6 +1485,10 @@ model WorkspaceOcrJob {
 }
 
 model WorkspaceOcrPage {
+  revision     Int                @default(0)
+  reviewedAt   DateTime?
+  reviewedById Int?
+  machineText  String?            @db.Text
   id           String             @id @default(cuid())
   workspaceId  String
   documentId   String

@@ -98,7 +98,13 @@ echo "HOSTED_FULL_RESTORE=PASS independent_postgres=true elapsed_seconds=$((SECO
 base=264f1479f7bd147fcab82a6cfbe0b042e25046b1
 repo="$(git rev-parse --show-toplevel)"
 git -C "$repo" fetch --no-tags --depth=1 origin "$base"
-git -C "$repo" diff --exit-code "$base" HEAD -- server/prisma/schema.prisma server/prisma/migrations
+# This is an application rollback on an expanded schema. Pin both reviewed
+# objects and keep exact equality for every previous migration and lock.
+addition=server/prisma/migrations/20261227133000_document_maintenance/migration.sql
+[[ "$(git -C "$repo" rev-parse HEAD:server/prisma/schema.prisma)" == 0e5842f703ab762b0f5cf50494b3b607ac44eccc ]]
+[[ "$(git -C "$repo" rev-parse HEAD:"$addition")" == c8cf1888ca85a0f313f0034b6353ed3d6ae38978 ]]
+[[ "$(git -C "$repo" diff --name-status "$base" HEAD -- server/prisma/migrations)" == $(printf 'A\t%s' "$addition") ]]
+git -C "$repo" diff --exit-code "$base" HEAD -- server/prisma/migrations ":(exclude)$addition"
 previous="$drill/previous-app"
 mkdir "$previous"
 git -C "$repo" archive --format=tar "$base" | tar -xf - -C "$previous"

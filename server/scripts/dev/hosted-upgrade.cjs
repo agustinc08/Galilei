@@ -61,7 +61,7 @@ module.exports = async function verifyUpgrade(root) {
     await check(pg, name);
     const rows = async (statement) => (await pg.query(statement)).rows;
     assert.equal((await rows("SELECT 1 FROM pg_tables WHERE schemaname='public'")).length, 0);
-    for (const next of [37, 38, 39, 42, names.length, names.length]) {
+    for (const next of [37, 38, 39, 42, 43, names.length, names.length]) {
       for (const entry of names.slice(count, next)) {
         fs.mkdirSync(path.join(stage, entry));
         fs.copyFileSync(path.join(history, entry, 'migration.sql'), path.join(stage, entry, 'migration.sql'));
@@ -96,6 +96,14 @@ module.exports = async function verifyUpgrade(root) {
         assert.deepEqual(await rows('SELECT "estadoValidacion" FROM "InstitutoJuridico"'), [{estadoValidacion:'PENDIENTE_REVISION'}]);
       }
       if (next >= 43) assert.deepEqual(await rows('SELECT "sessionVersion" FROM "Usuario"'), [{sessionVersion:0}]);
+      if (next >= 44) {
+        const state=await rows(`SELECT table_name,column_name FROM information_schema.columns
+          WHERE table_schema='public' AND
+           ((table_name='WorkspaceOcrPage' AND column_name IN ('reviewedById','reviewedAt','machineText','revision'))
+             OR (table_name='SourceScanRun' AND column_name IN ('requestedById','attempt','leaseToken','leaseExpiresAt'))
+             OR (table_name='PersonalDocumentArchive' AND column_name IN ('ownerUserId','documentId','folderId','archivedAt','uploadedById')))`);
+        assert.equal(state.length,13);
+      }
       measurements.push({from:count,to:next,elapsed:Date.now()-start,checksums:applied.length,fixturePreserved:true});
       count = next;
     }
