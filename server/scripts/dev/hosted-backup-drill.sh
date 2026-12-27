@@ -136,7 +136,7 @@ smoke_rollback_app() (
   ui_pid=$!
   trap 'kill "$ui_pid" "$api_pid" 2>/dev/null || true; wait "$ui_pid" "$api_pid" 2>/dev/null || true' EXIT
   if ! curl --retry 15 --retry-delay 1 --retry-connrefused --max-time 5 --fail --silent --show-error http://127.0.0.1:4621/api/health/ready >/dev/null; then
-    tail -n 20 "$drill/rollback-api.log" "$drill/rollback-ui.log"
+    echo "HOSTED_ROLLBACK_STARTUP=FAIL" >&2
     exit 1
   fi
   node "$repo/client/scripts/hosted-rollback-smoke.cjs"
@@ -147,6 +147,13 @@ smoke_rollback_app() (
     [[ "$(realpath "$drill/pgdata")" == "$root"/drill.*/pgdata ]]
     db_start=$(now_ms)
     "$pg/pg_ctl" -D "$drill/pgdata" -m fast -w stop
+    if ! kill -0 "$api_pid" 2>/dev/null; then
+      echo "HOSTED_DISRUPTION=FAIL API exited with the database" >&2
+      exit 1
+    fi
+    if grep -q 'SEARCH_IDLE_CONNECTION_LOST' "$drill/rollback-api.log"; then
+      echo "HOSTED_IDLE_POOL_EVENT=OBSERVED"
+    fi
     unavailable=$(curl -sS --max-time 20 -o "$drill/health.json" -w '%{http_code}' "$endpoint/ready")
     [[ "$unavailable" == 503 ]]
     jq -e '.status=="not_ready" and .checks.database=="error" and .checks.api=="ok"' "$drill/health.json" >/dev/null
@@ -154,6 +161,8 @@ smoke_rollback_app() (
     "$pg/pg_ctl" -D "$drill/pgdata" -l "$drill/postgres.log" -o "-h 127.0.0.1 -p 55435 -k $drill" -w start
     curl -fsS --retry 5 --retry-delay 1 --max-time 15 "$endpoint/ready" | jq -e '.checks.database=="ok"' >/dev/null
     db_ms=$(( $(now_ms) - db_start ))
+    echo "HOSTED_DATABASE_RECONNECT=PASS ready_during=503 live_during=200"
+    node "$repo/client/scripts/hosted-rollback-smoke.cjs"
     [[ "$(realpath "/proc/$api_pid/cwd")" == "$repo/server" && "$(ps -o ppid= -p "$api_pid" | tr -d ' ')" == "$BASHPID" ]]
     api_start=$(now_ms)
     kill -KILL "$api_pid"

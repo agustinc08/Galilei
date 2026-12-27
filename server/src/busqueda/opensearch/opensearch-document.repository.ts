@@ -1,4 +1,5 @@
-import { Pool, type PoolClient } from 'pg';
+import type { Pool, PoolClient } from 'pg';
+import { createSearchPool } from '../search-pool';
 import {
   resolveSearchDatabasePoolConfig,
   type ApprovedRuntimePgConfig,
@@ -197,7 +198,7 @@ export class OpenSearchDocumentRepository {
   private readonly pool: Pool;
 
   constructor(databaseConfig?: string | ApprovedRuntimePgConfig) {
-    this.pool = new Pool({
+    this.pool = createSearchPool('projection', {
       ...resolveSearchDatabasePoolConfig(databaseConfig),
       max: 4,
       connectionTimeoutMillis: 5000,

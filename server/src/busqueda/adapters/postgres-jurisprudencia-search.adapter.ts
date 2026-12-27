@@ -1,4 +1,5 @@
-import { Pool } from 'pg';
+import type { Pool } from 'pg';
+import { createSearchPool } from '../search-pool';
 import {
   resolveSearchDatabasePoolConfig,
   type ApprovedRuntimePgConfig,
@@ -571,7 +572,7 @@ export class PostgresJurisprudenciaSearchAdapter implements SearchSourceAdapter 
       configuredStatementTimeout <= 7500
         ? configuredStatementTimeout
         : 4000;
-    this.pool = new Pool({
+    this.pool = createSearchPool('jurisprudencia', {
       ...resolveSearchDatabasePoolConfig(databaseConfig),
       max: 4,
       // Keep one established local PostgreSQL connection across idle periods.

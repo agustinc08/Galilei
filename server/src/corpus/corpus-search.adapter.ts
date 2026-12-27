@@ -1,6 +1,7 @@
 /* eslint prettier/prettier: off -- Keep unrelated Search SQL formatting out of this workspace change. */
 import { createHash } from 'node:crypto';
-import { Pool } from 'pg';
+import type { Pool } from 'pg';
+import { createSearchPool } from '../busqueda/search-pool';
 import {
   resolveSearchDatabasePoolConfig,
   type ApprovedRuntimePgConfig,
@@ -499,7 +500,7 @@ export class CorpusSearchSourceAdapter implements SearchSourceAdapter {
     candidateStrategy: 'predicate-v1' | 'set-algebra-v2' = 'set-algebra-v2',
   ) {
     const poolConfig = resolveSearchDatabasePoolConfig(databaseConfig);
-    this.pool = new Pool({
+    this.pool = createSearchPool('corpus', {
       ...poolConfig,
       // The interactive deadline includes planning and LLVM compilation.
       // Estimated costs for recursive ACL and lateral joins can jump with statistics.
