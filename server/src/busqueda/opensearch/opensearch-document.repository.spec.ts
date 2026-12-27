@@ -32,6 +32,7 @@ describe('OpenSearchDocumentRepository mutation barrier', () => {
 
     const lock = queries.find((sql) => sql.startsWith('LOCK TABLE'));
     expect(lock).toContain('"CorpusDocument"');
+    expect(lock).toContain('"PersonalDocumentArchive"');
     expect(lock).toContain('"Sentencia"');
     expect(lock).toContain('"Sumario"');
     expect(lock).toContain('"SearchIndexOutbox"');
@@ -41,6 +42,27 @@ describe('OpenSearchDocumentRepository mutation barrier', () => {
     expect(queries).toContain('COMMIT');
     expect(client.release).toHaveBeenCalledTimes(1);
   });
+});
+
+it('excludes owner archives from incremental writes, full projections and parity checks', async () => {
+  const query = jest.fn((sql: string) => {
+    expect(sql).toContain('NOT EXISTS');
+    expect(sql).toContain(
+      'FROM "PersonalDocumentArchive" a WHERE a."documentId"=d.id',
+    );
+    return { rows: [] };
+  });
+  const repository = Object.create(
+    OpenSearchDocumentRepository.prototype,
+  ) as OpenSearchDocumentRepository;
+  const client = { query } as unknown as Parameters<
+    typeof repository.corpusPage
+  >[0];
+  Object.defineProperty(repository, 'pool', { value: client });
+  await repository.corpusPage(client, '', 5);
+  await repository.corpusEligibleIdPage(client, '', 5);
+  await repository.getCorpusDocument('personal-archive');
+  expect(query).toHaveBeenCalledTimes(3);
 });
 
 describe('OpenSearchDocumentRepository stale Corpus deletes', () => {

@@ -7,10 +7,27 @@ module.exports=async function lifecycle({get,post,patch,call,role,other,owner,fi
   const row=async(id,destination)=>(await list(destination)).find(r=>r.documentId===id);
   const revision=async(id,destination)=>(await row(id,destination)).document.updatedAt;
   const change=(id,body)=>patch(doc,role,body,{id},owner);
-  const verify=async(id,name)=>{
+  const indexState=async(id,title)=>{
+    assert.equal(process.env.OPENSEARCH_NODE,'http://127.0.0.1:19239');
+    assert.equal(process.env.OPENSEARCH_INDEX_ALIAS,'galilei-ci-browser-active');
+    const until=performance.now()+10000;
+    while(performance.now()<until){
+      const r=await fetch('http://127.0.0.1:19239/galilei-ci-browser-active/_doc/'+encodeURIComponent(id),{signal:AbortSignal.timeout(3000)});
+      const record=await r.json();
+      if(title===null && r.status===404 && record.found===false)return;
+      if(r.status===200 && record._source?.title===title){
+        assert.equal(record._source.visibility,'RESTRICTED');
+        assert.ok(record._source.ownerUserId);
+        return;
+      }
+      await new Promise(resolve=>setTimeout(resolve,300));
+    }
+    assert.fail('Personal index transition missing');
+  };
+  const verify=async(id,name,download=false)=>{
     const details=await get(doc,role,{...owner,params:{id}});
     assert.equal(details.file.filename,name);
-    await get(doc+'/file',role,{params:{id},...owner,check:r=>assert.deepEqual(Buffer.from(r.text??r.body),bytes)});
+    if(download)await get(doc+'/file',role,{params:{id},...owner,check:r=>assert.deepEqual(Buffer.from(r.text??r.body),bytes)});
   };
   const initial=await revision(file.id,folderId);
   const rename={action:'RENAME',filename:'Alegato de Peña.txt',expectedVersion:initial};
@@ -27,7 +44,8 @@ module.exports=async function lifecycle({get,post,patch,call,role,other,owner,fi
   const {documentId:id}=await change(file.id,copy);
   assert.notEqual(id,file.id);
   await call(key,role,409,{params:file,body:copy,state:'collision'});
-  await verify(id,copy.filename);
+  await verify(id,copy.filename,true);
+  await indexState(id,'Copia privada');
   await call('GET /api/'+doc+'/file',other,404,{params:{id},deny:true,membership:'non-owner',state:'copy'});
   const target=await post('personal/folders',role,{name:'Versiones',parentId:folderId},{},owner);
   await change(id,{action:'MOVE',folderId:target.id,expectedVersion:await revision(id,folderId)});
@@ -36,6 +54,7 @@ module.exports=async function lifecycle({get,post,patch,call,role,other,owner,fi
   assert.equal(await row(id,target.id),undefined);
   const entry=(await archives(role)).find(e=>e.documentId===id);
   assert.ok(entry?.version);
+  await indexState(id,null);
   assert.ok(!(await archives(other)).some(e=>e.documentId===id));
   for(const suffix of ['','/file'])await call('GET /api/'+doc+suffix,role,404,{params:{id},state:'archived'});
   await verify(file.id,'Alegato de Peña.txt');
@@ -43,7 +62,8 @@ module.exports=async function lifecycle({get,post,patch,call,role,other,owner,fi
   await call(key,role,409,{params:{id},body:restore,state:'conflict restoring'});
   await call(key,other,404,{params:{id},body:restore,deny:true,membership:'non-owner',state:'archived'});
   await change(id,{...restore,filename:'Anexo recuperado.txt'});
-  await verify(id,'Anexo recuperado.txt');
+  await verify(id,'Anexo recuperado.txt',true);
+  await indexState(id,'Anexo recuperado');
   await verify(file.id,'Alegato de Peña.txt');
   assert.ok(!(await archives(role)).some(e=>e.documentId===id));
   console.log('HOSTED_PERSONAL_LIFECYCLE=PASS',role,'copy=true restore=true isolated=true');

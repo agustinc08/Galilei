@@ -10,6 +10,12 @@ import type {
   SentenciaSearchProjection,
 } from './opensearch-search-document';
 
+// Use the same predicate for rebuilding, comparing IDs and applying outbox changes.
+const CORPUS_ELIGIBLE = `d."status" IN ('INDEXED','OCR_REQUIRED')
+  AND ((d."documentScope"='GENERAL' AND d."visibility" IN ('PUBLIC','INTERNAL'))
+    OR (d."documentScope"='PRIVATE_WORKSPACE' AND NOT EXISTS (
+      SELECT 1 FROM "PersonalDocumentArchive" a WHERE a."documentId"=d.id
+    )))`;
 const CORPUS_SELECT = `
 SELECT d."id", d."documentType", d."title", d."subtitle", d."jurisdiction", d."court", d."chamber", d."instance",
        d."caseNumber", d."docket", d."decisionDate", d."visibility", d."documentScope"::text AS "documentScope",
@@ -167,6 +173,7 @@ const MUTATION_TABLES = [
   'CorpusDocumentTag',
   'DigestoCollectionMembership',
   'WorkspaceDocument',
+  'PersonalDocumentArchive',
   'SourceFile',
   'Sentencia',
   'Sumario',
@@ -288,9 +295,7 @@ export class OpenSearchDocumentRepository {
     const result = await client.query<CorpusSearchProjection>(
       `${CORPUS_SELECT}
        WHERE d."id" > $1
-         AND d."status" IN ('INDEXED', 'OCR_REQUIRED')
-         AND ((d."documentScope" = 'GENERAL' AND d."visibility" IN ('PUBLIC', 'INTERNAL'))
-           OR d."documentScope" = 'PRIVATE_WORKSPACE')
+         AND ${CORPUS_ELIGIBLE}
        ORDER BY d."id" LIMIT $2`,
       [afterId, limit],
     );
@@ -334,9 +339,7 @@ export class OpenSearchDocumentRepository {
       `SELECT d."id"
          FROM "CorpusDocument" d
         WHERE d."id" > $1
-          AND d."status" IN ('INDEXED', 'OCR_REQUIRED')
-          AND ((d."documentScope" = 'GENERAL' AND d."visibility" IN ('PUBLIC', 'INTERNAL'))
-            OR d."documentScope" = 'PRIVATE_WORKSPACE')
+          AND ${CORPUS_ELIGIBLE}
         ORDER BY d."id" LIMIT $2`,
       [afterId, limit],
     );
@@ -398,9 +401,7 @@ export class OpenSearchDocumentRepository {
   async getCorpusDocument(id: string): Promise<CorpusSearchProjection | null> {
     const result = await this.pool.query<CorpusSearchProjection>(
       `${CORPUS_SELECT}
-       WHERE d."id" = $1 AND d."status" IN ('INDEXED', 'OCR_REQUIRED')
-         AND ((d."documentScope" = 'GENERAL' AND d."visibility" IN ('PUBLIC', 'INTERNAL'))
-           OR d."documentScope" = 'PRIVATE_WORKSPACE')`,
+       WHERE d."id" = $1 AND ${CORPUS_ELIGIBLE}`,
       [id],
     );
     return result.rows[0] ?? null;
