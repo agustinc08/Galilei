@@ -35,12 +35,23 @@ class UxQaReporter {
     }
   }
 
-  onEnd(result) {
-    fs.mkdirSync(runDir, { recursive: true });
-    const counts = this.records.reduce((acc, record) => {
+  static countScenarios(records) {
+    const counts = records.reduce((acc, record) => {
       acc[record.status] = (acc[record.status] || 0) + 1;
       return acc;
     }, {});
+    const pass = counts.PASS || 0;
+    const fail = counts.FAIL || 0;
+    const mapped = counts.COVERED_BY_PRODUCT_E2E || 0;
+    const deferred = Object.entries(counts)
+      .filter(([status]) => status.startsWith('DEFERRED') || status === 'AUTH_E2E_RUN_SEPARATELY')
+      .reduce((sum, [, count]) => sum + count, 0);
+    const other = records.length - pass - fail - deferred - mapped;
+    return { total: records.length, pass, fail, mapped, deferred, other, byStatus: counts };
+  }
+
+  onEnd(result) {
+    fs.mkdirSync(runDir, { recursive: true });
     const failed = this.records.filter((record) => record.status === 'FAIL');
     const report = {
       generatedAt: new Date().toISOString(),
@@ -52,7 +63,7 @@ class UxQaReporter {
       routeRegistry: publicRoutes,
       scenarios: this.records,
       tests: this.tests,
-      counts: { total: this.records.length, pass: counts.PASS || 0, fail: counts.FAIL || 0, deferred: Object.entries(counts).filter(([status]) => status.startsWith('DEFERRED') || status === 'AUTH_E2E_RUN_SEPARATELY').reduce((sum, [, count]) => sum + count, 0), byStatus: counts },
+      counts: UxQaReporter.countScenarios(this.records),
       consoleErrors: this.records.flatMap((record) => record.consoleErrors || []),
       reactWarnings: this.records.flatMap((record) => record.reactWarnings || []),
       pageErrors: this.records.flatMap((record) => record.pageErrors || []),
@@ -72,7 +83,7 @@ class UxQaReporter {
       `- Generated: ${report.generatedAt}`,
       `- Branch / SHA: ${report.branch || 'unknown'} / ${report.gitSha || 'unknown'}`,
       `- Browser: ${report.browser}`,
-      `- Scenarios: ${report.counts.total} total, ${report.counts.pass} pass, ${report.counts.fail} fail, ${report.counts.deferred} deferred`,
+      `- Scenarios: ${report.counts.total} total, ${report.counts.pass} pass, ${report.counts.fail} fail, ${report.counts.deferred} deferred, ${report.counts.mapped} mapped to product E2E, ${report.counts.other} other`,
       `- Screenshots: ${path.join(runDir, 'screenshots')}`,
       `- Unexpected console errors: ${report.consoleErrors.length}`,
       `- React warnings: ${report.reactWarnings.length}`,

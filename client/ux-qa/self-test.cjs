@@ -51,3 +51,16 @@ test('the anonymous browser fixture returns a scoped session denial', () => {
   assert.equal(isExpectedNetworkStatus(url, fixture.status), true);
   assert.equal(isExpectedNetworkStatus('http://local/api/usuarios', 401), false);
 });
+
+test('reporter separates product E2E references from actual responsive passes and accounts for every status', () => {
+  const Reporter = require('./reporter.cjs');
+  const input = ['PASS', 'FAIL', 'DEFERRED_ENV', 'AUTH_E2E_RUN_SEPARATELY', 'COVERED_BY_PRODUCT_E2E', 'UNKNOWN'];
+  const totals = Reporter.countScenarios(input.map((status) => ({ status })));
+  assert.equal(totals.total, 6);
+  assert.equal(totals.pass, 1);
+  assert.equal(totals.fail, 1);
+  assert.equal(totals.mapped, 1);
+  assert.equal(totals.deferred, 2);
+  assert.equal(totals.other, 1);
+  assert.equal(totals.byStatus.UNKNOWN, 1);
+});
