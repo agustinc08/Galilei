@@ -668,6 +668,11 @@ async function captureScreen(page: Page, key: string) {
       ['hidden', 'clip'].includes(getComputedStyle(element).overflowX)).length,
   }), unnamedButtons);
   writeFileSync(getE2eArtifactPath('screens', name + '.json'), JSON.stringify({...measurements,visual,unnamedForms:Object.fromEntries(unnamedForms)}));
+  expect.soft(visual.low, key + ' text contrast').toEqual([]);
+  expect.soft(visual.nested, key + ' nested links/buttons').toEqual([]);
+  for (const [role, count] of unnamedForms) {
+    expect.soft(count, key + ' unnamed ' + role).toBe(0);
+  }
   expect.soft(measurements.unnamedButtons, key).toBe(0);
   expect.soft(measurements.clippedControls, key).toBe(0);
   expect.soft(measurements.chars, key).toBeGreaterThan(0);

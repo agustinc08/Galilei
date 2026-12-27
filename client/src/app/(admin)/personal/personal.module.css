@@ -11,7 +11,7 @@
 .left, .right { display: grid; gap: 16px; min-width: 0; }
 .sectionHeader, .resultsHeader { display: flex; justify-content: space-between; align-items: start; gap: 12px; }
 .sectionHeader h2, .resultsHeader h2 { margin: 0; font-size: 17px; }
-.sectionHeader p { margin: 4px 0 0; color: #627d98; font-size: 13px; }
+.sectionHeader p { margin: 4px 0 0; color: #51697e; font-size: 13px; }
 .breadcrumb { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 13px 0 7px; color: #486581; font-size: 13px; }
 .breadcrumb button, .textButton { border: 0; background: none; color: #1667a8; text-decoration: underline; cursor: pointer; padding: 0; font: inherit; }
 .folderList, .documentList { list-style: none; padding: 0; margin: 0; }
@@ -19,8 +19,8 @@
 .folderButton { display: grid; grid-template-columns: 24px minmax(0, 1fr) auto; width: 100%; align-items: center; gap: 8px; padding: 10px 4px; border: 0; background: transparent; text-align: left; color: #102a43; cursor: pointer; }
 .folderIcon { width: 18px; height: 18px; color: #486581; }
 .folderButton:hover { background: #f4f8fb; }
-.folderButton small { color: #627d98; }
-.empty { padding: 12px 4px; color: #627d98; font-size: 14px; }
+.folderButton small { color: #51697e; }
+.empty { padding: 12px 4px; color: #51697e; font-size: 14px; }
 .inlineForm { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 10px; border-top: 1px solid #e6edf3; padding-top: 16px; margin-top: 6px; }
 .inlineForm label, .uploadForm label, .searchForm label { font-weight: 600; font-size: 13px; }
 .inlineForm input, .searchForm input { min-width: 0; }
@@ -39,7 +39,7 @@
 .folderUpload > label { font-size: 13px; font-weight: 600; }
 .uploadEmptyState { margin: 0; padding: 11px 13px; border-left: 3px solid #b8d7e7; border-radius: 0 6px 6px 0; color: #526b7d; background: #f6fafc; font-size: 13px; line-height: 1.45; }
 .uploadAction { display: flex; justify-content: flex-end; }
-.fieldHelp { margin: 0; color: #627d98; font-size: 12px; line-height: 1.45; }
+.fieldHelp { margin: 0; color: #51697e; font-size: 12px; line-height: 1.45; }
 .selectionSummary { margin: 0; padding: 10px 12px; border: 1px solid #c1e3d1; border-radius: 8px; color: #164c37; background: #f2faf5; font-size: 13px; font-weight: 650; }
 .folderProgress { display: grid; gap: 7px; padding: 10px; border: 1px solid #d8e4ec; border-radius: 7px; background: #f8fbfd; }
 .folderProgress > p { margin: 0; color: #334e68; font-size: 13px; line-height: 1.45; }
@@ -49,7 +49,7 @@
 .fileDetails ul { display: grid; gap: 5px; max-height: 14rem; margin: 8px 0 0; padding: 0 0 0 18px; overflow: auto; }
 .fileDetails li { padding-right: 3px; overflow-wrap: anywhere; }
 .fileDetails li span,.fileDetails li small { display: block; }
-.fileDetails li small { color: #627d98; line-height: 1.4; }
+.fileDetails li small { color: #51697e; line-height: 1.4; }
 .primary, .secondary { min-height: 36px; padding: 7px 12px; border-radius: 7px; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
 .primary { border: 1px solid #1667a8; color: #fff; background: #1667a8; }
 .primary:disabled, .secondary:disabled { cursor: not-allowed; opacity: .55; }
@@ -60,7 +60,7 @@
 .documentList li { display: flex; justify-content: space-between; align-items: center; gap: 14px; padding: 12px 0; border-top: 1px solid #e6edf3; }
 .documentList li > div:first-child { display: grid; gap: 4px; min-width: 0; }
 .documentList li strong, .documentList li span { overflow-wrap: anywhere; }
-.documentList li span { color: #627d98; font-size: 12px; }
+.documentList li span { color: #51697e; font-size: 12px; }
 .matchSource { color: #334e68; font-size: 12px; font-weight: 600; }
 .documentList li p { margin: 3px 0 0; color: #486581; font-size: 13px; line-height: 1.45; }
 .rowActions { display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
@@ -69,7 +69,7 @@
 .previewHeaderActions { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
 .pdfPreview { height: min(70vh, 740px); min-height: 360px; overflow: hidden; border-radius: 6px; background: #eef2f6; }
 .pdfPreview > div { height: 100%; }
-.previewEmpty, .filePreview { display: grid; min-height: 130px; place-content: center; gap: 12px; color: #627d98; text-align: center; }
+.previewEmpty, .filePreview { display: grid; min-height: 130px; place-content: center; gap: 12px; color: #51697e; text-align: center; }
 .filePreview p { margin: 0; }
 .notice, .error { margin: 0; padding: 10px 12px; border-radius: 7px; font-size: 14px; }
 .notice { color: #164c37; background: #edf8f1; }

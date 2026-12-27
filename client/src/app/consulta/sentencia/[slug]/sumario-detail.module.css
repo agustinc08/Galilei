@@ -33,7 +33,7 @@
 .panel { padding: clamp(16px, 2vw, 24px); }
 .panelHeading { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 15px; }
 .panelHeading h2 { margin: 0; color: #24465d; font-size: 18px; line-height: 1.3; }
-.panelHeading span { flex: 0 0 auto; color: #718496; font-size: 12px; }
+.panelHeading span { flex: 0 0 auto; color: #51697e; font-size: 12px; }
 .summaryList { display: grid; gap: 13px; }
 .summaryCard { min-width: 0; padding: clamp(15px, 2vw, 22px); border: 0; border-top: 1px solid #e0e8ee; border-radius: 0; background: transparent; }
 .summaryCard + .summaryCard { margin-top: 0; }
@@ -42,10 +42,10 @@
 .plainText { color: #465f73; font-size: 15px; line-height: 1.7; white-space: pre-wrap; overflow-wrap: anywhere; }
 .plainText:last-child { margin-bottom: 0; }
 .relatedPanel { position: sticky; top: 18px; display: grid; gap: 12px; }
-.relatedLabel { margin: 0; color: #6a7e8d; font-size: 11px; font-weight: 800; letter-spacing: .1em; }
+.relatedLabel { margin: 0; color: #51697e; font-size: 11px; font-weight: 800; letter-spacing: .1em; }
 .relatedPanel h2 { margin: 0; color: #24465d; font-size: 18px; line-height: 1.35; overflow-wrap: anywhere; }
 .relatedMeta { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px 12px; margin: 0; font-size: 13px; line-height: 1.45; }
-.relatedMeta dt { color: #718496; }
+.relatedMeta dt { color: #51697e; }
 .relatedMeta dd { min-width: 0; margin: 0; color: #344e62; font-weight: 600; overflow-wrap: anywhere; }
 .relatedActions { display: grid; gap: 8px; margin-top: 2px; }
 .relatedActions :global(a) { display: block; }
@@ -58,7 +58,7 @@
 .listItem > strong { color: #365970; font-size: 14px; }
 .listItem > p { margin: 8px 0 0; color: #465f73; font-size: 14px; line-height: 1.55; overflow-wrap: anywhere; white-space: pre-wrap; }
 .inlineActions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
-.emptyNote { margin: 0; color: #718496; font-size: 14px; line-height: 1.5; }
+.emptyNote { margin: 0; color: #51697e; font-size: 14px; line-height: 1.5; }
 
 @media (max-width: 800px) {
   .detailGrid { grid-template-columns: minmax(0, 1fr); }
