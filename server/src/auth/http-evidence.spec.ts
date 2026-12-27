@@ -112,6 +112,42 @@ describe('HTTP evidence quality', () => {
     });
   });
 
+  it('distinguishes each admitted and excluded role from merely having a valid session', () => {
+    const file = join(scratch, 'role-pairs.ndjson');
+    const common = {
+      method: 'GET',
+      route: '/api/admin/reportes-problemas',
+      suite: 'scripts/dev/hosted-contracts.cjs',
+      kind: 'http-integration',
+      environment: 'hosted-nest-appmodule-postgresql-v4',
+      test: 'role matrix',
+    };
+    const examples = [
+      { id: 'ACL-admin', role: 'ADMIN', observed: 200 },
+      { id: 'ACL-no-session', role: 'ANONYMOUS', observed: 401 },
+      { id: 'ACL-reader', role: 'LECTOR', observed: 403 },
+      { id: 'ACL-reader-again', role: 'LECTOR', observed: 403 },
+      { id: 'ACL-wrong', role: 'REVISOR', observed: 400 },
+      { id: 'ACL-hidden', role: 'OPERADOR', observed: 404 },
+    ];
+    writeFileSync(
+      file,
+      examples
+        .map((e) => JSON.stringify({ ...common, ...e, expected: [e.observed] }))
+        .join('\n'),
+    );
+    const result = JSON.parse(
+      execFileSync(process.execPath, [script, '--jest', file], {
+        encoding: 'utf8',
+        maxBuffer: 4 * 1024 * 1024,
+      }),
+    ) as { summary: Record<string, unknown> };
+    expect(result.summary).toMatchObject({
+      roleAllowsObserved: 1,
+      roleExclusionsObserved: 1,
+    });
+  });
+
   it('does not accept a positive flag backed only by controlled HTTP', () => {
     const file = join(scratch, 'inconsistent.json');
     writeFileSync(

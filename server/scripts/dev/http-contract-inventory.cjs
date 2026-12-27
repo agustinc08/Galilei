@@ -191,18 +191,58 @@ function routeInventory() {
       conflictingAuthorization: missing((_, r) => r.public && r.roles.length > 0),
       notApplicableAuthorization: missing((c) => c.authorization === 'NO_APLICABLE'),
       unmappedCases: unmapped.length,
+      ...measureRolePairs(routes),
     };
     return { sha, controllerFiles: controllers.length, summary, onlyInOpenApi, routes, unmapped };
   }
   return { controllerFiles: controllers.length, routes, onlyInOpenApi };
 }
 
-function measureCoverage(route) {
+function fullCases(route) {
   // Keep focused modules in the artifact, but require the full application for each gate.
-  const real = route.executedCases.filter((entry) =>
+  return route.executedCases.filter((entry) =>
     (entry.kind === 'e2e-real' && entry.environment === 'hosted-api-postgresql-opensearch-v4') ||
     (entry.kind === 'http-integration' && entry.suite === 'scripts/dev/hosted-contracts.cjs' &&
       entry.environment === 'hosted-nest-appmodule-postgresql-v4'));
+}
+
+function measureRolePairs(routes) {
+  const file = path.join(source, 'auth/constants.ts');
+  const tree = ts.createSourceFile(file, readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true);
+  const value = tree.statements.filter(ts.isVariableStatement)
+    .flatMap((s) => [...s.declarationList.declarations])
+    .find((d) => d.name.getText(tree) === 'ROLES')?.initializer;
+  const roles = value && ts.isAsExpression(value) ? value.expression : value;
+  if (!roles || !ts.isObjectLiteralExpression(roles) || !roles.properties.length)
+    throw new Error('No se pudo leer el catálogo de roles.');
+  const names = new Map(roles.properties.map((property) => {
+    if (!ts.isPropertyAssignment(property) || !ts.isStringLiteral(property.initializer))
+      throw new Error('Rol sin valor literal.');
+    return ['ROLES.' + property.name.getText(tree), property.initializer.text];
+  }));
+  const counts = { roleAllowsRequired: 0, roleAllowsObserved: 0, roleExclusionsRequired: 0, roleExclusionsObserved: 0 };
+  for (const route of routes) {
+    if (route.public) continue;
+    if (route.roles.some((role) => !names.has(role))) throw new Error('Rol desconocido en ' + route.handler);
+    const cases = fullCases(route);
+    for (const [key, role] of names) {
+      if (route.roles.length === 0 || route.roles.includes(key)) {
+        counts.roleAllowsRequired++;
+        if (cases.some((e) => e.role === role && e.permission === 'ALLOW' && e.observed >= 200 && e.observed < 300))
+          counts.roleAllowsObserved++;
+      } else {
+        // A hidden resource or expired session does not prove that the global role check ran.
+        counts.roleExclusionsRequired++;
+        if (cases.some((e) => e.role === role && e.permission === 'DENY' && e.observed === 403))
+          counts.roleExclusionsObserved++;
+      }
+    }
+  }
+  return counts;
+}
+
+function measureCoverage(route) {
+  const real = fullCases(route);
   const acl = real.filter((entry) =>
     entry.scenario?.startsWith('authorization-'));
   const has = (entries, check) => entries.some((entry) => check(entry.observed, entry));
@@ -252,13 +292,17 @@ if (inputs.has('--check-coverage')) {
     return !isDeepStrictEqual(r.coverage, measureCoverage(r));
   };
   const verified = Array.isArray(routes) && routes.length > 0 && !routes.some(inconsistent) && catalog.size === 0;
+  const pairs = verified ? measureRolePairs(routes) : null;
+  if (pairs) console.log('ACL_ROLE_PAIRS=' + JSON.stringify(pairs));
   console.log('HTTP_EVIDENCE_CONSISTENT=' + (verified ? 'YES' : 'NO'));
   if (inputs.size !== 1 || !sha || sha !== process.env.GITHUB_SHA || summary?.inventoryMatch !== true ||
       !Array.isArray(routes) || !routes.length || routes.length !== summary.totalOperations ||
       routes.length !== summary.observedOperations || summary.protectedOperations !== routes.filter((r) => !r.public).length ||
       summary.sessionDenials !== summary.protectedOperations || gaps.some((key) => summary[key] !== 0) ||
       !Array.isArray(unmapped) || unmapped.length || !Array.isArray(onlyInOpenApi) || onlyInOpenApi.length ||
-      !verified ||
+      !verified || pairs.roleAllowsObserved !== pairs.roleAllowsRequired ||
+      pairs.roleExclusionsObserved !== pairs.roleExclusionsRequired ||
+      Object.entries(pairs).some(([key, count]) => summary[key] !== count) ||
       routes.some(({ public: open, coverage: c }) =>
         !c?.realHttp || !c.positiveHttp || (c.validationRequired && !c.validationEvidence) ||
         (!open && (!c.authorized || !c.sessionDenied || !c.negativeAcl)))) {
