@@ -1,4 +1,5 @@
 import { expect, test, type APIRequestContext, type APIResponse, type Page } from '@playwright/test';
+import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { getE2eArtifactPath, loadE2eCredentials } from './qa-credentials';
@@ -610,14 +611,20 @@ async function captureScreen(page: Page, key: string) {
   mkdirSync(getE2eArtifactPath('screens'), { recursive: true });
   const name = key + '-' + page.viewportSize()?.width;
   await page.screenshot({ path: getE2eArtifactPath('screens', name + '.png'), animations: 'disabled' });
-  const measurements = await page.evaluate(() => ({
+  const unnamedButtons = await page.getByRole('button', { name: '', exact: true }).count();
+  const measurements = await page.evaluate((unnamedButtons) => ({
     client: document.documentElement.clientWidth,
     scroll: document.documentElement.scrollWidth,
     chars: document.body.innerText.trim().length,
-    destination: location.pathname.replace(/\/[a-z0-9_-]{18,}(?=\/|$)/gu, '/:id'),
-    unnamedButtons: [...document.querySelectorAll('button')].filter((node) =>
-      !node.innerText.trim() && !node.getAttribute('aria-label') && !node.title && !node.getAttribute('aria-labelledby')).length,
-  }));
+    destination: location.pathname
+      .replace(/(\/(?:sentencia|fallos|guardada|documents|colecciones|digesto|corpus))\/[^/]+/gu, '$1/:id')
+      .replace(/(\/sentencias)\/\d+/gu, '$1/:id')
+      .replace(/(\/spaces)\/[^/]+\/documents/gu, '$1/:id/documents'),
+    unnamedButtons,
+    clippedControls: [...document.querySelectorAll('button,a,label')].filter((element) =>
+      element.clientWidth > 0 && element.scrollWidth > element.clientWidth + 2 &&
+      ['hidden', 'clip'].includes(getComputedStyle(element).overflowX)).length,
+  }), unnamedButtons);
   writeFileSync(getE2eArtifactPath('screens', name + '.json'), JSON.stringify(measurements));
   expect.soft(measurements.chars, key).toBeGreaterThan(0);
   expect.soft(measurements.scroll, key).toBeLessThanOrEqual(measurements.client + 1);
@@ -760,3 +767,103 @@ for (const [width, height] of [[1920, 1080], [1366, 768], [1280, 720], [1024, 76
     });
   }
 }
+
+test.describe('connected case file', () => {
+  let links: Record<string, string>;
+
+  test.beforeAll(async ({ request }) => {
+    const { headers } = await apiSession(request, 'admin');
+    const checked = async <T,>(result: Promise<APIResponse>, expected = 201) => {
+      const response = await result;
+      expect(response.status(), new URL(response.url()).pathname).toBe(expected);
+      return await response.json() as T;
+    };
+    const post = <T,>(url: string, data: Record<string, unknown>) =>
+      checked<T>(request.post('/api/' + url, { headers, data }));
+    const nonce = randomUUID().slice(0, 8);
+    const ids: number[] = [];
+    const slugs: string[] = [];
+    for (const ordinal of [1, 2]) {
+      const { data: { id } } = await post<{ data: { id: number } }>('sentencias', {
+        numeroSentencia: 'T-' + nonce + '-' + ordinal, expediente: '2024/731',
+        caratula: 'Responsabilidad civil de prueba ' + ordinal,
+        fecha: ordinal === 1 ? '2024-03-01' : '2025-02-21',
+        objeto: 'Daños y perjuicios', actor: 'Alfa TEST', demandado: 'Beta TEST',
+      });
+      if (ordinal === 1) {
+        const source = readFileSync('../server/src/corpus/fixtures/sprint154a1-hybrid.pdf');
+        const buffer = Buffer.concat([source, Buffer.from('\n% TEST ' + nonce + '\n')]);
+        await checked(request.post('/api/archivos/upload/sentencia/' + id, {
+          headers, multipart: { file: { name: 'Resolucion-TEST.pdf', mimeType: 'application/pdf', buffer } },
+        }));
+      }
+      const published = await checked<{ data: { slugPublico: string } }>(
+        request.patch('/api/sentencias/' + id + '/publicar', { headers, data: {} }), 200);
+      ids.push(id);
+      slugs.push(published.data.slugPublico);
+    }
+    const corpus = execFileSync(process.execPath, ['../server/scripts/dev/hosted-fixture-link.cjs', String(ids[0])],
+      { encoding: 'utf8' });
+    const { data: collection } = await post<{ data: { id: number } }>('research/collections',
+      { nombre: 'Colección visual TEST ' + nonce });
+    await post('research/collections/' + collection.id + '/items/' + ids[0], {});
+    const { data: timeline } = await post<{ data: { id: number } }>('research/timelines',
+      { name: 'Evolución visual TEST ' + nonce, slugs });
+    const catalog = await post<{ id: string }>('corpus/curation/digesto/collections',
+      { name: 'Digesto visual TEST ' + nonce });
+    const space = await post<{ id: string }>('workspaces',
+      { name: 'Sala visual TEST ' + nonce, type: 'SALA', code: 'T-' + nonce });
+    const documents = await checked<{ results: { documentId: string }[] }>(
+      request.post('/api/workspaces/' + space.id + '/documents/upload', {
+        headers, multipart: { files: { name: 'Cuaderno-TEST.txt', mimeType: 'text/plain',
+          buffer: Buffer.from('Notas de la resolución ficticia sobre responsabilidad civil ' + nonce) } },
+      }));
+    const internal = '/sentencias/' + ids[0];
+    const external = '/consulta/sentencia/' + slugs[0];
+    links = {
+      'coleccion-detalle': '/colecciones/' + collection.id,
+      'corpus-detalle': '/corpus/' + corpus,
+      'digesto-detalle': '/digesto/' + catalog.id,
+      'evolucion-guardada': '/evolucion/guardada/' + timeline.id,
+      'sala-documento': '/spaces/' + space.id + '/documents/' + documents.results[0].documentId,
+      'sentencia-detalle': internal,
+      'sentencia-imprimir': internal + '/imprimir',
+      'sentencia-documento': internal + '/documento',
+      'busqueda-sentencia': '/busqueda/sentencia/' + slugs[0],
+      'consulta-detalle': external,
+      'consulta-ficha': external + '/ficha',
+      'consulta-documento': external + '/documento',
+      'fallo-publico': '/fallos/' + slugs[0],
+    };
+  });
+
+  for (const [width, height] of [[1920, 1080], [1366, 768], [1280, 720], [1024, 768], [390, 844]]) {
+    for (const [group, start, end] of [['context', 0, 5], ['internal', 5, 9], ['public', 9, 13]] as const) {
+      test('resolved ' + group + ' views at ' + width, async ({ page }) => {
+        const errors: string[] = [];
+        page.on('pageerror', (error) => errors.push(error.name));
+        page.on('response', (response) => {
+          const path = new URL(response.url()).pathname;
+          if (path.startsWith('/api/') && response.status() >= 400) {
+            errors.push(response.status() + ' ' + path.split('/').slice(0, 3).join('/'));
+          }
+        });
+        await page.setViewportSize({ width, height });
+        if (group !== 'public') await login(page, accounts.admin, width < 768);
+        for (const [name, url] of Object.entries(links).slice(start, end)) {
+          await page.goto(url);
+          await page.waitForLoadState('networkidle');
+          expect.soft(new URL(page.url()).pathname, name).toBe(url);
+          await captureScreen(page, name);
+          if (['consulta-detalle', 'sentencia-detalle', 'consulta-ficha'].includes(name)) {
+            await expect.soft(page.locator('body')).toContainText(/1 mar.*2024/u);
+          }
+          if (name === 'sala-documento') {
+            await expect.soft(page.getByLabel('Texto extraído del documento')).toContainText('responsabilidad civil');
+          }
+        }
+        expect(errors).toEqual([]);
+      });
+    }
+  }
+});
