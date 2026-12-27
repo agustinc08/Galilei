@@ -219,7 +219,7 @@ export class LocalPdfOcrProcessor {
       capabilities.rendererVersion ?? 'renderer-unavailable',
       languages.join('+'),
       `dpi=${dpi}`,
-      'layout=gray-v1;psm=4,11;attempts<=2',
+      'layout=gray-v2;psm=4,11;attempts<=2',
       'oem=1',
     ].join(';');
   }
@@ -384,7 +384,8 @@ export class LocalPdfOcrProcessor {
         const profile = characterize(raster, dpi);
         if (!profile.ink)
           throw new LocalDocumentProcessingError('OCR_LOW_QUALITY');
-        if (profile.noisy || profile.contrast) enhance(raster, profile);
+        if (profile.noisy || profile.contrast || profile.overlay)
+          enhance(raster, profile);
         const useTsv = isFileSync(
           path.join(this.config.tessdataDir, 'configs', 'tsv'),
         );
@@ -447,9 +448,11 @@ export class LocalPdfOcrProcessor {
               reading.columns,
               profile.noisy
                 ? 'degrain'
-                : profile.contrast
-                  ? 'contrast'
-                  : 'gray',
+                : profile.overlay
+                  ? 'overlay'
+                  : profile.contrast
+                    ? 'contrast'
+                    : 'gray',
             ].join('/'),
           };
         };
@@ -479,7 +482,7 @@ export class LocalPdfOcrProcessor {
           attempts,
           mode: parsed.mode,
           rotation: parsed.rotation,
-          review: parsed.review,
+          review: parsed.review || profile.overlay,
           text: parsed.text,
           confidence: parsed.confidence,
           renderedImageSha256,

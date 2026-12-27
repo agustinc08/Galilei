@@ -26,6 +26,28 @@ export function canReviewWorkspaceOcr(role: WorkspaceRole) {
   return role === WorkspaceRole.ADMIN || role === WorkspaceRole.EDITOR;
 }
 
+/** Only release page numbers to the browser. Provenance may contain host paths. */
+export function workspaceReviewPages(
+  pages: { pageNumber: number; confidence: number | null; revision: number }[],
+  provenance?: Prisma.JsonValue,
+) {
+  const warnings =
+    provenance && typeof provenance === 'object' && !Array.isArray(provenance)
+      ? provenance.warnings
+      : null;
+  const flags = new Set(Array.isArray(warnings) ? warnings : []);
+  return pages
+    .filter(
+      (page) =>
+        page.revision === 0 &&
+        (page.confidence === null ||
+          page.confidence < 72 ||
+          flags.has('OCR_REVIEW_PAGE:' + page.pageNumber)),
+    )
+    .map((page) => page.pageNumber)
+    .sort((a, b) => a - b);
+}
+
 export async function approveWorkspaceOcr(
   prisma: PrismaService,
   workspaceId: string,

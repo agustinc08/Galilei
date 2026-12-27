@@ -75,6 +75,19 @@ describe('Reading order in derivative OCR images', () => {
       ).ink,
     ).toBe(0);
   });
+  it('limits gray rule enhancement to high-contrast pages with long overprinted strokes', () => {
+    const gray = {
+      width: 280,
+      height: 90,
+      pixels: Buffer.alloc(280 * 90, 255),
+    };
+    gray.pixels.fill(124, 4 * 280, 6 * 280);
+    expect(characterize(gray, 250).overlay).toBe(false);
+    gray.pixels.fill(0, 11 * 280, 13 * 280);
+    expect(characterize(gray, 250).overlay).toBe(true);
+    gray.pixels.fill(255, 4 * 280, 6 * 280);
+    expect(characterize(gray, 250).overlay).toBe(false);
+  });
   it('keeps every raw pixel in the compressed derivative', async () => {
     const png = await encodeGrayPng({
       width: 3,

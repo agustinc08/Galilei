@@ -6,6 +6,7 @@ import {
 import type { SourceIngestCommit } from './source-scan-lease';
 import {
   canReviewWorkspaceOcr,
+  workspaceReviewPages,
   approveWorkspaceOcr,
   type ApproveWorkspaceOcrDto,
 } from './workspace-ocr-review';
@@ -3446,7 +3447,7 @@ export class WorkspaceDocumentService {
             latestExtractionId: latestExtraction.id,
           },
           orderBy: { createdAt: 'desc' },
-          select: { id: true, status: true, errorCode: true },
+          select: { id: true, status: true, errorCode: true, provenance: true },
         })
       : null;
     const pagesNeedingOcr = (latestExtraction?.pages ?? []).filter(
@@ -3486,13 +3487,7 @@ export class WorkspaceDocumentService {
       ...metadata,
       workspaceOcr: {
         state,
-        reviewPages: completedPages
-          .filter(
-            (p) =>
-              p.revision === 0 && (p.confidence === null || p.confidence < 72),
-          )
-          .map((p) => p.pageNumber)
-          .sort((a, b) => a - b),
+        reviewPages: workspaceReviewPages(completedPages, job?.provenance),
         canReview:
           document.documentScope === 'PRIVATE_WORKSPACE' &&
           canReviewWorkspaceOcr(membership.role),

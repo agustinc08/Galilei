@@ -51,7 +51,7 @@ async function benchmark(partition,version,output){
   assert.ok(['development','reserved'].includes(partition));
   assert.ok(['baseline','candidate'].includes(version));
   const {LocalPdfOcrProcessor}=require('../../dist/src/corpus/document-local-processors'+
-    (version==='baseline' && process.env.GITHUB_ACTIONS==='true'?'.reference':''));
+    (version==='baseline'?'.reference':''));
   const processor=new LocalPdfOcrProcessor();
   const extractor=new BasicDocumentTextExtractor();
   const pages=[],documents=[];

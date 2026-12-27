@@ -63,7 +63,7 @@ function concentration(axis: Uint32Array) {
 // fine black punctuation or accented glyphs. Keep the sample and work bounded.
 function paleSpecks(page: GrayPage, limit: number) {
   const { pixels: p, width: w, height: h } = page;
-  const points: number[] = [];
+  let points = 0;
   for (let y = 1; y < h - limit - 1; y++)
     for (let x = 1; x < w - limit - 1; x++) {
       const i = y * w + x;
@@ -83,10 +83,9 @@ function paleSpecks(page: GrayPage, limit: number) {
       for (let j = -1; j <= depth; j++)
         for (let k = -1; k <= size; k++) min = Math.min(min, p[i + j * w + k]);
       if (min < 42) continue;
-      points.push(i);
-      if (points.length >= 4000) return points.length;
+      if (++points > 85) return points;
     }
-  return points.length;
+  return points;
 }
 export function characterize(page: GrayPage, dpi: number) {
   const { pixels: p, width: w, height: h } = page;
@@ -102,14 +101,21 @@ export function characterize(page: GrayPage, dpi: number) {
   const threshold = Math.min(170, Math.round((dark + paper) / 2));
   const rows = new Uint32Array(h),
     cols = new Uint32Array(w);
-  let ink = 0;
+  // Gray rules on top of dense black print can split a single prose block.
+  // Count only continuous, long runs, never isolated gray letters or paper.
+  let ink = 0,
+    weakRun = 0,
+    rules = 0;
   for (let y = 0, k = 0; y < h; y++)
-    for (let x = 0; x < w; x++, k++)
+    for (let x = 0; x < w; x++, k++) {
+      weakRun = x && p[k] >= 80 && p[k] <= 173 ? weakRun + 1 : 0;
+      if (weakRun === Math.ceil(dpi / 2)) rules++;
       if (p[k] < threshold) {
         rows[y]++;
         cols[x]++;
         ink++;
       }
+    }
   // Clear only nearly solid scanner rails in the outer margin of this derivative.
   for (let x = 0; x < w; x++)
     if ((x < w * 0.07 || x > w * 0.93) && cols[x] > h * 0.94) {
@@ -130,7 +136,9 @@ export function characterize(page: GrayPage, dpi: number) {
     paper >= 195 &&
     paleSpecks(page, Math.ceil((dpi * 2) / 72)) > 85;
   const contrast = paper - dark < 105 && paper - dark > 22 && dark > 110;
-  return { ink, sideways, noisy, contrast, dark, paper, row, col };
+  const overlay =
+    !noisy && dark < 36 && paper >= 220 && rules >= 2 && rules < dpi / 3;
+  return { ink, sideways, noisy, overlay, contrast, dark, paper, row, col };
 }
 
 export function enhance(
@@ -142,7 +150,7 @@ export function enhance(
   // Compress weak, isolated background patterns only on clearly bimodal
   // pages. Never threshold faint pages at the same level as dark print.
   const low = profile.noisy ? 25 : profile.dark;
-  const high = profile.noisy ? 103 : profile.paper;
+  const high = profile.noisy ? 103 : profile.overlay ? 168 : profile.paper;
   for (let i = 0; i < 256; i++)
     map[i] = Math.min(
       255,
