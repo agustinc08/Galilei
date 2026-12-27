@@ -1,4 +1,4 @@
-import { expect, test, type APIRequestContext, type APIResponse, type Page } from '@playwright/test';
+import { chromium, expect, test, type APIRequestContext, type APIResponse, type Page } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -674,7 +674,7 @@ async function captureScreen(page: Page, key: string) {
   expect.soft(measurements.scroll, key).toBeLessThanOrEqual(measurements.client + 1);
 }
 
-test('judicial day creates folders, recovers an interrupted upload and reopens the exact original', async ({ page, request }) => {
+test('judicial day creates folders, recovers an interrupted upload and reopens the exact original', async ({ baseURL, request }) => {
   const admin = await apiSession(request, 'admin');
   const created = await request.post('/api/workspaces', {
     headers: admin.headers, data: { code: 'UI-SALA-TEST', name: 'Sala TEST de jornada', type: 'SALA' },
@@ -684,65 +684,80 @@ test('judicial day creates folders, recovers an interrupted upload and reopens t
   const target = '/spaces/manage?workspaceId=' + encodeURIComponent(id);
   const endpoint = '/api/workspaces/' + id;
   const failures: string[] = [];
-  page.on('pageerror', (error) => failures.push(error.name));
-  await login(page, accounts.admin);
-  await page.goto(target);
-  const create = async (name: string, nested = false, duplicate = false) => {
-    await page.getByLabel('Nombre de carpeta', { exact: true }).fill(name);
-    const pending = page.waitForResponse((res) =>
-      new URL(res.url()).pathname === endpoint + '/folders' && res.request().method() === 'POST');
-    await page.getByRole('button', { name: nested ? 'Crear subcarpeta' : 'Crear carpeta', exact: true }).click();
-    const response = await pending;
-    await recordContract('ACL-day-folder-' + (duplicate ? 'duplicate' : nested ? 'child' : 'root'), 'POST',
-      '/api/workspaces/{workspaceId}/folders', 'ADMIN', 'ADMIN', response, [duplicate ? 400 : 201]);
-    if (duplicate) {
-      await expect(page.getByRole('alert').filter({ hasText: 'Ya existe una carpeta' })).toBeVisible();
-      return '';
-    }
-    await expect(page.getByText('Carpeta creada.', { exact: true })).toBeVisible();
-    return (await response.json() as { id: string }).id;
-  };
-  const open = async (name: string) => {
-    await page.getByRole('button', { name: new RegExp('^' + name) }).first().click();
-    await expect(page.getByRole('button', { name: 'Crear subcarpeta', exact: true })).toBeVisible();
-  };
-  await create('Expedientes');
-  await create('Expedientes', false, true);
-  await open('Expedientes');
-  const folderId = await create('2026', true);
-  await open('2026');
-  const picker = page.getByLabel('Seleccionar documentos PDF, TXT, RTF, DOC, DOCX u ODT');
-  const file = { name: 'Resolución Peña 2026.txt', mimeType: 'text/plain', buffer: Buffer.from('Prueba de la Sala. Responsabilidad civil por daños. Sinteticofrasejudicial.') };
-  await page.route('**/api/workspaces/' + id + '/documents/upload*', (route) => route.abort('internetdisconnected'), { times: 1 });
-  await picker.setInputFiles(file);
-  await expect(page.getByText(/Se perdió la conexión/)).toBeVisible();
-  await expect(picker).toBeEnabled();
-  const response = page.waitForResponse((res) => new URL(res.url()).pathname === endpoint + '/documents/upload');
-  await picker.setInputFiles(file);
-  const uploaded = await response;
-  expect(new URL(uploaded.url()).searchParams.get('folderId')).toBe(folderId);
-  await recordContract('ACL-day-upload', 'POST', '/api/workspaces/{workspaceId}/documents/upload',
-    'ADMIN', 'ADMIN', uploaded, [201]);
-  const { results: [{ documentId }] } = await uploaded.json() as { results: { documentId: string }[] };
-  await expect(page.locator('article').filter({ hasText: file.name })).toHaveCount(1);
-  await captureScreen(page, 'carpeta');
-  await page.getByRole('button', { name: 'Cerrar sesión' }).click();
-  await expect.poll(async () => (await page.request.get('/api/auth/me')).status()).toBe(401);
-  await login(page, accounts.admin);
-  await page.goto(target);
-  await open('Expedientes');
-  await open('2026');
-  await expect(page.locator('article').filter({ hasText: file.name })).toHaveCount(1);
-  await page.goto('/spaces/' + id + '/documents/' + documentId);
-  await expect(page.getByLabel('Texto extraído del documento')).toContainText('Responsabilidad civil');
-  await page.getByLabel('Buscar en el documento').fill('Sinteticofrasejudicial');
-  await page.getByRole('button', { name: 'Buscar', exact: true }).click();
-  await expect(page.getByText(/1 coincidencia · página 1/)).toBeVisible();
-  const downloaded = page.waitForEvent('download');
-  await page.getByRole('button', { name: /^Descargar / }).click();
-  expect(readFileSync(await (await downloaded).path())).toEqual(file.buffer);
-  await captureScreen(page, 'visor');
-  expect(failures).toEqual([]);
+  expect(baseURL).toBe('http://127.0.0.1:4619');
+  const options = { baseURL, timezoneId: 'America/Argentina/Buenos_Aires', locale: 'es-AR' };
+  // Keep the Playwright worker browser untouched. Both processes belong to this case.
+  let browser = await chromium.launch();
+  try {
+    let page = await browser.newPage(options);
+    page.on('pageerror', (error) => failures.push(error.name));
+    await login(page, accounts.admin);
+    await page.goto(target);
+    const create = async (name: string, nested = false, duplicate = false) => {
+      await page.getByLabel('Nombre de carpeta', { exact: true }).fill(name);
+      const pending = page.waitForResponse((res) =>
+        new URL(res.url()).pathname === endpoint + '/folders' && res.request().method() === 'POST');
+      await page.getByRole('button', { name: nested ? 'Crear subcarpeta' : 'Crear carpeta', exact: true }).click();
+      const response = await pending;
+      await recordContract('ACL-day-folder-' + (duplicate ? 'duplicate' : nested ? 'child' : 'root'), 'POST',
+        '/api/workspaces/{workspaceId}/folders', 'ADMIN', 'ADMIN', response, [duplicate ? 400 : 201]);
+      if (duplicate) {
+        await expect(page.getByRole('alert').filter({ hasText: 'Ya existe una carpeta' })).toBeVisible();
+        return '';
+      }
+      await expect(page.getByText('Carpeta creada.', { exact: true })).toBeVisible();
+      return (await response.json() as { id: string }).id;
+    };
+    const open = async (name: string) => {
+      await page.getByRole('button', { name: new RegExp('^' + name) }).first().click();
+      await expect(page.getByRole('button', { name: 'Crear subcarpeta', exact: true })).toBeVisible();
+    };
+    await create('Expedientes');
+    await create('Expedientes', false, true);
+    await open('Expedientes');
+    const folderId = await create('2026', true);
+    await open('2026');
+    const picker = page.getByLabel('Seleccionar documentos PDF, TXT, RTF, DOC, DOCX u ODT');
+    const file = { name: 'Resolución Peña 2026.txt', mimeType: 'text/plain', buffer: Buffer.from('Prueba de la Sala. Responsabilidad civil por daños. Sinteticofrasejudicial.') };
+    await page.route('**/api/workspaces/' + id + '/documents/upload*', (route) => route.abort('internetdisconnected'), { times: 1 });
+    await picker.setInputFiles(file);
+    await expect(page.getByText(/Se perdió la conexión/)).toBeVisible();
+    await expect(picker).toBeEnabled();
+    const response = page.waitForResponse((res) => new URL(res.url()).pathname === endpoint + '/documents/upload');
+    await picker.setInputFiles(file);
+    const uploaded = await response;
+    expect(new URL(uploaded.url()).searchParams.get('folderId')).toBe(folderId);
+    await recordContract('ACL-day-upload', 'POST', '/api/workspaces/{workspaceId}/documents/upload',
+      'ADMIN', 'ADMIN', uploaded, [201]);
+    const { results: [{ documentId }] } = await uploaded.json() as { results: { documentId: string }[] };
+    await expect(page.locator('article').filter({ hasText: file.name })).toHaveCount(1);
+    await captureScreen(page, 'carpeta');
+    await page.getByRole('button', { name: 'Cerrar sesión' }).click();
+    await expect.poll(async () => (await page.request.get('/api/auth/me')).status()).toBe(401);
+    await browser.close();
+    expect(browser.isConnected()).toBe(false);
+    browser = await chromium.launch();
+    page = await browser.newPage(options);
+    page.on('pageerror', (error) => failures.push(error.name));
+    expect((await page.request.get('/api/auth/me')).status()).toBe(401);
+    await login(page, accounts.admin);
+    await page.goto(target);
+    await open('Expedientes');
+    await open('2026');
+    await expect(page.locator('article').filter({ hasText: file.name })).toHaveCount(1);
+    await page.goto('/spaces/' + id + '/documents/' + documentId);
+    await expect(page.getByLabel('Texto extraído del documento')).toContainText('Responsabilidad civil');
+    await page.getByLabel('Buscar en el documento').fill('Sinteticofrasejudicial');
+    await page.getByRole('button', { name: 'Buscar', exact: true }).click();
+    await expect(page.getByText(/1 coincidencia · página 1/)).toBeVisible();
+    const downloaded = page.waitForEvent('download');
+    await page.getByRole('button', { name: /^Descargar / }).click();
+    expect(readFileSync(await (await downloaded).path())).toEqual(file.buffer);
+    await captureScreen(page, 'visor');
+    expect(failures).toEqual([]);
+  } finally {
+    await browser.close();
+  }
 });
 
 for (const [width, height] of [[1920, 1080], [1366, 768], [1280, 720], [1024, 768], [390, 844]]) {
