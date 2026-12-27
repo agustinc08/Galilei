@@ -42,6 +42,7 @@ path.data: $root/search-data
 EOF
 OPENSEARCH_JAVA_OPTS='-Xms768m -Xmx768m' "$os/bin/opensearch" > "$root/opensearch.log" 2>&1 &
 search_pid=$!
+export GALILEI_HOSTED_SEARCH_PID="$search_pid"
 if ! curl --retry 30 --retry-delay 2 --retry-connrefused --max-time 8 --fail --silent --show-error http://127.0.0.1:19239/ >/dev/null; then
   tail -n 35 "$root/opensearch.log"; exit 1
 fi

@@ -189,7 +189,29 @@ module.exports = async function measureSessions({ server, tokens, root }) {
       return;
     }
     await prepare(100);
-    await trial('burst', 100, 400);
+    if (!await trial('burst', 100, 400)) return;
+    // 50 additional accounts per full steady-state window keeps all login
+    // quotas in force. The 15% latency reserve is a stop rule, not an SLA.
+    for (const n of [150, 200, 250]) {
+      const last = report.runs.at(-1);
+      if (last.p95 * n / last.n > 850 || last.after.node.rss > 1.5 * 1024 ** 3) {
+        report.stopped = 'latency or memory reserve before ' + n;
+        persist();
+        return;
+      }
+      if (!await trial('steady', n - 50, 1200)) return;
+      const state = await sample();
+      if (state.freeRam < 2 * 1024 ** 3 || state.freeDisk < 4 * 1024 ** 3 ||
+          state.searchHeapPct >= 80 || state.pending || state.pool?.waiting) {
+        report.stopped = 'resource reserve before ' + n;
+        persist();
+        return;
+      }
+      await prepare(n);
+      if (!await trial('burst',n,4*n)) return;
+    }
+    report.stopped = '250-session ceiling of the isolated 4-vCPU trial';
+    persist();
   } finally {
     await db.end();
     await search.close();

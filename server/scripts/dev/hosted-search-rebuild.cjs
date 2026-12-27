@@ -27,6 +27,7 @@ async function rebuild() {
       await client.indices.refresh({ index: alias });
       return;
     }
+    const started = performance.now();
     const timestamp = new Date().toISOString().replace(/[-:.]/gu, '').toLowerCase();
     const target = `${prefix}-v004-${timestamp}-${randomUUID().slice(0, 8)}`;
     const index = new OpenSearchIndexService(
@@ -45,7 +46,9 @@ async function rebuild() {
         physicalIndex[1].mappings._meta?.galileiSearchSchemaVersion !== schema) {
       throw new Error('Hosted TEST alias must resolve to exactly one V4 index');
     }
-    console.log('HOSTED_INDEX_REBUILD=PASS', result);
+    console.log('HOSTED_INDEX_REBUILD=PASS', JSON.stringify({
+      mode:mode ?? 'initial', elapsedMs:Math.round(performance.now()-started), parity:parity.pass, result,
+    }));
   } finally {
     await repository.close();
     await client.close();

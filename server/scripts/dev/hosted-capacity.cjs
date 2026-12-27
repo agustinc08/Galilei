@@ -39,10 +39,29 @@ async function volume(client, root) {
     require('../../dist/src/busqueda/opensearch/opensearch-mapping');
   const { normalizeSearchText } = require('../../dist/src/busqueda/utils/search-normalizer');
   const index = 'galilei-ci-audit-v004-' + randomUUID();
+  const pid = process.env.GALILEI_HOSTED_SEARCH_PID;
+  assert.match(pid, /^[1-9][0-9]*$/u);
+  const info = (await client.nodes.info({ node_id:'_all', metric:'process' })).body;
+  assert.equal(info.cluster_name, 'galilei-hosted-test');
+  const nodes = Object.values(info.nodes);
+  assert.equal(nodes.length, 1);
+  assert.equal(nodes[0].process.id, Number(pid));
+  const hz = Number(require('node:child_process').execFileSync('/usr/bin/getconf',['CLK_TCK'],{encoding:'utf8'}));
+  assert.ok(hz > 0);
   const stats = async () => {
     const { body } = await client.nodes.stats({ metric: 'jvm,process,fs' });
     const [node] = Object.values(body.nodes);
-    return { heap: node.jvm.mem.heap_used_in_bytes, heapMax: node.jvm.mem.heap_max_in_bytes,
+    // nodes.stats CPU counters may be cached longer than a short request
+    // burst. Only read the verified child JVM's cumulative local counters.
+    const stat = fs.readFileSync('/proc/'+pid+'/stat','utf8');
+    const fields = stat.slice(stat.lastIndexOf(')')+2).split(' ');
+    const status = fs.readFileSync('/proc/'+pid+'/status','utf8');
+    const bytes = fs.readFileSync('/proc/'+pid+'/io','utf8');
+    const procCpuMs = Math.round((Number(fields[11])+Number(fields[12])) * 1000/hz);
+    const procRss = Number(status.match(/^VmRSS:\s+(\d+)/mu)[1])*1024;
+    const readBytes = Number(bytes.match(/^read_bytes:\s+(\d+)/mu)[1]);
+    const writtenBytes = Number(bytes.match(/^write_bytes:\s+(\d+)/mu)[1]);
+    return { procCpuMs,procRss,readBytes,writtenBytes,heap: node.jvm.mem.heap_used_in_bytes, heapMax: node.jvm.mem.heap_max_in_bytes,
       heapPercent: node.jvm.mem.heap_used_percent, cpuTotalMs: node.process.cpu.total_in_millis,
       freeDisk: disk(root), nodeRss: process.memoryUsage.rss(), io: node.fs.io_stats?.total };
   };
