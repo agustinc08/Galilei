@@ -159,7 +159,7 @@ async function main() {
         'public/busqueda/interpretacion': { q: 'daños' }, 'public/busqueda': { q: 'daños' },
         'sentencias/buscar': { query: 'daños' }, 'sumarios/buscar': { query: 'daños' },
         'personal/search': { q: 'daños' }, 'personal/search/names': { q: 'daños' },
-      }[url] ?? (url.includes('sugerencias') ? { q: 'daño' } : undefined);
+      }[url] ?? (url.includes('busqueda/sugerencias') ? { q: 'daño' } : undefined);
       await run('read ' + key, () => get(url, actor, { query, check: (res) => {
         if (url === 'ia/health') assert.deepEqual(Object.keys(res.body).sort(), ['message', 'ok']);
         if (url === 'usuarios') assert.ok(res.body.data.every((user) => !('passwordHash' in user)));
@@ -218,13 +218,13 @@ async function main() {
     });
     await run('saved search', async () => {
       const url = 'busquedas-guardadas/{id}';
-      const { data: { id } } = await post('busquedas-guardadas', reader,
+      const { data: { id } } = await post('busquedas-guardadas', 'OPERADOR',
         { nombre: 'Daños sintéticos', queryJson: { q: 'daños' } });
-      await get(url, reader, { params: { id } });
+      await get(url, 'OPERADOR', { params: { id } });
       await call('GET /api/' + url, admin, 404, { params: { id }, deny: true, membership: 'non-owner', state: 'saved' });
-      const { meta } = await get(url + '/novedades', reader, { params: { id } });
-      await post(url + '/novedades/vistas', reader, { viewedThrough: meta.evaluatedAt }, { id });
-      await remove(url, reader, { id });
+      const { meta } = await get(url + '/novedades', 'OPERADOR', { params: { id } });
+      await post(url + '/novedades/vistas', 'OPERADOR', { viewedThrough: meta.evaluatedAt }, { id });
+      await remove(url, 'OPERADOR', { id });
     });
     await run('role lifecycle', async () => {
       const { data: { id } } = await post('roles', admin, { nombre: 'SYNTHETIC_UNUSED' });
