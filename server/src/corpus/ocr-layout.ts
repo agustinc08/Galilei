@@ -106,3 +106,24 @@ export function readingQuality(reading: OcrReading) {
   const review = retry || (confidence !== null && confidence < 72);
   return { score, retry, review };
 }
+
+type Candidate = OcrReading & {
+  rotation: number;
+  retry: boolean;
+  score: number;
+};
+export async function selectReading<T extends Candidate>(
+  sideways: boolean,
+  read: (rotation: number, psm: number) => Promise<T>,
+): Promise<T> {
+  const first = await read(sideways ? 90 : 0, 4);
+  if (!first.retry && (first.confidence === null || first.confidence >= 83))
+    return first;
+  const second = first.retry
+    ? await read(sideways ? 270 : 180, 4)
+    : await read(first.rotation, 11);
+  return second.score > first.score &&
+    second.text.length >= first.text.length * 0.55
+    ? second
+    : first;
+}

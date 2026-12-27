@@ -1,5 +1,5 @@
 import { inflateSync } from 'node:zlib';
-import { readLayout, readingQuality } from './ocr-layout';
+import { readLayout, readingQuality, selectReading } from './ocr-layout';
 import {
   characterize,
   encodeGrayPng,
@@ -47,6 +47,35 @@ describe('Reading order in derivative OCR images', () => {
     expect(table.columns).toBe(1);
     expect(table.text.split('\n')).toHaveLength(2);
   });
+  it('caps attempts and preserves coverage when a short alternative scores highly', async () => {
+    const first = {
+      rotation: 0,
+      text: 'acta original completa',
+      score: 80,
+      confidence: 80,
+      retry: false,
+    };
+    const second = { ...first, text: 'acta', score: 99 };
+    const read = jest
+      .fn()
+      .mockResolvedValueOnce(first)
+      .mockResolvedValueOnce(second);
+    expect(await selectReading(false, read)).toBe(first);
+    expect(read.mock.calls).toEqual([
+      [0, 4],
+      [0, 11],
+    ]);
+    const retry = jest
+      .fn()
+      .mockResolvedValueOnce({ ...first, retry: true })
+      .mockResolvedValueOnce({ ...first, score: 90, rotation: 270 });
+    expect((await selectReading(true, retry)).rotation).toBe(270);
+    expect(retry.mock.calls).toEqual([
+      [90, 4],
+      [270, 4],
+    ]);
+  });
+
   it('flags incoherent and low confidence readings for retry', () => {
     expect(
       readingQuality({ text: 'qpr jkl tgf frt mhj!', confidence: 99 }).retry,

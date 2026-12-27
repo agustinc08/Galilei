@@ -22,7 +22,7 @@ import {
   rotatedPage,
   encodeGrayPng,
 } from './ocr-raster';
-import { readLayout, readingQuality } from './ocr-layout';
+import { readLayout, readingQuality, selectReading } from './ocr-layout';
 
 const MAX_SOURCE_BYTES = 20 * 1024 * 1024;
 const MAX_TESSERACT_OUTPUT_BYTES = 4 * 1024 * 1024;
@@ -345,155 +345,20 @@ export class LocalPdfOcrProcessor {
         (a, b) => a - b,
       )) {
         await this.assertFreeDisk(workDir);
-        let image: Buffer;
-        const deadline = Date.now() + timeoutMs;
-        const remaining = () => {
-          const ms = deadline - Date.now();
-          if (ms <= 0) throw new LocalDocumentProcessingError('OCR_TIMEOUT');
-          return ms;
-        };
-        try {
-          image = (
-            await runChild(
-              this.capabilities.rendererPath,
-              [
-                '-f',
-                String(pageNumber),
-                '-l',
-                String(pageNumber),
-                '-r',
-                String(dpi),
-                '-gray',
-                '-singlefile',
-                pdfPath,
-              ],
-              remaining(),
-              MAX_STDERR_BYTES,
-              128 * 1024 * 1024,
-            )
-          ).stdout;
-        } catch (error) {
-          throw wrapProcessingError(error, 'OCR_RENDER_FAILED');
-        }
-        const raster = parseGrayPage(image);
-        if (!raster)
-          throw new LocalDocumentProcessingError('OCR_RENDER_FAILED');
-        const renderedImageSha256 = createHash('sha256')
-          .update(image)
-          .digest('hex');
-        const profile = characterize(raster, dpi);
-        if (!profile.ink)
-          throw new LocalDocumentProcessingError('OCR_LOW_QUALITY');
-        if (profile.noisy || profile.contrast || profile.overlay)
-          enhance(raster, profile);
-        const useTsv = isFileSync(
-          path.join(this.config.tessdataDir, 'configs', 'tsv'),
+        results.push(
+          await this.processPage({
+            workDir,
+            pdfPath,
+            pageNumber,
+            dpi,
+            timeoutMs,
+            languages,
+            fileSha256,
+            engine: this.capabilities.enginePath,
+            tessdata: this.config.tessdataDir,
+            renderer: this.capabilities.rendererPath,
+          }),
         );
-        const engine = this.capabilities.enginePath;
-        const tessdata = this.config.tessdataDir;
-        let attempts = 0;
-        let renderedAt: number | undefined;
-        const inputPath = path.join(workDir, 'page.png');
-        const read = async (rotation: number, psm: number) => {
-          attempts++;
-          if (renderedAt !== rotation) {
-            if (renderedAt !== undefined) await rm(inputPath);
-            await writeFile(
-              inputPath,
-              await encodeGrayPng(rotatedPage(raster, rotation)),
-              { flag: 'wx' },
-            );
-            renderedAt = rotation;
-          }
-          let output: string;
-          try {
-            output = (
-              await runChild(
-                engine,
-                [
-                  inputPath,
-                  'stdout',
-                  '--tessdata-dir',
-                  tessdata,
-                  '-l',
-                  languages.join('+'),
-                  '--oem',
-                  '1',
-                  '--psm',
-                  String(psm),
-                  ...(useTsv ? ['tsv'] : []),
-                ],
-                remaining(),
-                MAX_STDERR_BYTES,
-                MAX_TESSERACT_OUTPUT_BYTES,
-              )
-            ).stdout.toString('utf8');
-          } catch (error) {
-            throw wrapProcessingError(error, 'OCR_FAILED');
-          }
-          const reading = useTsv
-            ? readLayout(output)
-            : {
-                text: normalizeExtractedText(output),
-                confidence: null,
-                columns: 1,
-              };
-          const quality = readingQuality(reading);
-          return {
-            ...reading,
-            ...quality,
-            rotation,
-            mode: [
-              psm,
-              reading.columns,
-              profile.noisy
-                ? 'degrain'
-                : profile.overlay
-                  ? 'overlay'
-                  : profile.contrast
-                    ? 'contrast'
-                    : 'gray',
-            ].join('/'),
-          };
-        };
-        const sideways = profile.sideways;
-        let parsed = await read(sideways ? 90 : 0, 4);
-        if (
-          parsed.retry ||
-          (parsed.confidence !== null && parsed.confidence < 83)
-        ) {
-          const second = parsed.retry
-            ? await read(sideways ? 270 : 180, 4)
-            : await read(parsed.rotation, 11);
-          if (
-            second.score > parsed.score &&
-            second.text.length >= parsed.text.length * 0.55
-          )
-            parsed = second;
-        }
-        await rm(inputPath);
-        if (!isUsableOcrPage(parsed.text, parsed.confidence) || parsed.retry)
-          throw Object.assign(
-            new LocalDocumentProcessingError('OCR_LOW_QUALITY'),
-            { attempts },
-          );
-        results.push({
-          pageNumber,
-          attempts,
-          mode: parsed.mode,
-          rotation: parsed.rotation,
-          review: parsed.review || profile.overlay,
-          text: parsed.text,
-          confidence: parsed.confidence,
-          renderedImageSha256,
-          fingerprint: createHash('sha256')
-            .update(
-              [fileSha256, pageNumber, this.identity(dpi, languages)].join(
-                '\0',
-              ),
-            )
-            .digest('hex'),
-        });
       }
       return {
         pages: results,
@@ -528,6 +393,157 @@ export class LocalPdfOcrProcessor {
     } finally {
       await rm(workDir, { recursive: true, force: true });
     }
+  }
+
+  private async processPage({
+    workDir,
+    pdfPath,
+    pageNumber,
+    dpi,
+    timeoutMs,
+    languages,
+    fileSha256,
+    engine,
+    tessdata,
+    renderer,
+  }: {
+    workDir: string;
+    pdfPath: string;
+    pageNumber: number;
+    dpi: number;
+    timeoutMs: number;
+    languages: string[];
+    fileSha256: string;
+    engine: string;
+    tessdata: string;
+    renderer: string;
+  }): Promise<OcrPageResult> {
+    let image: Buffer;
+    const deadline = Date.now() + timeoutMs;
+    const remaining = () => {
+      const ms = deadline - Date.now();
+      if (ms <= 0) throw new LocalDocumentProcessingError('OCR_TIMEOUT');
+      return ms;
+    };
+    try {
+      image = (
+        await runChild(
+          renderer,
+          [
+            '-f',
+            String(pageNumber),
+            '-l',
+            String(pageNumber),
+            '-r',
+            String(dpi),
+            '-gray',
+            '-singlefile',
+            pdfPath,
+          ],
+          remaining(),
+          MAX_STDERR_BYTES,
+          128 * 1024 * 1024,
+        )
+      ).stdout;
+    } catch (error) {
+      throw wrapProcessingError(error, 'OCR_RENDER_FAILED');
+    }
+    const raster = parseGrayPage(image);
+    if (!raster) throw new LocalDocumentProcessingError('OCR_RENDER_FAILED');
+    const renderedImageSha256 = createHash('sha256')
+      .update(image)
+      .digest('hex');
+    const profile = characterize(raster, dpi);
+    if (!profile.ink) throw new LocalDocumentProcessingError('OCR_LOW_QUALITY');
+    if (profile.noisy || profile.contrast || profile.overlay)
+      enhance(raster, profile);
+    const useTsv = isFileSync(path.join(tessdata, 'configs', 'tsv'));
+    let attempts = 0;
+    let renderedAt: number | undefined;
+    const inputPath = path.join(workDir, 'page.png');
+    const read = async (rotation: number, psm: number) => {
+      attempts++;
+      if (renderedAt !== rotation) {
+        if (renderedAt !== undefined) await rm(inputPath);
+        await writeFile(
+          inputPath,
+          await encodeGrayPng(rotatedPage(raster, rotation)),
+          { flag: 'wx' },
+        );
+        renderedAt = rotation;
+      }
+      let output: string;
+      try {
+        output = (
+          await runChild(
+            engine,
+            [
+              inputPath,
+              'stdout',
+              '--tessdata-dir',
+              tessdata,
+              '-l',
+              languages.join('+'),
+              '--oem',
+              '1',
+              '--psm',
+              String(psm),
+              ...(useTsv ? ['tsv'] : []),
+            ],
+            remaining(),
+            MAX_STDERR_BYTES,
+            MAX_TESSERACT_OUTPUT_BYTES,
+          )
+        ).stdout.toString('utf8');
+      } catch (error) {
+        throw wrapProcessingError(error, 'OCR_FAILED');
+      }
+      const reading = useTsv
+        ? readLayout(output)
+        : {
+            text: normalizeExtractedText(output),
+            confidence: null,
+            columns: 1,
+          };
+      const quality = readingQuality(reading);
+      return {
+        ...reading,
+        ...quality,
+        rotation,
+        mode: [
+          psm,
+          reading.columns,
+          profile.noisy
+            ? 'degrain'
+            : profile.overlay
+              ? 'overlay'
+              : profile.contrast
+                ? 'contrast'
+                : 'gray',
+        ].join('/'),
+      };
+    };
+    const parsed = await selectReading(profile.sideways, read);
+    await rm(inputPath);
+    if (!isUsableOcrPage(parsed.text, parsed.confidence) || parsed.retry)
+      throw Object.assign(new LocalDocumentProcessingError('OCR_LOW_QUALITY'), {
+        attempts,
+      });
+    return {
+      pageNumber,
+      attempts,
+      mode: parsed.mode,
+      rotation: parsed.rotation,
+      review: parsed.review || profile.overlay,
+      text: parsed.text,
+      confidence: parsed.confidence,
+      renderedImageSha256,
+      fingerprint: createHash('sha256')
+        .update(
+          [fileSha256, pageNumber, this.identity(dpi, languages)].join('\0'),
+        )
+        .digest('hex'),
+    };
   }
 
   private async assertFreeDisk(directory: string) {
