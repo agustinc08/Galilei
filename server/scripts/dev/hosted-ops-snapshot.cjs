@@ -5,7 +5,7 @@ const { createHash } = require('node:crypto');
 const assert = require('node:assert/strict');
 const { Client } = require('pg');
 
-module.exports = async function snapshot(root) {
+module.exports = async function snapshot(root, retained) {
   const env = process.env;
   assert.equal(env.GITHUB_ACTIONS, 'true');
   assert.equal(env.RUNNER_ENVIRONMENT, 'github-hosted');
@@ -62,9 +62,24 @@ module.exports = async function snapshot(root) {
         snapshot.plans[name] = planNode(res['QUERY PLAN'][0].Plan);
       }
     }
+    const deletions = await query(`SELECT "datosDespues"->>'documentId' AS id,
+      ("datosDespues"->>'orphanCandidateCount')::int AS candidates,
+      ("datosDespues"->>'physicalBlobsDeleted')::boolean AS removed
+      FROM "AccionLog" WHERE accion IN ('PERSONAL_DOCUMENT_DELETE','WORKSPACE_DOCUMENT_DELETE')`);
     const stored = await query('SELECT "storageKey",sha256,"sizeBytes" FROM "CorpusDocumentFile"');
     await db.query('COMMIT');
     const keys = new Set(stored.map(({storageKey}) => storageKey));
+    assert.ok(retained.size > 0 && deletions.length === retained.size);
+    const expected = new Map();
+    for (const row of deletions) {
+      assert.equal(row.removed, false);
+      const refs = retained.get(row.id);
+      assert.ok(refs);
+      const candidates = refs.filter((ref) => !keys.has(ref.storageKey));
+      assert.equal(row.candidates, candidates.length);
+      for (const ref of candidates) expected.set(ref.storageKey, ref);
+    }
+    assert.equal(new Set(deletions.map((r) => r.id)).size, retained.size);
     const seen = new Map();
     const files = { references: stored.length, bytes: 0, referencedBytes: 0, physical: 0, temporary: 0,
       candidateSizes: [], unreferenced: 0, unreferencedBytes: 0, invalid: 0, missing: 0 };
@@ -85,6 +100,9 @@ module.exports = async function snapshot(root) {
           files.bytes += size;
           if (key.endsWith('.tmp')) files.temporary++;
           if (!keys.has(key)) {
+            const ref = expected.get(key);
+            if (!ref || Number(ref.sizeBytes) !== size || ref.sha256 !== await hash(f)) files.invalid++;
+            else expected.delete(key);
             files.candidateSizes.push(size);
             files.unreferenced++;
             files.unreferencedBytes += size;
@@ -101,11 +119,13 @@ module.exports = async function snapshot(root) {
       if (!actual) files.missing++;
       else if (actual.sha !== ref.sha256 || actual.size !== +ref.sizeBytes) files.invalid++;
     }
+    files.matchedDeletes = deletions.length;
+    files.unreconciledKeys = expected.size;
     snapshot.files = files;
     fs.writeFileSync(path.join(env.RUNNER_TEMP, 'galilei-measurements', 'retention.json'), JSON.stringify(snapshot, null, 2));
     console.log('HOSTED_RETENTION_DRY_RUN', JSON.stringify({ summary, files }));
     assert.equal(+summary.invalid_scope + +summary.invalid_owner + +summary.invalid_indexes, 0);
-    assert.equal(files.invalid + files.temporary + files.missing, 0);
+    assert.equal(files.invalid + files.temporary + files.missing + files.unreconciledKeys, 0);
   } finally {
     await db.end();
   }

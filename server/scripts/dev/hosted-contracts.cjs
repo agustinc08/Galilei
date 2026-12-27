@@ -73,6 +73,9 @@ async function main() {
         console.error('CONTRACT_FAILURE', name, error.code ?? error.name, error.stack?.split('\n').find((s) => /hosted-.*cjs:/u.test(s)));
       }
     };
+    // Preserve references in memory only, before the authorized logical delete.
+    const retained = new Map();
+    const prisma = app.get(require('../../dist/src/prisma/prisma.service').PrismaService);
     const call = async (key, role, status, opts = {}) => {
       const route = catalog.get(key);
       assert.ok(route, 'Unknown operation');
@@ -86,6 +89,12 @@ async function main() {
       if (opts.query) req.query(opts.query);
       if (opts.body) req.send(opts.body);
       if (opts.multipart) opts.multipart(req);
+      const track = status === 200 && (key === 'DELETE /api/personal/documents/{id}' ||
+        key === 'DELETE /api/workspaces/{workspaceId}/documents/{id}');
+      const documentId = opts.params?.id;
+      const before = track ? await prisma.corpusDocumentFile.findMany({
+        where: { documentId }, select: { storageKey: true, sizeBytes: true, sha256: true },
+      }) : [];
       const res = await req;
       attempts++;
       if (res.status !== status) {
@@ -95,6 +104,10 @@ async function main() {
       if (!route.public) assert.match(res.headers['cache-control'] ?? '', /\bno-store\b/u);
       if (res.type==='application/json' && /"(?:rutaArchivo|legacyPath|absolutePath|storageKey|passwordHash)"\s*:/u.test(res.text)) {
         throw new Error('Unexpected internal field in JSON response');
+      }
+      if (track) {
+        assert.ok(documentId && before.length > 0 && !retained.has(documentId));
+        retained.set(documentId, before);
       }
       if (opts.check) await opts.check(res);
       const permission = opts.deny ? 'DENY' : !route.public && status < 300 && role ? 'ALLOW' : null;
@@ -360,7 +373,7 @@ async function main() {
       run, get, post, patch, remove, call, identities, catalog,
     }));
     await run('capacity fixture', () => require('./hosted-user-capacity.cjs')({ server, tokens, root }));
-    await run('retention dry run', () => require('./hosted-ops-snapshot.cjs')(root));
+    await run('retention dry run', () => require('./hosted-ops-snapshot.cjs')(root, retained));
     for (const role of identities.keys()) {
       await run('logout ' + role, async () => {
         await post('auth/logout', role, {}, {}, { membership: 'self', state: 'active' });
