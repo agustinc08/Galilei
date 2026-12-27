@@ -1,6 +1,6 @@
 # 17 · Hallazgos y correcciones
 
-Los identificadores G corresponden a causas y efectos observados, no al número de líneas ni de solicitudes. Se contabiliza una vez cada problema incluso si afectaba varias rutas. Se separan errores de producto, defectos del control de calidad y oportunidades operativas. Las líneas pertenecen al archivo **después del cambio en el commit citado**. Para reproducir el estado anterior comparar su padre en una copia aislada y ejecutar la regresión del commit en TEST. Las pruebas de interfaz pueden incluir correcciones de selectores posteriores.
+Los identificadores G se mantienen entre cortes y corresponden a causas y efectos observados, no al número de líneas ni de solicitudes. Se contabiliza una vez cada problema incluso si afectaba varias rutas. Se separan errores de producto, defectos del control de calidad y oportunidades operativas. Las líneas pertenecen al archivo **después del cambio en el commit citado**. Para reproducir el estado anterior comparar su padre en una copia aislada y ejecutar la regresión del commit en TEST. Las pruebas de interfaz pueden incluir correcciones de selectores posteriores.
 
 El estado «corregido» exige una comprobación del caso o de su control automatizado. La certificación de toda la candidata se decide en el documento 18. Donde se usa un mock se prueba comportamiento de ese componente, sin atribuirle cobertura HTTP de aplicación completa. No se manipularon originales, credenciales ni políticas de retención.
 
@@ -384,6 +384,54 @@ En ocho entradas había ayudas, estados o identificadores de difícil lectura. S
 
 **Regresión** · Abrir las ocho entradas en los cinco anchos. Comprobar contraste, etiquetas de campos e interactividad sin anidamiento en las 260 combinaciones y dos estados de la jornada. Véase `final-stability.real.e2e.spec.ts`.
 
+### G59 · Destinos de la sentencia
+
+**Pendiente de verificación completa** · [17f4be3](https://github.com/agustinc08/Galilei/commit/17f4be3) · `client/src/components/consulta/ConsultaResultadoCard.tsx:104`
+
+En un resultado publicado desde Corpus, dos enlaces consecutivos llamados «Ver fallo» llevaban a la ficha y al visor. Era imposible distinguir su destino por nombre. Se reutilizaba el rótulo en la acción de detalle y en el visor cuando había PDF. Se conserva el segundo y se nombra la ficha «Ver ficha del fallo».
+
+**Regresión** · Consultar el marcador de la sentencia publicada en jurisprudencia-j901, comprobar un enlace de cada nombre, sus rutas y el ancla de detalle. Se comprobó el estado anterior en reader-published-result.png de 52076233283. Véase `jurisprudencia-j901.e2e.spec.ts`.
+
+### G62 · Cita y exportación de Sala
+
+**Corregido** · [7d48af7](https://github.com/agustinc08/Galilei/commit/7d48af7) · `server/src/sentencias/utils/citation-formatter.ts:29`
+
+Las dos citas de operator-published.png mostraban «Sala Sala H». Se reproducía con los nombres completos en las referencias exportadas y los visores. Se prefijaba Sala sin distinguir nombre y código. En la presentación de la cita y en la referencia de los paquetes se reconoce el prefijo. Se corrigieron los textos homólogos del cliente. Las referencias personalizadas y los campos originales se conservan.
+
+**Regresión** · Guardar y publicar un fallo de Sala H, probar el código solo, mayúsculas, espacios, una cita personalizada y la exportación. De cuatro errores iniciales se pasó a 22/22 de servidor y 9/9 de cliente. Véase `jurisprudencia-j901.e2e.spec.ts, product-polish-utils.test.mjs, research-bundle.util.spec.ts, citation-formatter.spec.ts`.
+
+### G63 · Acción de cierre del panel
+
+**Pendiente de verificación completa** · [2bf5b08](https://github.com/agustinc08/Galilei/commit/2bf5b08) · `client/src/app/(admin)/admin/logs/page.tsx:261`
+
+Al colocar el fondo dentro del diálogo se exponían dos controles accesibles para cerrar. Dos pruebas de la interfaz simulada de 52078981647 dejaron de poder identificar el botón de forma estricta. El fondo se había implementado como otro botón. Se conserva el clic de fondo como interacción opcional y un único botón visible operable por teclado. Escape sigue cerrando el diálogo.
+
+**Regresión** · Abrir el registro, contar un solo botón para cerrar, probar reintento, cierre normal y reapertura. Pulsar fuera del panel y comprobar retorno del foco al registro, sin cambiar las aserciones previas. Véase `ux-admin-polish.spec.cjs`.
+
+### G64 · Bloqueo al solicitar un escaneo
+
+**Pendiente de verificación completa** · [5984140](https://github.com/agustinc08/Galilei/commit/5984140) · `server/src/corpus/document-source.service.ts:338`
+
+Si fallaba la actualización de la fecha de inicio se conservaba una ejecución activa que impedía reintentar. En la prueba inicial quedó un bloqueo sin tarea programada. Se confirmaba el alta antes de guardar los metadatos. La creación, la fecha y el registro de la petición forman ahora una transacción. Se programa el trabajo sólo al confirmar. Al finalizar normalmente se actualizan juntos la ejecución y su fuente.
+
+**Regresión** · Interrumpir el guardado de la fecha y repetir dos veces. Comprobar que no quedan filas bloqueando la fuente. El caso de integración intercepta la operación de Prisma y continúa con un escaneo real en el directorio sintético. Véase `document-source-consistency.spec.ts, document-source.integration.spec.ts`.
+
+### G65 · Estado al recuperar escaneos
+
+**Pendiente de verificación completa** · [5984140](https://github.com/agustinc08/Galilei/commit/5984140) · `server/src/corpus/document-source.service.ts:97`
+
+Un trabajo que terminara entre la lectura y la recuperación de arranque podía acabar etiquetado como fallido. La prueba inicial modificó su fuente aun sin recuperar la tarea. La actualización se limitaba por identificador. Se comprueba el estado en la propia escritura y sólo se marca la fuente de las filas efectivamente recuperadas dentro de la transacción.
+
+**Regresión** · Simular una tarea ya completada al recuperar, exigir la condición de estado y verificar cero escrituras en la fuente. Ambos casos unitarios fallaron antes del cambio y pasaron después. Ver limitación de instancia única en el plan de mantenimiento. Véase `document-source-consistency.spec.ts, document-source.integration.spec.ts`.
+
+### G66 · Cierre de un escaneo sin bloqueo vigente
+
+**Pendiente de verificación completa** · [7c248d7](https://github.com/agustinc08/Galilei/commit/7c248d7) · `server/src/corpus/document-source.service.ts:732`
+
+Si una tarea antigua fallaba podía sobrescribir el último estado de una fuente recuperada y dejar una señal de error incorrecta. Antes del cambio se registró una escritura en lugar de cero. Cada etapa daba por hecho que aún era propietaria. Se condicionan inicio, contadores y cierre al bloqueo vigente. Ante error, liberar la tarea y registrar el resultado de la fuente se confirman juntos sólo si la ejecución mantenía el bloqueo.
+
+**Regresión** · Hacer fallar la lectura de una fuente, con bloqueo ya liberado y con uno vigente. Comprobar en el primer caso que no se escribe y en el segundo que se libera el bloqueo y se marca la ejecución fallida. Véase `document-source-consistency.spec.ts`.
+
 ## P3
 
 ### G48 · Concordancia
@@ -473,6 +521,30 @@ El resumen del control visual mostraba 116 escenarios y desglosaba sólo 115, si
 El JSON de OCR generado por Linux declaraba Edge Chromium sin usar ese canal. El dato estaba fijo en el test. El informe ahora usa motor, versión y canal del proceso y proyecto concretos.
 
 **Regresión** · Descargar responsive.json de galilei-visual-qa. Comparar la versión y el canal con Playwright y el SO de ese job. La suite comprueba también el JSON escrito. Véase `ux-ocr-review.spec.cjs`.
+
+### G60 · Recuento público
+
+**Pendiente de verificación completa** · [17f4be3](https://github.com/agustinc08/Galilei/commit/17f4be3) · `client/src/components/consulta/ConsultaPaginacion.tsx:37`
+
+La misma consulta mostraba «1 resultado» en cabecera y «1 resultados» al pie. La paginación usaba el plural invariable. Se mantiene el formato numérico y se escoge el singular con total uno.
+
+**Regresión** · Publicar una sentencia ficticia con término único, comprobar ambos textos de recuento y la página 1 de 1 en la consulta. Véase `jurisprudencia-j901.e2e.spec.ts`.
+
+### G61 · Evidencia del visor público
+
+**Pendiente de verificación completa** · [17f4be3](https://github.com/agustinc08/Galilei/commit/17f4be3) · `client/tests/jurisprudencia-j901.e2e.spec.ts:170`
+
+La captura de la prueba de publicación se obtenía con el encabezado visible, aun cuando el PDF no se había procesado. No acreditaba la búsqueda en el contenido. Se esperaba sólo el título. Ahora se espera el procesamiento de texto en el navegador y se verifica una frase de la primera página antes de guardar la captura.
+
+**Regresión** · Buscar «Camara Nacional» en el original sintético recién publicado. Exigir una coincidencia, página 1, un visor con el fichero cargado y la descarga con el hash original. Véase `jurisprudencia-j901.e2e.spec.ts`.
+
+### G67 · Aviso operativo de recuperación
+
+**Pendiente de verificación completa** · [7c248d7](https://github.com/agustinc08/Galilei/commit/7c248d7) · `server/src/corpus/document-source.service.ts:754`
+
+Si PostgreSQL tampoco permitía registrar el fallo de la tarea se perdía el aviso de recuperación. La regresión inicial no recibió ninguna notificación. Se descartaban las excepciones del cierre. El fallo de persistencia y el de auditoría emiten señales distintas sin incluir el error original. El documento 16 explica el alcance y los controles del operador.
+
+**Regresión** · Interrumpir lectura y escritura con un error que contiene una ruta ficticia. Verificar exactamente una advertencia fija y ningún detalle privado. Pasaron los cinco casos unitarios del escáner. Véase `document-source-consistency.spec.ts`.
 
 ## Riesgos y decisiones que no deben confundirse con defectos corregidos
 
