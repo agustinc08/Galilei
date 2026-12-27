@@ -37,6 +37,7 @@ async function postgres(db, root) {
 async function volume(client, root) {
   const { SEARCH_INDEX_DEFINITION_V4, phraseSequence, lexicalTokens } =
     require('../../dist/src/busqueda/opensearch/opensearch-mapping');
+  const { normalizeSearchText } = require('../../dist/src/busqueda/utils/search-normalizer');
   const index = 'galilei-ci-audit-v004-' + randomUUID();
   const stats = async () => {
     const { body } = await client.nodes.stats({ metric: 'jvm,process,fs' });
@@ -57,14 +58,14 @@ async function volume(client, root) {
   const doc = (i, content) => ({
     id: 'audit-' + i, sourceSystem: 'CORPUS', title: 'Resolución TEST ' + i,
     visibility: 'RESTRICTED', documentScope: 'PRIVATE_WORKSPACE', workspaceId: 'SALA-A-TEST',
-    status: 'INDEXED', active: true, indexSchemaVersion: 4, canonicalSearchText: content,
-    lexicalTokens: lexicalTokens(content), phraseSequence: phraseSequence(content),
+    status: 'INDEXED', active: true, indexSchemaVersion: 4, canonicalSearchText: normalizeSearchText(content),
+    lexicalTokens: lexicalTokens(normalizeSearchText(content)), phraseSequence: phraseSequence(normalizeSearchText(content)),
   });
   const phrase = 'responsabilidad civil';
-  const find = async (q, from = 0) => {
+  const find = async (q, from = 0, workspaceId = 'SALA-A-TEST') => {
     const { body } = await client.search({ index, request_cache: false, body: {
-      query: { bool: { must: [{ match_phrase: { phraseSequence: phraseSequence(q) } }],
-        filter: [{ term: { workspaceId: 'SALA-A-TEST' } }] } },
+      query: { bool: { must: [{ match_phrase: { phraseSequence: phraseSequence(normalizeSearchText(q)) } }],
+        filter: [{ term: { workspaceId } }] } },
       track_total_hits: true, sort: [{ id: 'asc' }], from, size: 10, _source: ['id', 'title'],
     } });
     assert.equal(body.timed_out, false);
@@ -74,6 +75,12 @@ async function volume(client, root) {
   const write = (content) => client.index({ index, id: 'ocr', body: doc('ocr', content), refresh: true });
   await write(text);
   assert.equal((await find(phrase)).total.value, 1);
+  assert.equal((await find('MARIA PEÑA')).total.value, 1);
+  assert.equal((await find('María Pena')).total.value, 0);
+  assert.equal((await find('expediente 7426/2026')).total.value, 1);
+  assert.equal((await find('civil responsabilidad')).total.value, 0);
+  assert.equal((await find(phrase,0,'SALA-B-TEST')).total.value, 0);
+  console.log('HOSTED_V4_NORMALIZATION=PASS acute=true enye=true order=true sala=true');
   await write('Resolución reemplazada');
   assert.equal((await find(phrase)).total.value, 0);
   await client.delete({ index, id: 'ocr', refresh: true });
@@ -81,9 +88,10 @@ async function volume(client, root) {
   console.log('HOSTED_SCAN_PHRASE=PASS image_only=true v4=true update=true delete=true');
   const series = [];
   let count = 0;
-  for (const target of [1000, 5000, 10000, 25000, 50000]) {
+  for (const target of [1000, 5000, 10000, 25000, 50000, 100000]) {
     const before = await stats();
-    if (before.freeDisk < 2 * 1024 ** 3 || before.heapPercent >= 90) {
+    if (before.freeDisk < 2 * 1024 ** 3 || before.heapPercent >= 90 ||
+        (target > 50000 && (before.heapPercent >= 80 || before.freeDisk < 4 * 1024 ** 3))) {
       series.push({ target, status: 'CAPACITY_NOT_CERTIFIED', before });
       break;
     }
@@ -112,9 +120,10 @@ async function volume(client, root) {
       sum + (fs.statSync(path.join(directory, file), { throwIfNoEntry: false })?.size ?? 0), 0);
     assert.ok(storageBytes > 0);
     for (const parallel of [1, 5, 10, 25]) {
+      const queryBefore = await stats();
       const samples = [];
       const since = performance.now();
-      const n = Math.max(3, Math.ceil(30 / parallel));
+      const n = Math.max(3, Math.ceil(100 / parallel));
       for (let k = 0; k < n; k++) {
         await Promise.all(Array.from({ length: parallel }, async (_, j) => {
           const t = performance.now();
@@ -125,7 +134,7 @@ async function volume(client, root) {
         }));
       }
       const row = { target, parallel, ...distribution(samples, performance.now() - since),
-        indexMs, sourceBytes, storageBytes, before, after: await stats() };
+        indexMs, sourceBytes, storageBytes, before, queryBefore, after: await stats() };
       series.push(row);
       console.log('HOSTED_V4_CAPACITY', JSON.stringify({ target, parallel, p95: row.p95, rps: row.rps, storageBytes }));
       // Diagnostic budget for the index alone, leaving time for DB, API and UI.
