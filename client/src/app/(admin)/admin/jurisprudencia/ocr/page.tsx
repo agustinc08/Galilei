@@ -445,7 +445,7 @@ export default function OcrReviewPage() {
                 </div> : null}
               </Card>
 
-              {review.activeRun && <div className={styles.reviewGrid}>
+              <div className={styles.reviewGrid}>
                 <Card className={styles.pdfCard}>
                   <div className={styles.panelHeading}><h3>PDF original</h3><span>Página {pageNumber} de {review.file.pageCount}</span></div>
                   <div className={styles.pageControls}>
@@ -453,8 +453,8 @@ export default function OcrReviewPage() {
                     <label htmlFor="ocr-page-number">Ir a página</label>
                     <input id="ocr-page-number" type="number" min={1} max={review.file.pageCount} value={pageNumber} onChange={(event) => navigatePage(Number(event.target.value) || 1)} />
                     <button type="button" className={styles.secondaryButton} disabled={pageNumber >= review.file.pageCount} onClick={() => navigatePage(pageNumber + 1)}>Siguiente</button>
-                    <button type="button" className={styles.secondaryButton} onClick={() => nextPending(-1)}>Pendiente anterior</button>
-                    <button type="button" className={styles.secondaryButton} onClick={() => nextPending(1)}>Pendiente siguiente</button>
+                    {review.activeRun && <button type="button" className={styles.secondaryButton} onClick={() => nextPending(-1)}>Pendiente anterior</button>}
+                    {review.activeRun && <button type="button" className={styles.secondaryButton} onClick={() => nextPending(1)}>Pendiente siguiente</button>}
                   </div>
                   <div className={styles.pdfPane}>
                     {pdfUrl ? <Suspense fallback={<p role="status" aria-live="polite">Cargando visor PDF…</p>}>
@@ -471,7 +471,7 @@ export default function OcrReviewPage() {
                   </div>
                 </Card>
 
-                <Card className={styles.textCard}>
+                {review.activeRun && <Card className={styles.textCard}>
                   {page ? <>
                     <div className={styles.panelHeading}>
                       <div><h3>Página {pageNumber}</h3><p>{pageStatusLabel(page.status)}</p></div>
@@ -509,8 +509,8 @@ export default function OcrReviewPage() {
                       <dt>Versión del motor</dt><dd>{review.activeRun.processorVersion}</dd>
                     </dl></details>
                   </> : <p role="status">La ejecución no contiene la página solicitada.</p>}
-                </Card>
-              </div>}
+                </Card>}
+              </div>
 
               {review.activeRun && <Card><div className={styles.finalApproval}>
                 <div><h3>Aprobación del documento</h3>

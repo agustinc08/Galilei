@@ -286,6 +286,8 @@ test('OCR original PDF stays visible while paging and keeps OCR text synchronize
   const wasmResponses = [];
   const pdfResponses = [];
   const renderedPages = [];
+  let generated = false;
+  const currentReview = () => generated ? review : { ...review, activeRun: null };
   review.file.pageCount = 7;
   review.activeRun.pageCount = 7;
   review.activeRun.pages = Array.from({ length: 7 }, (_, index) => ({
@@ -322,23 +324,29 @@ test('OCR original PDF stays visible while paging and keeps OCR text synchronize
           filename: review.file.filename, fileSha256: review.file.sha256,
           pageCount: 7, reviewId: review.id, status: 'IN_REVIEW',
           assignedToId: QA_USER.id, hasApprovedVersion: false, approvedPages: 0,
-          ocrRun: { status: 'COMPLETE', generatedPageCount: 7, pageCount: 7 },
+          ocrRun: generated ? { status: 'COMPLETE', generatedPageCount: 7, pageCount: 7 } : null,
         }],
       } });
     }
     if (request.method() === 'POST' && endpoint.endsWith('/documents/' + review.document.id + '/open')) {
       requestedActions.push('open');
-      return route.fulfill({ json: review });
+      return route.fulfill({ json: currentReview() });
     }
     if (request.method() === 'POST' && endpoint === '/ocr-human-review/' + review.id + '/assign') {
       requestedActions.push('assign');
-      return route.fulfill({ json: review });
+      return route.fulfill({ json: currentReview() });
+    }
+    if (request.method() === 'POST' && endpoint === '/ocr-human-review/' + review.id + '/ocr') {
+      expect(request.postDataJSON()).toEqual({ force: false });
+      generated = true;
+      requestedActions.push('generate');
+      return route.fulfill({ json: currentReview() });
     }
     if (request.method() === 'GET' && endpoint === '/ocr-human-review/' + review.id + '/file') {
       return route.fulfill({ status: 200, contentType: 'application/pdf', body: sourcePdf });
     }
     if (request.method() === 'GET' && endpoint === '/ocr-human-review/' + review.id) {
-      return route.fulfill({ json: review });
+      return route.fulfill({ json: currentReview() });
     }
     return route.fulfill({ status: 404, json: { message: 'Unexpected synthetic OCR viewer request.' } });
   });
@@ -366,6 +374,16 @@ test('OCR original PDF stays visible while paging and keeps OCR text synchronize
     await expect(queueItem).toBeVisible();
     await queueItem.click();
     const reviewArea = page.getByRole('region', { name: 'Espacio de revisión' });
+
+    await expect(page.getByTestId('pdf-viewer-ready')).toHaveText('Documento cargado · página 1');
+    await expect(page.getByLabel('Texto corregido')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Aprobar documento completo' })).toHaveCount(0);
+    await reviewArea.getByRole('button', { name: 'Siguiente', exact: true }).click();
+    await expect(page.getByTestId('pdf-viewer-ready')).toHaveText('Documento cargado · página 2');
+    expect(requestedActions).toEqual(['open', 'assign']);
+    await reviewArea.getByRole('button', { name: 'Generar OCR local' }).click();
+    await expect(page.getByLabel('Texto corregido')).toBeVisible();
+    expect(pdfResponses).toHaveLength(1);
 
     const assertRenderedPage = async (pageNumber) => {
       await expect(page.getByTestId('pdf-viewer-ready')).toHaveText(`Documento cargado · página ${pageNumber}`);
@@ -407,7 +425,7 @@ test('OCR original PDF stays visible while paging and keeps OCR text synchronize
     await page.getByRole('button', { name: /Caso sintético para revisión OCR/ }).click();
     await assertRenderedPage(1);
 
-    expect(requestedActions).toEqual(['open', 'assign', 'open', 'assign']);
+    expect(requestedActions).toEqual(['open', 'assign', 'generate', 'open', 'assign']);
     expect(failedApiResponses).toEqual([]);
     expect(pageErrors).toEqual([]);
     if (externalDiagnosticPdf) {
