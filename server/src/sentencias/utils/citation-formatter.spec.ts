@@ -1,6 +1,22 @@
 import { formatCitation } from './citation-formatter';
 
 describe('formatCitation', () => {
+  it.each(['H', 'Sala H', ' SALA H ', 'sala  H'])(
+    'formats the chamber once for %s',
+    (sala) => {
+      const source = { actor: 'Prueba', sala };
+      const result = formatCitation(source);
+      expect(result.citaBreve).toBe('Prueba, Sala H');
+      expect(result.citaCompleta).toBe('Prueba, Sala H');
+      expect(result.citaCopiable).toBe('Prueba, Sala H');
+      expect(source.sala).toBe(sala);
+      expect(
+        formatCitation({ ...source, citaPersonalizada: 'Referencia propia' })
+          .citaCopiable,
+      ).toBe('Referencia propia');
+    },
+  );
+
   it('formats complete metadata deterministically with Spanish names and accents', () => {
     const source = {
       actor: 'María Núñez',

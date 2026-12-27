@@ -13,7 +13,7 @@ import { StatusMessage } from "@/components/ui/StatusMessage";
 import { Table } from "@/components/ui/Table";
 import { Textarea } from "@/components/ui/Textarea";
 import { api } from "@/lib/api";
-import { buildQueryString, formatDate, formatDateTime } from "@/lib/utils";
+import { buildQueryString, formatDate, formatDateTime, formatChamber } from "@/lib/utils";
 import { publicSearchPathFromSaved } from "@/lib/research-continuity";
 import type { ApiResponse } from "@/types/common";
 import type { BusquedaGuardada } from "@/types/busqueda-guardada";
@@ -359,7 +359,7 @@ export default function BusquedasGuardadasPage() {
                         </Link>
                         <span>
                           {[
-                            item.sala ? `Sala ${item.sala}` : null,
+                            formatChamber(item.sala),
                             item.fecha ? formatDate(item.fecha) : null,
                             item.numeroSentencia
                               ? `Sentencia ${item.numeroSentencia}`

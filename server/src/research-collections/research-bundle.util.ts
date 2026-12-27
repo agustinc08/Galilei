@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { ZipFile } from 'yazl';
 import { PassThrough } from 'node:stream';
+import { formatChamber } from '../sentencias/utils/citation-formatter';
 
 export const RESEARCH_BUNDLE_SCHEMA_VERSION = 'galilei-research-bundle/1';
 
@@ -172,7 +173,7 @@ function reference(judgment: ResearchBundleJudgment) {
   return (
     [
       judgment.numeroSentencia ? `Sentencia ${judgment.numeroSentencia}` : null,
-      judgment.sala ? `Sala ${judgment.sala}` : null,
+      formatChamber(judgment.sala),
       judgment.fecha ? judgment.fecha.toISOString().slice(0, 10) : null,
       judgment.expediente ? `Expte. ${judgment.expediente}` : null,
     ]
@@ -193,7 +194,7 @@ function renderIndex(
   const cards = judgments.map((judgment) => {
     const path = publicPath(judgment.slugPublico);
     const metadata = [
-      judgment.sala ? `Sala ${judgment.sala}` : null,
+      formatChamber(judgment.sala),
       judgment.fecha ? judgment.fecha.toISOString().slice(0, 10) : null,
       judgment.expediente ? `Expte. ${judgment.expediente}` : null,
       judgment.numeroSentencia ? `Sentencia ${judgment.numeroSentencia}` : null,

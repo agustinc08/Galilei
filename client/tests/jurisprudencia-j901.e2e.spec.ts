@@ -134,6 +134,9 @@ test('J9.0.1 operator valid PDF lifecycle is visible to readers then archived', 
   page.once('dialog', dialog => dialog.accept());
   await publish.click();
   await expect(page.getByText('Sentencia publicada.')).toBeVisible();
+  const publicationCitations = page.locator('[class*="codeBlock"]').filter({ hasText: 'Sala H' });
+  await expect(publicationCitations).toHaveCount(2);
+  await expect(page.getByText(/Sala Sala H/u)).toHaveCount(0);
   await page.screenshot({ path: resolve(artifactRoot, 'operator-published.png'), fullPage: true });
 
   let publishedBody: { meta: { total: number }; data: Array<{ esFalloCorpus: boolean; extractoFallo: string | null; slugPublico: string }> };

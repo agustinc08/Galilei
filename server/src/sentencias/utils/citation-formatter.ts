@@ -26,6 +26,15 @@ function present(value?: string | null) {
   return trimmed || null;
 }
 
+// Records can carry the chamber code or the complete catalog label.
+export function formatChamber(value?: string | null) {
+  const label = present(value);
+  if (!label) return null;
+  return /^sala$/iu.test(label)
+    ? 'Sala'
+    : 'Sala ' + label.replace(/^sala\s+/iu, '');
+}
+
 export function formatCitation(
   source: CitationSource,
   pinpoint: CitationPinpoint = {},
@@ -33,8 +42,7 @@ export function formatCitation(
   const actor = present(source.actor);
   const demandado = present(source.demandado);
   const caratula = [actor, demandado].filter(Boolean).join(' c/ ');
-  const salaValue = present(source.sala);
-  const sala = salaValue ? `Sala ${salaValue}` : null;
+  const sala = formatChamber(source.sala);
   const fecha =
     source.fecha && !Number.isNaN(source.fecha.getTime())
       ? new Intl.DateTimeFormat('es-AR', { timeZone: 'UTC' }).format(

@@ -8,7 +8,7 @@ import { PdfViewer, type PdfViewerControls } from '@/components/documento/PdfVie
 import { EmptyState } from '@/components/ui/EmptyState';
 import { LoadingSpinner } from '@/components/ui/LoadingSpinner';
 import { api } from '@/lib/api';
-import { formatDate } from '@/lib/utils';
+import { formatDate, formatChamber } from '@/lib/utils';
 import { parsePdfPageParam } from '@/lib/pdf-page';
 import type { ApiResponse } from '@/types/common';
 import type { ArchivoPdf } from '@/types/archivo';
@@ -98,7 +98,7 @@ export default function ConsultaSentenciaDocumentoPage() {
   const title = buildTitle(data);
   const subtitle = [
     data.sentencia.numeroSentencia ? `Sentencia ${data.sentencia.numeroSentencia}` : null,
-    data.sentencia.sala ? `Sala ${data.sentencia.sala}` : null,
+    formatChamber(data.sentencia.sala),
     formatDate(data.sentencia.fecha),
   ]
     .filter(Boolean)

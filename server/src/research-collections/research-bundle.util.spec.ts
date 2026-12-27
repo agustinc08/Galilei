@@ -104,6 +104,17 @@ function fixtureInput(count = 2): ResearchBundleInput {
 }
 
 describe('reproducible research bundle', () => {
+  it('uses one chamber prefix in the exported index and references', () => {
+    const input = fixtureInput(1);
+    input.judgments[0].sala = 'Sala H';
+    const { files } = buildResearchBundle(input);
+    expect(
+      files.find((file) => file.path.endsWith('/INDEX.html'))?.content,
+    ).toContain('Sala H');
+    for (const file of files) expect(file.content).not.toContain('Sala Sala H');
+    expect(input.judgments[0].sala).toBe('Sala H');
+  });
+
   it.each([
     ['../../test', 'test'],
     ['..\\..\\foo', 'foo'],

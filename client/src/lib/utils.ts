@@ -2,6 +2,13 @@ export function cn(...values: Array<string | false | null | undefined>) {
   return values.filter(Boolean).join(' ');
 }
 
+// Catalogs and older records can provide "Sala H" or just "H".
+export function formatChamber(value?: string | null) {
+  const label = value?.trim();
+  if (!label) return null;
+  return /^sala$/iu.test(label) ? 'Sala' : 'Sala ' + label.replace(/^sala\s+/iu, '');
+}
+
 // A judicial date is a calendar day, serialized as midnight UTC by the API.
 export function formatDate(value?: string | null) {
   return displayDate(value, 'UTC');

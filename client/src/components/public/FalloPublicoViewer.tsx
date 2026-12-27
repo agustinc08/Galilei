@@ -11,7 +11,7 @@ import { Button } from '@/components/ui/Button';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { LoadingSpinner } from '@/components/ui/LoadingSpinner';
 import { api } from '@/lib/api';
-import { formatDate } from '@/lib/utils';
+import { formatDate, formatChamber } from '@/lib/utils';
 import { formatTipoFallo } from '@/lib/jurisprudencia-labels';
 import type { ArchivoPdf } from '@/types/archivo';
 import type { ApiResponse } from '@/types/common';
@@ -246,9 +246,7 @@ export function FalloPublicoViewer({ identifier }: Props) {
   }
 
   const title = buildTitle(data);
-  const salaLabel = data.sentencia.sala
-    ? (data.sentencia.sala.toLowerCase().startsWith('sala') ? data.sentencia.sala : `Sala ${data.sentencia.sala}`)
-    : 'Sin Sala informada';
+  const salaLabel = formatChamber(data.sentencia.sala) ?? 'Sin Sala informada';
   const subtitle = [
     salaLabel,
     data.sentencia.fecha ? formatDate(data.sentencia.fecha) : null,
@@ -360,7 +358,7 @@ export function FalloPublicoViewer({ identifier }: Props) {
                   >
                     <strong>{item.caratula ?? item.numeroSentencia ?? `Fallo ${item.id}`}</strong>
                     <span>
-                      {[item.sala ? `Sala ${item.sala}` : null, formatDate(item.fecha)]
+                      {[formatChamber(item.sala), formatDate(item.fecha)]
                         .filter(Boolean)
                         .join(' · ')}
                     </span>
@@ -387,7 +385,7 @@ export function FalloPublicoViewer({ identifier }: Props) {
                       <strong>{item.caratula ?? item.numeroSentencia ?? `Fallo ${item.id}`}</strong>
                       <span>
                         {[
-                          item.sala ? `Sala ${item.sala}` : null,
+                          formatChamber(item.sala),
                           item.fecha ? formatDate(item.fecha) : null,
                           item.numeroSentencia ? `Sentencia ${item.numeroSentencia}` : null,
                           formatTipoFallo(item.tipoFallo),

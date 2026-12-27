@@ -30,7 +30,7 @@ import { api, ApiError } from '@/lib/api';
 import { htmlToPlainText } from '@/lib/html-to-plain-text';
 import ui from '@/components/ui/ui.module.css';
 import { trackEvento } from '@/lib/tracking';
-import { cn, formatDate, toDateInput } from '@/lib/utils';
+import { cn, formatDate, toDateInput, formatChamber } from '@/lib/utils';
 import { useAuth } from '@/hooks/use-auth';
 import { safeContextualReturnTarget } from '@/lib/contextual-navigation';
 import type { ApiResponse } from '@/types/common';
@@ -731,7 +731,7 @@ function SentenciaDetail({ id }: { id: number }) {
                   <article key={similar.id} className={styles.listItem}>
                     <strong>
                       {similar.numeroSentencia ?? `Sentencia ${similar.id}`}
-                      {similar.sala ? ` · Sala ${similar.sala}` : ''}
+                      {similar.sala?.trim() ? ` · ${formatChamber(similar.sala)}` : ''}
                     </strong>
                     <p>{similar.caratula ?? similar.temaPrincipal ?? 'Sin carátula'}</p>
                     {similar.sumarioBreve ? <p>{similar.sumarioBreve}</p> : null}

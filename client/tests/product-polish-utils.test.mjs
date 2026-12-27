@@ -102,3 +102,13 @@ test('la fecha judicial conserva el día ISO en Argentina y los eventos conserva
     else process.env.TZ = before;
   }
 });
+
+test('chamber captions prefix codes exactly once without touching the supplied record', async () => {
+  const { formatChamber } = await import('../src/lib/utils.ts');
+  for (const label of ['H', 'Sala H', 'SALA H', 'sala   H', ' Sala H ']) {
+    assert.equal(formatChamber(label), 'Sala H');
+  }
+  assert.equal(formatChamber('H (subrogante)'), 'Sala H (subrogante)');
+  assert.equal(formatChamber(' '), null);
+  assert.equal(formatChamber(null), null);
+});
