@@ -76,6 +76,14 @@ describe('Reading order in derivative OCR images', () => {
     ]);
   });
 
+  it.each([null, 83.9, 88.3, 89.99])(
+    'warns about uncertain copies without discarding their reading (%s)',
+    (confidence) => {
+      expect(
+        readingQuality({ text: 'Se admite la petición', confidence }),
+      ).toMatchObject({ review: true, retry: false });
+    },
+  );
   it('flags incoherent and low confidence readings for retry', () => {
     expect(
       readingQuality({ text: 'qpr jkl tgf frt mhj!', confidence: 99 }).retry,

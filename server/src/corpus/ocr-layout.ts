@@ -88,6 +88,11 @@ export function readLayout(tsv: string) {
   };
 }
 
+/** Advisory only. Moderately confident photocopies still lost whole words. */
+export function needsOcrComparison(confidence: number | null) {
+  return confidence === null || !Number.isFinite(confidence) || confidence < 90;
+}
+
 export function readingQuality(reading: OcrReading) {
   const { text, confidence } = reading;
   const symbols = text.replace(/\s/gu, '');
@@ -103,7 +108,7 @@ export function readingQuality(reading: OcrReading) {
     ratio * 16 -
     (risk ? 15 : 0);
   const retry = (confidence !== null && confidence < 65) || !alnum || doubtful;
-  const review = retry || (confidence !== null && confidence < 72);
+  const review = retry || needsOcrComparison(confidence);
   return { score, retry, review };
 }
 

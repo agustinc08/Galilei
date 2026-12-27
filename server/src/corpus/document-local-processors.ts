@@ -219,7 +219,7 @@ export class LocalPdfOcrProcessor {
       capabilities.rendererVersion ?? 'renderer-unavailable',
       languages.join('+'),
       `dpi=${dpi}`,
-      'layout=gray-v3;psm=4,11;attempts<=2',
+      'layout=gray-v4;psm=4,11;attempts<=2',
       'oem=1',
     ].join(';');
   }

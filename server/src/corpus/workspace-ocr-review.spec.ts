@@ -1,7 +1,7 @@
 import { workspaceReviewPages } from './workspace-ocr-review';
 
 it('marks questionable layouts independently of confidence, suppresses approved flags and never exposes provenance', () => {
-  const rows = [97, 91, 66, null, 94].map((confidence, index) => ({
+  const rows = [97, 91, 66, null, 94, 88.3, 90].map((confidence, index) => ({
     pageNumber: index + 1,
     confidence,
     revision: index === 1 ? 1 : 0,
@@ -16,6 +16,6 @@ it('marks questionable layouts independently of confidence, suppresses approved 
       ],
       enginePath: 'unavailable',
     }),
-  ).toEqual([1, 3, 4]);
-  expect(workspaceReviewPages(rows, null)).toEqual([3, 4]);
+  ).toEqual([1, 3, 4, 6]);
+  expect(workspaceReviewPages(rows, null)).toEqual([3, 4, 6]);
 });

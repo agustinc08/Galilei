@@ -14,6 +14,7 @@ for(const [i,current] of after.pages.entries()){
   assert.ok(current.attempts<=2);
   if(current.ref.kind==='native')assert.equal(current.attempts,0);
   if(current.ref.kind==='illegible')assert.ok(current.review,'unflagged illegible page');
+  if(current.wer>=0.2||current.cer>=0.1)assert.ok(current.review,'high error rate without warning');
   if(/^(clean|high|low|rotate|columns)/u.test(current.ref.kind)){
     assert.ok(current.order,current.ref.kind);
     assert.ok(current.cer < (current.ref.kind==='clean'?0.02:0.1),current.ref.kind);

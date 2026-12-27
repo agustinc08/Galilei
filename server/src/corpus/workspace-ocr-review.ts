@@ -8,6 +8,7 @@ import { IsInt, IsString, MaxLength, Min } from 'class-validator';
 import { createHash } from 'node:crypto';
 import { Prisma, WorkspaceRole } from '../generated/prisma/client';
 import type { PrismaService } from '../prisma/prisma.service';
+import { needsOcrComparison } from './ocr-layout';
 import { canReadWorkspaceDocument } from './workspace-document-acl';
 
 export class ApproveWorkspaceOcrDto {
@@ -40,8 +41,7 @@ export function workspaceReviewPages(
     .filter(
       (page) =>
         page.revision === 0 &&
-        (page.confidence === null ||
-          page.confidence < 72 ||
+        (needsOcrComparison(page.confidence) ||
           flags.has('OCR_REVIEW_PAGE:' + page.pageNumber)),
     )
     .map((page) => page.pageNumber)
