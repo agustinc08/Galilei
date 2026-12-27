@@ -16,7 +16,7 @@ async function signIn(page: import('@playwright/test').Page, account: { email: s
 
 test('J9 lector entra a Jurisprudencia, filtra sin controles de operador y mantiene la consulta', async ({ page, request }) => {
   await signIn(page, credentials.accounts.reader);
-  const navigation = page.getByRole('navigation', { name: 'Secciones principales' });
+  const navigation = page.getByRole('navigation', { name: 'Navegación principal' });
   await expect(navigation.getByRole('link', { name: /Jurisprudencia/u })).toBeVisible();
   await navigation.getByRole('link', { name: /Jurisprudencia/u }).click();
   await expect(page).toHaveURL(/\/consulta$/u);
@@ -27,7 +27,7 @@ test('J9 lector entra a Jurisprudencia, filtra sin controles de operador y manti
   await expect(page.getByLabel('Fecha hasta')).toBeVisible();
   await expect(page.getByLabel('Tipo de fallo')).toBeVisible();
   await expect(page.getByLabel('Expediente')).toBeVisible();
-  await expect(page.getByRole('button', { name: '+ Nuevo fallo' })).toHaveCount(0);
+  await expect(page.getByRole('link', { name: '+ Nuevo fallo' })).toHaveCount(0);
   await expect(page.getByText('Buscando fallos…')).toHaveCount(0, { timeout: 30_000 });
   const defaultResults = page.getByText(/\d[\d.,]* resultados/u).first();
   await expect(defaultResults).toBeVisible();
@@ -98,15 +98,15 @@ test('J9 lector entra a Jurisprudencia, filtra sin controles de operador y manti
 
 test('J9 operator can reach PDF-first intake and invalid file is rejected', async ({ page }) => {
   await signIn(page, credentials.accounts.operator);
-  await page.getByRole('navigation', { name: 'Secciones principales' })
+  await page.getByRole('navigation', { name: 'Navegación principal' })
     .getByRole('link', { name: /Jurisprudencia/u }).click();
-  await expect(page.getByRole('button', { name: '+ Nuevo fallo' })).toBeVisible();
+  await expect(page.getByRole('link', { name: '+ Nuevo fallo' })).toBeVisible();
   await expect(page.getByText('Buscando fallos…')).toHaveCount(0, { timeout: 30_000 });
   await page.setViewportSize({ width: 1366, height: 768 });
   const operatorScreenshotDir = getE2eArtifactPath('jurisprudencia-j9', 'screenshots');
   mkdirSync(operatorScreenshotDir, { recursive: true });
   await page.screenshot({ path: resolve(operatorScreenshotDir, 'operator-jurisprudencia.png'), fullPage: false });
-  await page.getByRole('button', { name: '+ Nuevo fallo' }).click();
+  await page.getByRole('link', { name: '+ Nuevo fallo' }).click();
   await expect(page.getByRole('heading', { name: 'Nuevo fallo' })).toBeVisible();
   await page.locator('input[type="file"]').setInputFiles({ name: 'not-a-pdf.pdf', mimeType: 'application/pdf', buffer: Buffer.from('not a PDF') });
   await page.getByRole('button', { name: 'Subir PDF y continuar' }).click();

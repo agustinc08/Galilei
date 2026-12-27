@@ -5,7 +5,7 @@ const origin = 'http://127.0.0.1:4619';
 
 export default defineConfig({
   testDir: './tests',
-  testMatch: 'final-stability.real.e2e.spec.ts',
+  testMatch: ['final-stability.real.e2e.spec.ts', 'jurisprudencia-j901.e2e.spec.ts'],
   forbidOnly: true,
   workers: 1,
   timeout: 45_000,

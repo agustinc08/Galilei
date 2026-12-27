@@ -24,7 +24,7 @@ if ! curl --retry 30 --retry-delay 1 --retry-connrefused --max-time 5 --fail --s
 fi
 curl --fail --silent --show-error http://127.0.0.1:4618/api/docs-json > "$root/openapi.json"
 browser_status=0
-pnpm --filter front exec playwright test --config playwright.certification.config.ts || browser_status=$?
+BJC_HOSTED_CERTIFICATION=1 pnpm --filter front exec playwright test --config playwright.certification.config.ts || browser_status=$?
 mkdir -p "${RUNNER_TEMP:?}/galilei-measurements"
 if [[ -d "$root/e2e-artifacts/screens" ]]; then
   # Finished, immutable screenshots. Both trees are in the same ephemeral
@@ -34,6 +34,9 @@ if [[ -d "$root/e2e-artifacts/screens" ]]; then
   staged="$RUNNER_TEMP/galilei-measurements/screens"
   [[ ! -e "$staged" ]]
   cp -al -- "$screens" "$staged"
+  if [[ -d "$root/e2e-artifacts/jurisprudencia-j901" ]]; then
+    cp -al -- "$root/e2e-artifacts/jurisprudencia-j901" "$RUNNER_TEMP/galilei-measurements/jurisprudencia-j901"
+  fi
   diff -qr -- "$screens" "$staged"
   [[ "$(du -sB1 "$screens" "$staged" | tail -1 | cut -f1)" -lt "$(du -sB1 "$screens" | cut -f1)" ]]
   printf 'HOSTED_SCREENSHOTS files=%s bytes=%s additional_allocated=%s\n' \
@@ -59,7 +62,7 @@ node -e '
 ' "$root/http-inventory.json"
 node -e '
   const { stats } = require(process.argv[1]);
-  if (stats.expected !== 67 || stats.skipped || stats.unexpected || stats.flaky) process.exit(1);
+  if (stats.expected !== 68 || stats.skipped || stats.unexpected || stats.flaky) process.exit(1);
 ' "$root/e2e-artifacts/report.json"
 if (( contracts_status != 0 )); then exit "$contracts_status"; fi
 exit "$browser_status"

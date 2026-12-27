@@ -63,7 +63,7 @@ export function ResenaEditor({
         onChange={(event) => onChange(event.target.value)}
       />
       <div className={styles.inlineActions}>
-        {onTogglePublicacion ? <Button variant="secondary" onClick={onTogglePublicacion}>
+        {onTogglePublicacion ? <Button variant="secondary" disabled={isSaving} onClick={onTogglePublicacion}>
           {publicada ? 'Despublicar reseña' : 'Publicar reseña'}
         </Button> : null}
         <Button onClick={onSave} disabled={isSaving}>

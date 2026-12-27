@@ -5,7 +5,7 @@ import { expect, test } from '@playwright/test';
 import { getE2eArtifactPath, loadE2eCredentials } from './qa-credentials';
 
 const credentials = loadE2eCredentials();
-const apiBase = 'http://127.0.0.1:4001/api';
+const apiBase = process.env.BJC_HOSTED_CERTIFICATION === '1' ? '/api' : 'http://127.0.0.1:4001/api';
 const artifactRoot = getE2eArtifactPath('jurisprudencia-j901');
 const marker = `J9VALIDACIONUNICA${Date.now()}`;
 
@@ -40,6 +40,12 @@ async function signIn(page: import('@playwright/test').Page, account: { email: s
   await page.waitForURL((url) => !url.pathname.endsWith('/login'), { timeout: 15_000 });
 }
 
+async function signOut(page: import('@playwright/test').Page) {
+  await page.goto('/galilei');
+  await page.getByRole('button', { name: 'Cerrar sesión' }).click();
+  await expect.poll(async () => (await page.request.get(`${apiBase}/auth/me`)).status()).toBe(401);
+}
+
 test('J9.0.1 operator valid PDF lifecycle is visible to readers then archived', async ({ page, request }) => {
   test.setTimeout(300_000);
   mkdirSync(artifactRoot, { recursive: true });
@@ -51,26 +57,40 @@ test('J9.0.1 operator valid PDF lifecycle is visible to readers then archived', 
   let publicSlug = '';
   const evidence: Record<string, unknown> = { marker, pdfSha256, pdfBytes: pdf.length, statuses: {} };
 
+  const errors: string[] = [];
+  page.on('pageerror', error => errors.push(error.name));
   await signIn(page, credentials.accounts.operator);
   await page
-    .getByRole('navigation', { name: 'Secciones principales' })
+    .getByRole('navigation', { name: 'Navegación principal' })
     .getByRole('link', { name: /Jurisprudencia/u })
     .click();
-  await page.getByRole('button', { name: '+ Nuevo fallo' }).click();
+  const create = page.getByRole('link', { name: '+ Nuevo fallo', exact: true });
+  await expect(create.getByRole('button')).toHaveCount(0);
+  await create.press('Enter');
   await page.locator('input[type="file"]').setInputFiles({ name: 'fallo-j901-sintetico.pdf', mimeType: 'application/pdf', buffer: pdf });
   await page.getByRole('button', { name: 'Subir PDF y continuar' }).click();
   await expect(page.getByRole('button', { name: 'Completar datos del fallo' })).toBeVisible({ timeout: 60_000 });
   await page.getByRole('button', { name: 'Completar datos del fallo' }).click();
-  await expect(page.getByRole('heading', { name: /Fallo|Sentencia #/u })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Datos del fallo', exact: true })).toBeVisible();
   sentenceId = Number(new URL(page.url()).pathname.split('/').filter(Boolean).at(-1));
   await page.screenshot({ path: resolve(artifactRoot, 'operator-new-valid-upload.png'), fullPage: true });
 
+  const catalog = async (label: string, value: string) => {
+    const field = page.getByLabel(label, { exact: true });
+    if (await field.evaluate(el => el.tagName === 'SELECT')) {
+      const options = await field.locator('option').allTextContents();
+      await field.selectOption({ index: options.includes(value) ? options.indexOf(value) : 1 });
+      await expect(field).not.toHaveValue('');
+    } else {
+      await field.fill(value);
+    }
+  };
   await page.getByLabel('Nº de sentencia').fill(numeroSentencia);
-  await page.getByLabel('Tipo de fallo').fill('Sentencia civil');
-  await page.getByLabel('Sala').fill('Sala H');
+  await catalog('Tipo de fallo', 'Sentencia civil');
+  await catalog('Sala', 'Sala H');
   await page.getByLabel('Fecha').fill('2026-10-14');
   await page.getByLabel('Expediente').fill(expediente);
-  await page.getByLabel('Tribunal de origen').fill('Cámara Nacional de Apelaciones en lo Civil');
+  await catalog('Tribunal de origen', 'Cámara Nacional de Apelaciones en lo Civil');
   await page.getByLabel('Carátula').fill(`Demandante de prueba c/ Demandado de prueba s/ danos ${marker}`);
   await page.getByLabel('Actor').fill('Demandante de prueba');
   await page.getByLabel('Demandado').fill('Demandado de prueba');
@@ -103,8 +123,16 @@ test('J9.0.1 operator valid PDF lifecycle is visible to readers then archived', 
 
   await expect(page.getByLabel('Carátula')).toHaveValue(new RegExp(marker));
   await expect(page.getByLabel('Expediente')).toHaveValue(expediente);
-  await page.once('dialog', dialog => dialog.accept());
-  await page.getByRole('button', { name: 'Publicar fallo' }).click();
+  const publish = page.getByRole('button', { name: 'Publicar fallo' });
+  await page.route('**/api/sentencias/' + sentenceId + '/publicar', route => route.abort('internetdisconnected'), { times: 1 });
+  page.once('dialog', dialog => dialog.accept());
+  await publish.click();
+  await expect(page.getByRole('alert').filter({hasText:'Se perdió la conexión'})).toBeVisible();
+  await expect(publish).toBeEnabled();
+  expect((await request.get(`${apiBase}/public/sentencias/${sentenceId}`)).status()).toBe(404);
+  await page.reload();
+  page.once('dialog', dialog => dialog.accept());
+  await publish.click();
   await expect(page.getByText('Sentencia publicada.')).toBeVisible();
   await page.screenshot({ path: resolve(artifactRoot, 'operator-published.png'), fullPage: true });
 
@@ -119,7 +147,7 @@ test('J9.0.1 operator valid PDF lifecycle is visible to readers then archived', 
   publicSlug = publishedBody!.data[0].slugPublico;
   evidence.statuses = { ...(evidence.statuses as object), publish: 'PASS', search: 'PASS', publicSlug };
 
-  await page.evaluate(() => localStorage.clear());
+  await signOut(page);
   await signIn(page, credentials.accounts.reader);
   await page.goto(`/consulta?q=${marker}`);
   await expect(page.getByText('1 resultado', { exact: true })).toBeVisible({ timeout: 30_000 });
@@ -133,9 +161,10 @@ test('J9.0.1 operator valid PDF lifecycle is visible to readers then archived', 
   const pdfResponse = await request.get(`${apiBase}/public/sentencias/${publicSlug}/pdf`);
   expect(pdfResponse.status()).toBe(200);
   expect((await pdfResponse.body()).subarray(0, 5).toString('ascii')).toBe('%PDF-');
+  expect(createHash('sha256').update(await pdfResponse.body()).digest('hex')).toBe(pdfSha256);
   evidence.statuses = { ...(evidence.statuses as object), reader: 'PASS', detail: 'PASS', viewer: 'PASS', download: 'PASS' };
 
-  await page.evaluate(() => localStorage.clear());
+  await signOut(page);
   await signIn(page, credentials.accounts.operator);
   await page.goto(`/sentencias?publicado=true&activo=true&expediente=${encodeURIComponent(expediente)}`);
   await expect(page.getByRole('heading', { name: new RegExp(marker) })).toBeVisible({ timeout: 30_000 });
@@ -161,6 +190,7 @@ test('J9.0.1 operator valid PDF lifecycle is visible to readers then archived', 
     const body = await afterArchive.json() as { meta: { total: number } };
     return body.meta.total;
   }, { timeout: 60_000, intervals: [250, 500, 1_000, 2_000] }).toBe(0);
+  expect((await request.get(`${apiBase}/public/sentencias/${publicSlug}/pdf`)).status()).toBe(404);
   evidence.statuses = { ...(evidence.statuses as object), edit: 'PASS', archive: 'PASS', afterArchive: 0 };
   evidence.sentenceId = sentenceId;
   evidence.publicSlug = publicSlug;
@@ -171,4 +201,5 @@ test('J9.0.1 operator valid PDF lifecycle is visible to readers then archived', 
   await page.getByRole('button', { name: 'Subir PDF y continuar' }).click();
   await expect(page.getByText('Este archivo ya fue incorporado. Revisa el fallo existente antes de volver a cargarlo.')).toBeVisible({ timeout: 60_000 });
   await page.screenshot({ path: resolve(artifactRoot, 'duplicate-e2e.png'), fullPage: true });
+  expect(errors).toEqual([]);
 });

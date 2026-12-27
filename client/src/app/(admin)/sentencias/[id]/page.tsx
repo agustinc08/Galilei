@@ -26,7 +26,7 @@ import { ShareLinkButton } from '@/components/ui/ShareLinkButton';
 import { StatusMessage } from '@/components/ui/StatusMessage';
 import { Textarea } from '@/components/ui/Textarea';
 import { useCatalogos } from '@/hooks/use-catalogos';
-import { api } from '@/lib/api';
+import { api, ApiError } from '@/lib/api';
 import { htmlToPlainText } from '@/lib/html-to-plain-text';
 import ui from '@/components/ui/ui.module.css';
 import { trackEvento } from '@/lib/tracking';
@@ -59,9 +59,13 @@ type FalloSimilar = {
 
 export default function SentenciaDetailPage() {
   const params = useParams<{ id: string }>();
+  return <SentenciaDetail key={params.id} id={Number(params.id)} />;
+}
+
+function SentenciaDetail({ id }: { id: number }) {
   const searchParams = useSearchParams();
   const contextualReturn = safeContextualReturnTarget(searchParams.get('returnTo'));
-  const id = Number(params.id);
+  const [actionPending, setActionPending] = useState(false);
   const { user } = useAuth();
   const canManageSources = user?.rol.nombre === 'ADMIN' || user?.rol.nombre === 'OPERADOR';
   const { salas, tiposFallo, tribunalesOrigen } = useCatalogos();
@@ -273,6 +277,23 @@ export default function SentenciaDetailPage() {
       setError('No se pudo conectar con el servicio de IA. Verificá su configuración y estado.');
     } finally {
       setIsGeneratingResenaAi(false);
+    }
+  };
+
+  const runAction = async (action: () => Promise<void>) => {
+    if (actionPending) return;
+    setActionPending(true);
+    setError(null);
+    setFeedback(null);
+    try {
+      await action();
+    } catch (cause) {
+      setFeedback(null);
+      setError(cause instanceof ApiError && cause.status === 0
+        ? 'Se perdió la conexión. Volvé a abrir la ficha para confirmar el estado antes de reintentar.'
+        : cause instanceof Error ? cause.message : 'No se pudo confirmar la operación. Revisá el estado de la ficha.');
+    } finally {
+      setActionPending(false);
     }
   };
 
@@ -567,10 +588,10 @@ export default function SentenciaDetailPage() {
           <div className={styles.inlineActions}>
             {sentencia.activo ? (
               <>
-                <Button variant="secondary" onClick={() => void togglePublication()}>
+                <Button variant="secondary" disabled={actionPending} onClick={() => void runAction(togglePublication)}>
                   {sentencia.publicado ? 'Retirar de consulta' : 'Publicar fallo'}
                 </Button>
-                <Button variant="secondary" onClick={() => void archiveSentence()}>Archivar</Button>
+                <Button variant="secondary" disabled={actionPending} onClick={() => void runAction(archiveSentence)}>Archivar</Button>
               </>
             ) : <span>Fallo archivado</span>}
             {sentencia.publicado && sentencia.slugPublico ? <Link href={`/fallos/${sentencia.slugPublico}`} className={`${ui.button} ${ui.secondary}`}>Ver publicación</Link> : null}
@@ -578,7 +599,7 @@ export default function SentenciaDetailPage() {
               {contextualReturn ? `← ${contextualReturn.label}` : 'Volver a gestión'}
             </Link>
             {isAdmin ? (
-              <Button variant="secondary" onClick={() => void toggleDestacada()}>
+              <Button variant="secondary" disabled={actionPending} onClick={() => void runAction(toggleDestacada)}>
                 {sentencia.destacada ? 'Quitar destacada' : 'Marcar destacada'}
               </Button>
             ) : null}
@@ -586,7 +607,7 @@ export default function SentenciaDetailPage() {
         }
       />
 
-      {feedback ? <StatusMessage variant="success" title="Operacion realizada" message={feedback} /> : null}
+      {feedback ? <StatusMessage variant="success" title="Operación realizada" message={feedback} /> : null}
       {error ? <StatusMessage variant="error" title="Error" message={error} /> : null}
       {possibleDuplicates.length ? (
         <SectionCard title="Posibles fallos relacionados">
@@ -656,13 +677,13 @@ export default function SentenciaDetailPage() {
               value={resena}
               sugeridaIa={resenaAi}
               isGeneratingIa={isGeneratingResenaAi}
-              isSaving={isSavingResena}
+              isSaving={isSavingResena || actionPending}
               publicada={resenaPublicada}
               updatedAt={resenaUpdatedAt}
               publicadaAt={resenaPublicadaAt}
               onChange={setResena}
               onSave={() => void saveResena()}
-              onTogglePublicacion={canManageSources ? () => void toggleResenaPublicacion() : undefined}
+              onTogglePublicacion={canManageSources ? () => void runAction(toggleResenaPublicacion) : undefined}
               onGenerateIa={() => void generarResenaAi()}
             />
           </SectionCard>
@@ -759,7 +780,7 @@ export default function SentenciaDetailPage() {
             actions={
               <div className={styles.inlineActions}>
                 <CopyButton value={cita?.citaCopiable ?? ''} label="Copiar cita" />
-                <Button variant="secondary" onClick={() => void regenerateCita()}>
+                <Button variant="secondary" disabled={actionPending} onClick={() => void runAction(regenerateCita)}>
                   Regenerar cita
                 </Button>
               </div>
@@ -810,7 +831,7 @@ export default function SentenciaDetailPage() {
         <div className={cn(styles.panelStack, styles.stickyAside)}>
           <SectionCard title="Acciones">
             <div className={styles.inlineActions}>
-              {canManageSources ? <FavoriteButton active={isFavorita} onToggle={() => void toggleFavorito()} /> : null}
+              {canManageSources ? <FavoriteButton active={isFavorita} disabled={actionPending} onToggle={() => void runAction(toggleFavorito)} /> : null}
               <Button
                 variant="secondary"
                 onClick={() => {
@@ -847,12 +868,12 @@ export default function SentenciaDetailPage() {
             </div>
             <div className={styles.inlineActions}>
               {sentencia.publicado && !sentencia.slugPublico ? (
-                <Button variant="secondary" onClick={() => void generateSlug()}>
+                <Button variant="secondary" disabled={actionPending} onClick={() => void runAction(generateSlug)}>
                   Generar enlace público
                 </Button>
               ) : null}
               {isAdmin ? (
-                <Button variant="secondary" onClick={() => void toggleDestacada()}>
+                <Button variant="secondary" disabled={actionPending} onClick={() => void runAction(toggleDestacada)}>
                   {sentencia.destacada ? 'Quitar destacada' : 'Marcar destacada'}
                 </Button>
               ) : null}

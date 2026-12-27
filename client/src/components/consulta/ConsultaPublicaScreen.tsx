@@ -1,5 +1,6 @@
 'use client';
 
+import ui from '@/components/ui/ui.module.css';
 import { Link } from "@/lib/router-compat";
 import { Suspense, useEffect, useMemo, useState } from 'react';
 import { usePathname, useRouter, useSearchParams } from '@/lib/router-compat';
@@ -437,26 +438,26 @@ function ConsultaPublicaScreenContent() {
         {user && ['ADMIN', 'OPERADOR', 'JURISPRUDENCIA', 'REVISOR'].includes(user.rol.nombre) ? (
           <div className={styles.publicHeader}>
             <div className={styles.desktopManagementActions}>
-              {showAdvancedSearchLink ? <Link href={advancedSearchHref}><Button variant="secondary">Búsqueda avanzada</Button></Link> : null}
+              {showAdvancedSearchLink ? <Link href={advancedSearchHref} className={`${ui.button} ${ui.secondary}`}>Búsqueda avanzada</Link> : null}
               {['ADMIN', 'OPERADOR', 'JURISPRUDENCIA'].includes(user.rol.nombre) ? (
                 <>
-                  <Link href="/sentencias"><Button variant="secondary">Gestión y borradores</Button></Link>
-                  <Link href="/sentencias/nueva"><Button>+ Nuevo fallo</Button></Link>
+                  <Link href="/sentencias" className={`${ui.button} ${ui.secondary}`}>Gestión y borradores</Link>
+                  <Link href="/sentencias/nueva" className={`${ui.button} ${ui.primary}`}>+ Nuevo fallo</Link>
                 </>
               ) : null}
-              <Link href="/revision"><Button variant="secondary">Requieren revisión</Button></Link>
+              <Link href="/revision" className={`${ui.button} ${ui.secondary}`}>Requieren revisión</Link>
             </div>
             <details className={styles.mobileManagementActions}>
               <summary>Acciones de gestión</summary>
               <div>
-                {showAdvancedSearchLink ? <Link href={advancedSearchHref}><Button variant="secondary">Búsqueda avanzada</Button></Link> : null}
+                {showAdvancedSearchLink ? <Link href={advancedSearchHref} className={`${ui.button} ${ui.secondary}`}>Búsqueda avanzada</Link> : null}
                 {['ADMIN', 'OPERADOR', 'JURISPRUDENCIA'].includes(user.rol.nombre) ? (
                   <>
-                    <Link href="/sentencias"><Button variant="secondary">Gestión y borradores</Button></Link>
-                    <Link href="/sentencias/nueva"><Button>+ Nuevo fallo</Button></Link>
+                    <Link href="/sentencias" className={`${ui.button} ${ui.secondary}`}>Gestión y borradores</Link>
+                    <Link href="/sentencias/nueva" className={`${ui.button} ${ui.primary}`}>+ Nuevo fallo</Link>
                   </>
                 ) : null}
-                <Link href="/revision"><Button variant="secondary">Requieren revisión</Button></Link>
+                <Link href="/revision" className={`${ui.button} ${ui.secondary}`}>Requieren revisión</Link>
               </div>
             </details>
           </div>
