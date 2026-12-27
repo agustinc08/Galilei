@@ -159,6 +159,13 @@ async function main() {
     failures += 1;
   }
   try {
+    execFileSync(process.execPath, ['scripts/dev/hosted-capacity.cjs'], {
+      stdio: 'inherit', timeout: 300000, env: { ...env, OCR_ENABLED: 'true' },
+    });
+  } catch {
+    failures += 1;
+  }
+  try {
     execFileSync('bash', ['scripts/dev/hosted-backup-drill.sh'], { stdio: 'inherit', env });
   } catch {
     failures += 1;
