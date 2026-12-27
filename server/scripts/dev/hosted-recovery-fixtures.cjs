@@ -22,6 +22,55 @@ function sha(bytes) {
   return createHash('sha256').update(bytes).digest('hex');
 }
 
+// This file is also exercised with the pinned legacy application. Use its
+// read API and SQL to check the expanded schema before returning to the writer.
+async function verifyPersonalRecovery(prisma, workspaces, mode, owner, other, storage) {
+  const originalname = 'Minuta de resguardo.txt';
+  const copy = 'Copia de resguardo.txt';
+  const buffer = Buffer.from('Una sola copia física de la minuta privada sintética.');
+  const version = async id => (await prisma.corpusDocument.findUniqueOrThrow({
+    where: {id}, select: {updatedAt:true},
+  })).updatedAt.toISOString();
+  if (mode === 'seed') {
+    const {results:[source]} = await workspaces.uploadPersonal(owner, [
+      {originalname, buffer, size:buffer.length, mimetype:'text/plain'},
+    ]);
+    assert.ok(source.documentId);
+    const result = await workspaces.changePersonal(source.documentId,owner,{
+      action:'COPY',filename:copy,folderId:null,expectedVersion:await version(source.documentId),
+    });
+    await workspaces.changePersonal(result.documentId,owner,{
+      action:'ARCHIVE',expectedVersion:await version(result.documentId),
+    });
+  }
+  const files = await prisma.corpusDocumentFile.findMany({
+    where:{originalFilename:{in:[originalname,copy]}},
+    select:{documentId:true,sha256:true,originalFilename:true,storageKey:true},
+  });
+  assert.equal(files.length,2);
+  const source = files.find(f=>f.originalFilename===originalname);
+  const archived = files.find(f=>f.originalFilename===copy);
+  assert.notEqual(source.documentId,archived.documentId);
+  assert.equal(source.storageKey,archived.storageKey);
+  assert.equal(sha(buffer),source.sha256);
+  assert.equal(source.sha256,archived.sha256);
+  assert.equal(sha(await storage.get(archived.storageKey)),source.sha256);
+  assert.equal((await workspaces.personalFile(source.documentId,owner)).sha256,source.sha256);
+  await assert.rejects(workspaces.personalFile(source.documentId,other),{status:404});
+  for(const user of [owner,other]) await assert.rejects(workspaces.personalFile(archived.documentId,user),{status:404});
+  const records = await prisma.$queryRaw`SELECT "ownerUserId" FROM "PersonalDocumentArchive" WHERE "documentId"=${archived.documentId}`;
+  assert.deepEqual(records,[{ownerUserId:owner.id}]);
+  if(mode==='rollback' && process.argv[3]==='return-to-candidate'){
+    const {items}=await workspaces.personalArchives(owner,1);
+    const item=items.find(r=>r.documentId===archived.documentId);
+    assert.equal(item.version,await version(archived.documentId));
+    await workspaces.changePersonal(archived.documentId,owner,{action:'RESTORE',expectedVersion:item.version});
+    assert.equal((await workspaces.personalFile(archived.documentId,owner)).sha256,source.sha256);
+    await assert.rejects(workspaces.personalFile(archived.documentId,other),{status:404});
+    console.log('HOSTED_PRIVATE_RESTORED=PASS owner=true other=404 blob=shared');
+  }
+}
+
 async function main() {
   const [mode, interruptedJobId] = process.argv.slice(2);
   assert.ok(['seed', 'restored', 'rollback', 'interrupt', 'interrupt-corpus'].includes(mode));
@@ -74,6 +123,7 @@ async function main() {
       include: { rol: true },
     });
     const [admin, reader, reviewer] = await Promise.all(['admin', 'reader', 'reviewer'].map(account));
+    await verifyPersonalRecovery(prisma,workspaces,mode,admin,reviewer,storage);
     if (mode === 'seed') {
       const { id } = await workspaces.createWorkspace(admin, {
         code: workspaceCode, name: 'Juzgado sintético de recuperación', type: 'JUZGADO',
@@ -100,6 +150,11 @@ async function main() {
         where: { workspaceId: id, file: { originalFilename: fixtures[0].filename } },
       });
       assert.equal(await worker.processNextForTest(completedFixture.id), true);
+      const current = await prisma.workspaceOcrPage.findFirstOrThrow({where:{jobId:completedFixture.id}});
+      const saved = await workspaces.approveDocumentOcr(id, current.documentId, admin, {
+        pageId:current.id, pageNumber:current.pageNumber, revision:0, text:current.text+' Cotejoresguardado',
+      });
+      assert.equal(saved.revision,1);
     }
 
     const workspace = await prisma.documentWorkspace.findFirstOrThrow({
@@ -128,6 +183,16 @@ async function main() {
         const hit = await index.client.get({ index: index.config.alias, id: job.documentId });
         assert.equal(hit.body._source.indexSchemaVersion, 4);
         assert.equal(hit.body._source.documentScope, 'PRIVATE_WORKSPACE');
+        if (position === 0) {
+          const [approved]=await prisma.$queryRaw`SELECT revision, "reviewedById", "machineText", text
+            FROM "WorkspaceOcrPage" WHERE "jobId"=${job.id}`;
+          assert.equal(approved.revision,1);
+          assert.equal(approved.reviewedById,admin.id);
+          assert.match(approved.machineText,/ocrtesttokenxyz/iu);
+          assert.equal(approved.text,approved.machineText+' Cotejoresguardado');
+          if(mode!=='rollback') assert.match(hit.body._source.canonicalSearchText,/Cotejoresguardado/iu);
+          console.log('HOSTED_BACKUP_APPROVAL=PASS',mode,'revision=1');
+        }
         if (position === 1 && mode !== 'rollback') {
           assert.equal(job.status, 'PENDING');
           assert.equal(job.attemptCount, 0);

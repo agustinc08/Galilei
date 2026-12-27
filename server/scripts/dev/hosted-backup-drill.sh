@@ -42,7 +42,7 @@ manifest() {
   sql "$1" -q -f scripts/dev/hosted-table-manifest.sql
 }
 manifest "$src" > "$drill/before.tsv"
-for table in Usuario CorpusDocument CorpusDocumentFile WorkspaceMembership WorkspaceFolder WorkspaceFolderGrant WorkspaceOcrJob; do
+for table in Usuario CorpusDocument CorpusDocumentFile WorkspaceMembership WorkspaceFolder WorkspaceFolderGrant WorkspaceOcrJob WorkspaceOcrPage PersonalDocumentArchive; do
   grep -Eq "^$table[|][1-9][0-9]*[|][0-9a-f]{64}$" "$drill/before.tsv"
 done
 started=$SECONDS
@@ -210,7 +210,7 @@ smoke_rollback_app "$previous"
   node scripts/dev/hosted-recovery-fixtures.cjs rollback
 )
 smoke_rollback_app "$repo"
-node scripts/dev/hosted-recovery-fixtures.cjs rollback
+node scripts/dev/hosted-recovery-fixtures.cjs rollback return-to-candidate
 echo "HOSTED_APP_ROLLBACK=PASS baseline=$base"
 
 # The restore smoke tests have released both API processes. Only the TEST
