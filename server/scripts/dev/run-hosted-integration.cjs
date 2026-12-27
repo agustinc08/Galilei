@@ -94,6 +94,14 @@ async function main() {
     .filter((file) => file.endsWith('.integration.spec.ts')).map((file) => [path.basename(file), path.join('src', file)]));
   if (byName.size !== Object.keys(cases).length) throw new Error('Integration inventory changed');
   let failures = 0;
+  try {
+    require('node:fs').mkdirSync(path.join(env.RUNNER_TEMP,'galilei-measurements'),{recursive:true});
+    await require('./hosted-upgrade.cjs')(root);
+  } catch (error) {
+    failures += 1;
+    console.error('HOSTED_MIGRATION_CHECKS=FAIL', error.code ?? error.name,
+      error.stack?.split('\n').find((line) => line.includes('hosted-upgrade.cjs:')));
+  }
   for (const [toggle, name] of Object.entries(cases)) {
     if (!byName.has(name)) throw new Error('Integration suite missing');
     const result = spawnSync(process.execPath, [
