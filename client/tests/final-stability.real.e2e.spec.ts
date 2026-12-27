@@ -730,7 +730,7 @@ const sections = [
   { account: 'reader', paths: ['galilei', 'jurisprudencia', 'spaces', 'colecciones', 'busqueda'] },
   { account: null, paths: ['', 'login', 'comparar', 'evolucion', 'consulta/resultados', 'consulta/imprimir'] },
 ];
-for (const [width, height] of [[1920, 1080], [1366, 768], [1280, 720], [1024, 768], [390, 844]]) {
+function reviewSections(width: number, height: number) {
   for (const section of sections) {
     test('review ' + (section.account ?? 'public') + ' routes at ' + width, async ({ page }) => {
       await page.setViewportSize({ width, height });
@@ -891,6 +891,9 @@ test.describe('connected case file', () => {
   });
 
   for (const [width, height] of [[1920, 1080], [1366, 768], [1280, 720], [1024, 768], [390, 844]]) {
+    // Complete a viewport before switching devices. Back-to-back PDF suites
+    // would exhaust the same eight-download TEST quota for all five screens.
+    reviewSections(width, height);
     for (const [group, start, end] of [['context', 0, 5], ['internal', 5, 9], ['public', 9, 13]] as const) {
       test('resolved ' + group + ' views at ' + width, async ({ page }) => {
         const errors: string[] = [];
@@ -931,6 +934,7 @@ test.describe('connected case file', () => {
               // PDF.js may retain a worker connection. Require actual raster and
               // text output, the loaded page count and completion of API calls.
               const ready = page.getByTestId('pdf-viewer-ready');
+              expect(errors, 'Corpus API before rendering').toEqual([]);
               await expect(ready).toContainText('página 1');
               await expect(page.locator('canvas').first()).toBeVisible();
               await expect(page.locator('.react-pdf__Page__textContent')).toContainText('NATIVE PAGE ONE TEXT SOURCE');
