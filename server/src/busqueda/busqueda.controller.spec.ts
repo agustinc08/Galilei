@@ -96,7 +96,7 @@ describe('Search HTTP controllers in OpenSearch product mode', () => {
     const service = mockBusquedaService();
     const controller = new BusquedaController(service);
     await controller.avanzada(
-      { q: 'cotejo', fuenteDocumental: 'CORPUS' } as BusquedaAvanzadaQueryDto,
+      { q: 'cotejo', fuenteDocumental: 'CORPUS' },
       user,
     );
     expect(service.federatedSearch.mock.calls[0]).toEqual([
