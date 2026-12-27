@@ -178,6 +178,7 @@ export type EquivalenciaNormativa = {
 
 export type BusquedaAvanzadaFilters = {
   q?: string;
+  fuenteDocumental?: 'CORPUS';
   digestoCollectionId?: string;
   digestoTopicId?: string;
   digestoTagId?: string;

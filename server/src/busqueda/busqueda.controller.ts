@@ -52,7 +52,10 @@ export class BusquedaController {
   ) {
     const startedAt = performance.now();
     const corpusOnlyFilter = Boolean(
-      query.digestoCollectionId || query.digestoTopicId || query.digestoTagId,
+      query.fuenteDocumental === 'CORPUS' ||
+      query.digestoCollectionId ||
+      query.digestoTopicId ||
+      query.digestoTagId,
     );
     const federatedStartedAt = performance.now();
     const federated = await this.busquedaService.federatedSearch(
@@ -138,7 +141,10 @@ export class BusquedaController {
   ) {
     const formato = query.formato ?? 'csv';
     const corpusOnlyFilter = Boolean(
-      query.digestoCollectionId || query.digestoTopicId || query.digestoTagId,
+      query.fuenteDocumental === 'CORPUS' ||
+      query.digestoCollectionId ||
+      query.digestoTopicId ||
+      query.digestoTagId,
     );
     const pageSize = 500;
     const maxExportRows = 30000;

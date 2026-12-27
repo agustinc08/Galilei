@@ -1256,6 +1256,11 @@ test('review a real image inside a Sala and revoke access to the corrected page'
   await expect(summary).toBeVisible({timeout:12000});
   await page.goto('/spaces?workspaceId='+id);
   const search=page.getByLabel('Buscar documentos de la dependencia');
+  await expect.poll(async()=>{
+    const query=await page.request.get(endpoint+'/search',{params:{q:'OCRTESTTOKENXYZ'}});
+    expect(query.status()).toBe(200);
+    return (await query.json() as {results:{sourceId:string}[]}).results.some(r=>r.sourceId===file.documentId);
+  },{timeout:8000,intervals:[300,600,1000]}).toBe(true);
   await search.fill('OCRTESTTOKENXYZ');
   await search.press('Enter');
   await page.getByRole('button',{name:/Vista previa de Actaescaneada/iu}).first().click();
@@ -1270,7 +1275,7 @@ test('review a real image inside a Sala and revoke access to the corrected page'
   await expect(summary).toContainText('Aprobada · versión 1');
   await page.screenshot({path:getE2eArtifactPath('screens','revision-sala.png'),fullPage:true});
   const match=()=>request.get(endpoint+'/search',{headers:reader.headers,params:{q:'Cotejosalaprivada'}});
-  expect((await (await match()).json() as {results:{sourceId:string}[]}).results.some(r=>r.sourceId===file.documentId)).toBe(true);
+  await expect.poll(async()=>(await (await match()).json() as {results:{sourceId:string}[]}).results.some(r=>r.sourceId===file.documentId),{timeout:8000,intervals:[300,600,1000]}).toBe(true);
   expect(await (await request.get(resource+'/file',{headers:reader.headers})).body()).toEqual(bytes);
   await grant(false);
   expect((await match()).status()).toBe(404);
@@ -1301,13 +1306,17 @@ test('institutional intake renders a scanned original and indexes the human appr
   await page.screenshot({path:getE2eArtifactPath('screens','revision-corpus.png'),fullPage:true});
   await page.goto('/busqueda-avanzada');
   const query=page.getByLabel('Buscar jurisprudencia');
+  await page.locator('#search-source').selectOption('CORPUS');
   const link=page.locator('a[href*="/corpus/'+data.documentId+'"]').first();
   for(const token of ['OCRTESTTOKENXYZ','Constanciarevisadacorpus']){
     await query.fill(token);
     await expect.poll(async()=>{
       const waiting=page.waitForResponse(r=>r.url().includes('/api/busqueda/avanzada'));
       await page.getByRole('button',{name:'Buscar',exact:true}).click();
-      const result=await (await waiting).json() as {federated?:{results?:Array<{sourceId:string}>}};
+      const response=await waiting;
+      expect(response.status()).toBe(200);
+      expect(new URL(response.url()).searchParams.get('fuenteDocumental')).toBe('CORPUS');
+      const result=await response.json() as {federated?:{results?:Array<{sourceId:string}>}};
       return result.federated?.results?.some(r=>r.sourceId===data.documentId);
     },{timeout:8000,intervals:[300,600,1000]}).toBe(true);
     await expect(link).toBeVisible();

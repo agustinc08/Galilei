@@ -36,6 +36,14 @@ function toStringArray(value: unknown): string[] | undefined {
 }
 
 export class BusquedaAvanzadaQueryDto extends PaginationQueryDto {
+  @ApiPropertyOptional({
+    enum: ['CORPUS'],
+    description: 'Solo documentos del Corpus general visibles para la cuenta',
+  })
+  @IsOptional()
+  @IsIn(['CORPUS'])
+  fuenteDocumental?: 'CORPUS';
+
   @ApiPropertyOptional({ example: 'mala praxis OR "danio moral" -penal' })
   @IsOptional()
   @IsString()

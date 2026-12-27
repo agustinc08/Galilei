@@ -92,6 +92,23 @@ describe('Search HTTP controllers in OpenSearch product mode', () => {
     expect(response.data[0].sentencia.id).toBe(8142);
   });
 
+  it('allows an explicit internal Corpus search without requiring taxonomy membership', async () => {
+    const service = mockBusquedaService();
+    const controller = new BusquedaController(service);
+    await controller.avanzada(
+      { q: 'cotejo', fuenteDocumental: 'CORPUS' } as BusquedaAvanzadaQueryDto,
+      user,
+    );
+    expect(service.federatedSearch.mock.calls[0]).toEqual([
+      'cotejo',
+      undefined,
+      expect.objectContaining({
+        sourceSystems: ['CORPUS'],
+        visibility: 'INTERNAL',
+      }),
+    ]);
+  });
+
   it('uses only Corpus for Digesto collection searches', async () => {
     const service = mockBusquedaService();
     const controller = new BusquedaController(service);

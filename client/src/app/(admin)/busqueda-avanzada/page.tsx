@@ -130,7 +130,7 @@ export default function BusquedaAvanzadaPage() {
     void api.get<TaxonomyOption[]>('/corpus/curation/digesto/tags').then(setTags).catch(() => setTags([]));
   }, []);
   const corpusResults = result?.federated?.results.filter((item) => item.sourceSystem === 'CORPUS') ?? [];
-  const corpusOnlySearch = Boolean(filters.digestoCollectionId || filters.digestoTopicId || filters.digestoTagId);
+  const corpusOnlySearch = Boolean(filters.fuenteDocumental === 'CORPUS' || filters.digestoCollectionId || filters.digestoTopicId || filters.digestoTagId);
   const displayedTotal = corpusOnlySearch ? (result?.federated?.total ?? 0) : (result?.meta.total ?? 0);
   const displayedTotalExact = corpusOnlySearch ? (result?.federated?.totalExact ?? true) : (result?.meta.totalExact ?? true);
   const displayedHasMore = corpusOnlySearch ? (result?.federated?.hasMore ?? false) : (result?.meta.hasMore ?? false);
@@ -187,7 +187,7 @@ export default function BusquedaAvanzadaPage() {
     <div className={styles.section}>
       <PageHeader
         title="Búsqueda avanzada"
-        description="Consulta de jurisprudencia con filtros avanzados para el equipo de Jurisprudencia."
+        description="Buscá sentencias o elegí Corpus para consultar documentos y transcripciones aprobadas."
         actions={contextualReturn ? (
           <ButtonLink href={contextualReturn.href} variant="ghost">← {contextualReturn.label}</ButtonLink>
         ) : null}
@@ -195,6 +195,19 @@ export default function BusquedaAvanzadaPage() {
 
       {feedback ? <StatusMessage variant="success" title="Operacion realizada" message={feedback} /> : null}
       {error ? <StatusMessage variant="error" title="Error" message={error} /> : null}
+
+      <Card>
+        <label htmlFor="search-source">Buscar en</label>{' '}
+        <select id="search-source" value={corpusOnlySearch ? 'CORPUS' : 'SENTENCIAS'} onChange={event=>{
+          const corpus=event.target.value==='CORPUS';
+          setFilters(current=>({...current,fuenteDocumental:corpus?'CORPUS':undefined,page:1,
+            ...(!corpus?{digestoCollectionId:'',digestoTopicId:'',digestoTagId:''}:{})}));
+          setResult(null);
+        }}>
+          <option value="SENTENCIAS">Sentencias</option>
+          <option value="CORPUS">Corpus general</option>
+        </select>
+      </Card>
 
       <BusquedaJurisprudenciaForm
         modo="admin"
@@ -204,7 +217,7 @@ export default function BusquedaAvanzadaPage() {
         tiposFallo={catalogoTiposFallo.map((item) => item.nombre)}
         tribunalesOrigen={catalogoTribunalesOrigen.map((item) => item.nombre)}
         onBuscar={(values) => {
-          const next = { ...filters, ...values, digestoCollectionId: filters.digestoCollectionId || values.digestoCollectionId, page: 1 };
+          const next = { ...filters, ...values, fuenteDocumental: filters.fuenteDocumental, digestoCollectionId: filters.digestoCollectionId, digestoTopicId:filters.digestoTopicId, digestoTagId:filters.digestoTagId, page: 1 };
           setFilters(next);
           void load(next);
         }}
@@ -223,7 +236,7 @@ export default function BusquedaAvanzadaPage() {
       <Card>
         <label htmlFor="digestoCollectionId">Colección Digesto</label>{' '}
         <select id="digestoCollectionId" value={filters.digestoCollectionId ?? ''} onChange={(event) => setFilters((current) => ({ ...current, digestoCollectionId: event.target.value, page: 1 }))}>
-          <option value="">Todas las fuentes</option>
+          <option value="">Todas las colecciones</option>
           {collections.map((collection) => <option key={collection.id} value={collection.id}>{collection.name}{collection._count ? ` (${collection._count.memberships})` : ''}</option>)}
         </select>
         {' '}<label htmlFor="digestoTopicId">Tema Digesto</label>{' '}

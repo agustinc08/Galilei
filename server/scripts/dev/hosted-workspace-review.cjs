@@ -40,8 +40,16 @@ module.exports=async function review({get,post,patch,call,server,tokens,identiti
     const updated=await patch(route,role,{...payload,revision,text:payload.text+' cotejoprivado '+revision},scope,
       {membership:role==='ADMIN'?'ADMIN':'EDITOR',state:'reviewed'});
     assert.equal(updated.revision,++revision);
-    const search=await get('workspaces/{workspaceId}/search',role,{params:scope,query:{q:'cotejoprivado'}});
-    assert.ok(search.results.some(r=>r.sourceId===id));
+    const deadline=performance.now()+8000;
+    let found=false;
+    do{
+      const search=await get('workspaces/{workspaceId}/search',role,{params:scope,query:{q:'cotejoprivado'}});
+      if(search.results.some(r=>r.sourceId===id)){found=true;break;}
+      await new Promise(resolve=>setTimeout(resolve,500));
+    }while(performance.now()<deadline);
+    assert.ok(found);
+    const general=await get('busqueda/avanzada','ADMIN',{query:{q:'cotejoprivado',fuenteDocumental:'CORPUS'}});
+    assert.ok(!general.federated.results.some(r=>r.sourceId===id));
     if(role!=='ADMIN'){
       await grant(role,'EDITOR',false);
       await deny(role,404,payload,'revoked');
