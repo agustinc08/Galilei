@@ -170,7 +170,19 @@ module.exports = async function measureSessions({ server, tokens, root }) {
       if (!await trial('steady', 25, 600)) return;
     }
     await prepare(50);
-    await trial('burst', 50, 200);
+    if (!await trial('burst', 50, 200)) return;
+    // A full minute with 50 sessions measures a sustained load after the
+    // burst, including the next login window without changing throttles.
+    if (!await trial('steady', 50, 1200)) return;
+    const headroom = await sample();
+    if (headroom.freeRam < 2 * 1024 ** 3 || headroom.searchHeapPct >= 80 ||
+        headroom.freeDisk < 4 * 1024 ** 3 || headroom.pending > 0) {
+      report.stopped = 'insufficient headroom for 100';
+      persist();
+      return;
+    }
+    await prepare(100);
+    await trial('burst', 100, 400);
   } finally {
     await db.end();
     await search.close();
