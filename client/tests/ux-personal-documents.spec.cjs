@@ -271,6 +271,16 @@ test('crear carpeta personal y renombrarla usa el nombre vigente al recargar @pe
   await page.getByRole('button', { name: 'Crear', exact: true }).click();
   await expect.poll(() => writes.length).toBe(1);
   await page.getByRole('button', { name: 'Renombrar carpeta Mesa temporal', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Renombrar carpeta' });
+  await expect(dialog).toBeVisible();
+  for (const viewport of [{ width: 1280, height: 720 }, { width: 390, height: 844 }]) {
+    await page.setViewportSize(viewport);
+    const { x, y, width, height } = await dialog.boundingBox();
+    expect(x).toBeGreaterThanOrEqual(15);
+    expect(y).toBeGreaterThan(0);
+    expect(Math.abs(2 * x + width - viewport.width)).toBeLessThanOrEqual(2);
+    expect(Math.abs(2 * y + height - viewport.height)).toBeLessThanOrEqual(2);
+  }
   await page.locator('#personal-new-name').fill('Recursos de revisión');
   await page.getByRole('button', { name: 'Renombrar', exact: true }).click();
   await expect(page.getByRole('dialog')).toHaveCount(0);

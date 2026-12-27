@@ -100,7 +100,7 @@
   .modalActions { flex-wrap: wrap; }
 }
 
-.organizer { padding: 0; color: #18334b; border: none; border-radius: 12px; width: min(560px, calc(100vw - 32px)); max-height: 88dvh; }
+.organizer { margin: auto; padding: 0; color: #18334b; border: none; border-radius: 12px; width: min(560px, calc(100vw - 32px)); max-height: 88dvh; }
 .organizer::backdrop { background: rgb(16 24 40 / 50%); }
 .organizer form { grid-template-columns: minmax(0,1fr); }
 .organizer :is(input,select) { width: 100%; min-width: 0; padding: 10px; font: inherit; border: 1px solid #859db2; border-radius: 6px; }
