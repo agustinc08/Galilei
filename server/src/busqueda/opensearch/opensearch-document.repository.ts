@@ -233,23 +233,51 @@ export class OpenSearchDocumentRepository {
     return result.rowCount ?? result.rows.length;
   }
 
+  // pg-pool detaches its idle error listener on checkout. A socket can die
+  // between statements while the worker is awaiting an OpenSearch operation.
+  private async withConnection<T>(
+    run: (client: PoolClient, check: () => void) => Promise<T>,
+  ): Promise<T> {
+    const client = await this.pool.connect();
+    let lost = false;
+    let reusable = false;
+    const markLost = () => {
+      lost = true;
+    };
+    const check = () => {
+      if (lost) throw new Error('SEARCH_CONNECTION_LOST');
+    };
+    client.on('error', markLost);
+    try {
+      const value = await run(client, check);
+      check();
+      reusable = true;
+      return value;
+    } finally {
+      client.removeListener('error', markLost);
+      // Discard failed sessions, including a failed rollback or unlock.
+      client.release(!reusable);
+    }
+  }
+
   async withReadSnapshot<T>(
     run: (client: PoolClient) => Promise<T>,
   ): Promise<T> {
-    const client = await this.pool.connect();
-    let transaction = false;
-    try {
+    return this.withConnection(async (client, check) => {
       await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
-      transaction = true;
-      await client.query("SET LOCAL statement_timeout = '180s'");
-      const value = await run(client);
-      await client.query('COMMIT');
-      transaction = false;
-      return value;
-    } finally {
-      if (transaction) await client.query('ROLLBACK').catch(() => undefined);
-      client.release();
-    }
+      try {
+        await client.query("SET LOCAL statement_timeout = '180s'");
+        check();
+        const value = await run(client);
+        check();
+        await client.query('COMMIT');
+        return value;
+      } catch (error) {
+        // Preserve the original failure. The connection will be discarded.
+        await client.query('ROLLBACK').catch(() => undefined);
+        throw error;
+      }
+    });
   }
 
   async corpusPage(
@@ -404,25 +432,25 @@ export class OpenSearchDocumentRepository {
     wait: boolean,
     run: (client: PoolClient) => Promise<T>,
   ): Promise<{ acquired: boolean; value?: T }> {
-    const client = await this.pool.connect();
-    let acquired = false;
-    try {
+    return this.withConnection(async (client, check) => {
       const result = await client.query<{ acquired: boolean }>(
         wait
           ? 'SELECT pg_advisory_lock($1, $2), TRUE AS acquired'
           : 'SELECT pg_try_advisory_lock($1, $2) AS acquired',
         [...SEARCH_INDEX_LOCK],
       );
-      acquired = result.rows[0]?.acquired === true;
-      if (!acquired) return { acquired: false };
-      return { acquired: true, value: await run(client) };
-    } finally {
-      if (acquired)
-        await client
-          .query('SELECT pg_advisory_unlock($1, $2)', [...SEARCH_INDEX_LOCK])
-          .catch(() => undefined);
-      client.release();
-    }
+      check();
+      if (!result.rows[0]?.acquired) return { acquired: false };
+      const value = await run(client);
+      check();
+      const unlock = await client.query<{ released: boolean }>(
+        'SELECT pg_advisory_unlock($1, $2) AS released',
+        [...SEARCH_INDEX_LOCK],
+      );
+      if (!unlock.rows[0]?.released)
+        throw new Error('SEARCH_INDEX_LOCK_NOT_HELD');
+      return { acquired: true, value };
+    });
   }
 
   async withMutationBarrier<T>(
