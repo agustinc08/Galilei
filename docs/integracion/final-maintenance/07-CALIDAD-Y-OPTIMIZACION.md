@@ -25,3 +25,9 @@ También requieren cuidado `CopernicWorkspaceSearch` (236), `CorpusSearchSourceA
 - Dependencias. No hay bibliotecas de ejecución nuevas ni cambios de lockfile. El codificador PNG usa zlib de Node. Los informes de compilación cuentan bytes lógicos y asignados en el mismo sistema de archivos. Los enlaces físicos de capturas son temporales del runner. El tamaño del clon, dependencias, historial y artefactos se informa por separado.
 
 La matriz por archivo, inventario de recursos, diferencial y pruebas asociadas se adjuntan al acta. No se utiliza el número de líneas como objetivo ni la existencia de pruebas como sustituto de cobertura de código.
+
+## Inventario físico acotado al clon
+
+La captura de la auditoría en 82d599a contabilizó 782 615 145 bytes lógicos. En 10c61d2 se midieron 791 378 807 bytes con el mismo recorrido sin enlaces simbólicos, una vez por identificador de archivo. Los 23 archivos adicionales bajo dependencias corresponden a los 7 164 925 bytes de caché local de Vite tras probar el navegador. La diferencia de dependencias instaladas al descontar esa caché es cero. Se mantienen los 14 paquetes de mayor tamaño y no cambió el lockfile. El resto incluye historial, código, Prisma generado y las compilaciones locales de ensayo. Se excluyó la evidencia guardada fuera del clon.
+
+Sólo se repitió un contenido entre los archivos versionados examinados de más de 512 bytes, fuera de documentación y test-fixtures. Corresponde a los dos PDF de prueba de deduplicación de `server/scripts/dev/fixtures/corpus`. Se conservaron ambos. La medición no es una autorización para limpiar archivos ajenos, almacenes reales o respaldos.
