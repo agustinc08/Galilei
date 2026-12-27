@@ -1,6 +1,7 @@
 import { expect, test, type APIRequestContext, type APIResponse, type Page } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
-import { loadE2eCredentials } from './qa-credentials';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { getE2eArtifactPath, loadE2eCredentials } from './qa-credentials';
 
 const { accounts } = loadE2eCredentials();
 const cookieName = 'galilei_session';
@@ -596,3 +597,106 @@ test('Digesto creates a catalog collection from its mobile form and validates th
   await recordContract('ACL-reader-digesto-create', 'POST', route, 'LECTOR', 'sin permiso de edición',
     await request.post(route, { headers: reader.headers, data: { name } }), [403]);
 });
+
+async function captureScreen(page: Page, key: string) {
+  mkdirSync(getE2eArtifactPath('screens'), { recursive: true });
+  const name = key + '-' + page.viewportSize()?.width;
+  await page.screenshot({ path: getE2eArtifactPath('screens', name + '.png'), animations: 'disabled' });
+  const measurements = await page.evaluate(() => ({
+    client: document.documentElement.clientWidth,
+    scroll: document.documentElement.scrollWidth,
+    chars: document.body.innerText.trim().length,
+    unnamedButtons: [...document.querySelectorAll('button')].filter((node) =>
+      !node.innerText.trim() && !node.getAttribute('aria-label') && !node.title && !node.getAttribute('aria-labelledby')).length,
+  }));
+  writeFileSync(getE2eArtifactPath('screens', name + '.json'), JSON.stringify(measurements));
+  expect.soft(measurements.chars, key).toBeGreaterThan(0);
+  expect.soft(measurements.scroll, key).toBeLessThanOrEqual(measurements.client + 1);
+}
+
+test('judicial day creates folders, recovers an interrupted upload and reopens the exact original', async ({ page, request }) => {
+  const admin = await apiSession(request, 'admin');
+  const created = await request.post('/api/workspaces', {
+    headers: admin.headers, data: { code: 'UI-SALA-TEST', name: 'Sala TEST de jornada', type: 'SALA' },
+  });
+  await recordContract('ACL-day-create', 'POST', '/api/workspaces', 'ADMIN', 'administración', created, [201]);
+  const { id } = await created.json() as { id: string };
+  const target = '/spaces/manage?workspaceId=' + encodeURIComponent(id);
+  const endpoint = '/api/workspaces/' + id;
+  const failures: string[] = [];
+  page.on('pageerror', (error) => failures.push(error.name));
+  await login(page, accounts.admin);
+  await page.goto(target);
+  const create = async (name: string, nested = false, duplicate = false) => {
+    await page.getByLabel('Nombre de carpeta', { exact: true }).fill(name);
+    const pending = page.waitForResponse((res) =>
+      new URL(res.url()).pathname === endpoint + '/folders' && res.request().method() === 'POST');
+    await page.getByRole('button', { name: nested ? 'Crear subcarpeta' : 'Crear carpeta', exact: true }).click();
+    const response = await pending;
+    await recordContract('ACL-day-folder-' + (duplicate ? 'duplicate' : nested ? 'child' : 'root'), 'POST',
+      '/api/workspaces/{workspaceId}/folders', 'ADMIN', 'ADMIN', response, [duplicate ? 400 : 201]);
+    if (duplicate) {
+      await expect(page.getByRole('alert').filter({ hasText: 'Ya existe una carpeta' })).toBeVisible();
+      return '';
+    }
+    await expect(page.getByText('Carpeta creada.', { exact: true })).toBeVisible();
+    return (await response.json() as { id: string }).id;
+  };
+  const open = async (name: string) => {
+    await page.getByRole('button', { name: new RegExp('^' + name) }).first().click();
+    await expect(page.getByRole('button', { name: 'Crear subcarpeta', exact: true })).toBeVisible();
+  };
+  await create('Expedientes');
+  await create('Expedientes', false, true);
+  await open('Expedientes');
+  const folderId = await create('2026', true);
+  await open('2026');
+  const picker = page.getByLabel('Seleccionar documentos PDF, TXT, RTF, DOC, DOCX u ODT');
+  const file = { name: 'Resolución Peña 2026.txt', mimeType: 'text/plain', buffer: Buffer.from('Prueba de la Sala. Responsabilidad civil por daños. Sinteticofrasejudicial.') };
+  await page.route('**/api/workspaces/' + id + '/documents/upload*', (route) => route.abort('internetdisconnected'), { times: 1 });
+  await picker.setInputFiles(file);
+  await expect(page.getByText(/Se perdió la conexión/)).toBeVisible();
+  await expect(picker).toBeEnabled();
+  const response = page.waitForResponse((res) => new URL(res.url()).pathname === endpoint + '/documents/upload');
+  await picker.setInputFiles(file);
+  const uploaded = await response;
+  expect(new URL(uploaded.url()).searchParams.get('folderId')).toBe(folderId);
+  await recordContract('ACL-day-upload', 'POST', '/api/workspaces/{workspaceId}/documents/upload',
+    'ADMIN', 'ADMIN', uploaded, [201]);
+  const { results: [{ documentId }] } = await uploaded.json() as { results: { documentId: string }[] };
+  await expect(page.locator('article').filter({ hasText: file.name })).toHaveCount(1);
+  await captureScreen(page, 'carpeta');
+  await page.getByRole('button', { name: 'Cerrar sesión' }).click();
+  await expect.poll(async () => (await page.request.get('/api/auth/me')).status()).toBe(401);
+  await login(page, accounts.admin);
+  await page.goto(target);
+  await open('Expedientes');
+  await open('2026');
+  await expect(page.locator('article').filter({ hasText: file.name })).toHaveCount(1);
+  await page.goto('/spaces/' + id + '/documents/' + documentId);
+  await expect(page.getByLabel('Texto extraído del documento')).toContainText('Responsabilidad civil');
+  await page.getByLabel('Buscar en el documento').fill('Sinteticofrasejudicial');
+  await page.getByRole('button', { name: 'Buscar', exact: true }).click();
+  await expect(page.getByText(/1 coincidencias/)).toBeVisible();
+  const downloaded = page.waitForEvent('download');
+  await page.getByRole('button', { name: /^Descargar / }).click();
+  expect(readFileSync(await (await downloaded).path())).toEqual(file.buffer);
+  await captureScreen(page, 'visor');
+  expect(failures).toEqual([]);
+});
+
+for (const [width, height] of [[1920, 1080], [1366, 768], [1280, 720], [1024, 768], [390, 844]]) {
+  test('real viewport ' + width + ' checks public and authenticated navigation', async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    const errors: string[] = [];
+    page.on('pageerror', (error) => errors.push(error.name));
+    await login(page, accounts.admin, width < 768);
+    for (const route of ['personal', 'spaces/manage', 'admin/usuarios', 'estadisticas', 'digesto', 'consulta']) {
+      await page.goto('/' + route);
+      await page.waitForLoadState('networkidle');
+      expect.soft(new URL(page.url()).pathname, route).not.toBe('/login');
+      await captureScreen(page, route.replace('/', '-'));
+    }
+    expect(errors).toEqual([]);
+  });
+}

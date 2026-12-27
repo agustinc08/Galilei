@@ -25,6 +25,10 @@ fi
 curl --fail --silent --show-error http://127.0.0.1:4618/api/docs-json > "$root/openapi.json"
 browser_status=0
 pnpm --filter front exec playwright test --config playwright.certification.config.ts || browser_status=$?
+mkdir -p "${RUNNER_TEMP:?}/galilei-measurements"
+if [[ -d "$root/e2e-artifacts/screens" ]]; then
+  cp -R "$root/e2e-artifacts/screens" "$RUNNER_TEMP/galilei-measurements/"
+fi
 contracts_status=0
 JWT_EXPIRES_IN=10m OLLAMA_BASE_URL=http://127.0.0.1:11434 \
   node scripts/dev/hosted-contracts.cjs || contracts_status=$?
@@ -43,7 +47,7 @@ node -e '
 ' "$root/http-inventory.json"
 node -e '
   const { stats } = require(process.argv[1]);
-  if (stats.expected !== 12 || stats.skipped || stats.unexpected || stats.flaky) process.exit(1);
+  if (stats.expected !== 18 || stats.skipped || stats.unexpected || stats.flaky) process.exit(1);
 ' "$root/e2e-artifacts/report.json"
 if (( contracts_status != 0 )); then exit "$contracts_status"; fi
 exit "$browser_status"

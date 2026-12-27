@@ -180,6 +180,10 @@ const TYPE_LABEL: Record<string, string> = {
 
 function friendlyError(cause: unknown, fallback: string) {
   if (!(cause instanceof ApiError)) return fallback;
+  if (cause.status === 0)
+    return "Se perdió la conexión. Revisá si se guardaron los cambios antes de volver a intentarlo.";
+  if (cause.status === 400 && /ya existe una carpeta/iu.test(cause.message))
+    return "Ya existe una carpeta con ese nombre en esta ubicación. Elegí otro nombre.";
   if (cause.status === 400 && /ya existe|código.*usado/iu.test(cause.message))
     return "Esa dependencia ya está registrada. Revisá los datos e intentá nuevamente.";
   if (cause.status === 400)
