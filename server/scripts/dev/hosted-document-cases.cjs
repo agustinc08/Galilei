@@ -180,6 +180,17 @@ module.exports = async function documents({ run, get, post, patch, call, server,
     await call('POST /api/' + uploads, reader, 403, { params, multipart: attach([file]), membership: 'VIEWER', deny: true });
     await get(workspace + '/search/names', reader, { params, query: { q: 'resolución' }, membership: 'VIEWER' });
   });
+  await run('workspace content search after grant', async () => {
+    const until = Date.now() + 8000;
+    let found = false;
+    do {
+      const data = await get(workspace + '/search', reader, { params, query, membership: 'VIEWER', state: 'shared' });
+      found = data.results.some((hit) => hit.sourceId === resource.id);
+      if (found) break;
+      await new Promise((resolve) => setTimeout(resolve, 200));
+    } while (Date.now() < until);
+    assert.equal(found, true);
+  });
   await member(workspaceId, 'VIEWER', false);
   await run('revocation', () => deny('revoked'));
   await run('move and delete', async () => {

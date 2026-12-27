@@ -145,6 +145,11 @@ module.exports = async function editorial({ run, get, post, patch, remove, call 
       }
     }
   }
+  for (const path of ['/ia/resena-sugerida', '/resena/generar-ia']) {
+    await run('generation unavailable ' + path, () => call('POST /api/' + base + path, admin, 503, {
+      params: { id: second.id }, state: 'inference service offline',
+    }));
+  }
   await run('candidate review', async () => {
     await post(base + '/citas', admin, { tipo: 'FALLOS', referencia: 'Expte. N° 1234/2020', confirmada: false }, params);
     const { data } = await post('research/citation-candidates/{sentenciaId}/extract', admin, {}, { sentenciaId: id });

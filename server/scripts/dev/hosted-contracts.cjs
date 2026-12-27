@@ -315,6 +315,7 @@ async function main() {
       run, get, post, patch, remove, call,
     }));
     await run('capacity fixture', () => require('./hosted-user-capacity.cjs')({ server, tokens, root }));
+    await run('retention dry run', () => require('./hosted-ops-snapshot.cjs')(root));
     await run('logout', async () => {
       await post('auth/logout', admin, {});
       await call('GET /api/auth/me', admin, 401, { deny: true, state: 'logged out' });
