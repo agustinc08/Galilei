@@ -594,7 +594,11 @@ export class WorkspaceDocumentService {
       WorkspaceRole.EDITOR,
     ]);
     const folderImportId = normalizeFolderImportId(input.folderImportId);
-    if (!folderImportId)
+    if (
+      !folderImportId ||
+      (input.rootFolderNames !== undefined &&
+        !Array.isArray(input.rootFolderNames))
+    )
       throw new BadRequestException('El resumen de carga no es válido.');
 
     const rootFolderCount = folderUploadCount(input.rootFolderCount);

@@ -162,6 +162,28 @@ describe('Workspace folder upload membership and path security', () => {
     expect(findFirst).toHaveBeenNthCalledWith(2, expectedQuery);
   });
 
+  it('rejects a malformed root name list before writing the upload log', async () => {
+    const { service, createLog } = makeService(WorkspaceRole.EDITOR);
+    await expect(
+      service.recordFolderUploadSummary('sala-qa', editor, {
+        folderImportId: 'folder-123456789',
+        rootFolderCount: 1,
+        rootFolderNames: 'Expedientes 2026' as unknown as string[],
+        folderCount: 1,
+        totalFiles: 1,
+        eligibleFiles: 1,
+        omittedFiles: 0,
+        preflightErrorFiles: 0,
+        attemptedFiles: 1,
+        addedFiles: 1,
+        duplicateFiles: 0,
+        failedFiles: 0,
+        notSentFiles: 0,
+      }),
+    ).rejects.toMatchObject({ status: 400 });
+    expect(createLog).not.toHaveBeenCalled();
+  });
+
   it('records a readable import summary with bounded counts and no local file paths', async () => {
     const { service, createLog } = makeService(WorkspaceRole.EDITOR);
 

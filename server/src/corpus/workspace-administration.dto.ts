@@ -87,3 +87,46 @@ export class SetWorkspaceFolderAccessDto {
   @IsBoolean()
   confirmAccessChange?: boolean;
 }
+
+export class FolderUploadSummaryDto {
+  @IsString()
+  folderImportId!: string;
+
+  @ValidateIf((_, value: unknown) => value !== undefined)
+  @IsArray()
+  @IsString({ each: true })
+  rootFolderNames?: string[];
+
+  @IsInt()
+  rootFolderCount!: number;
+
+  @IsInt()
+  folderCount!: number;
+
+  @IsInt()
+  totalFiles!: number;
+
+  @IsInt()
+  eligibleFiles!: number;
+
+  @IsInt()
+  omittedFiles!: number;
+
+  @IsInt()
+  preflightErrorFiles!: number;
+
+  @IsInt()
+  attemptedFiles!: number;
+
+  @IsInt()
+  addedFiles!: number;
+
+  @IsInt()
+  duplicateFiles!: number;
+
+  @IsInt()
+  failedFiles!: number;
+
+  @IsInt()
+  notSentFiles!: number;
+}

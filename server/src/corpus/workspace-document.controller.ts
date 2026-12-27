@@ -1,3 +1,4 @@
+import { FolderUploadSummaryDto } from './workspace-administration.dto';
 import { paginationNumber } from './corpus-pagination';
 import {
   Body,
@@ -121,22 +122,7 @@ export class WorkspaceDocumentController {
   recordFolderUploadSummary(
     @Param('workspaceId') workspaceId: string,
     @CurrentUser() user: AuthenticatedUser,
-    @Body()
-    body: {
-      folderImportId: string;
-      rootFolderCount: number;
-      rootFolderNames?: string[];
-      folderCount: number;
-      totalFiles: number;
-      eligibleFiles: number;
-      omittedFiles: number;
-      preflightErrorFiles: number;
-      attemptedFiles: number;
-      addedFiles: number;
-      duplicateFiles: number;
-      failedFiles: number;
-      notSentFiles: number;
-    },
+    @Body() body: FolderUploadSummaryDto,
   ) {
     return this.workspaces.recordFolderUploadSummary(workspaceId, user, body);
   }
