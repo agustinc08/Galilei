@@ -12,6 +12,11 @@ import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { Roles } from '../auth/decorators/roles.decorator';
 import { ROLES } from '../auth/constants';
 import type { AuthenticatedUser } from '../auth/types/authenticated-user.type';
+import {
+  CreateDocumentSourceDto,
+  TestSourceAccessDto,
+  UpdateDocumentSourceDto,
+} from './document-source.dto';
 import { DocumentSourceService } from './document-source.service';
 
 @ApiTags('document-sources')
@@ -33,7 +38,7 @@ export class DocumentSourceController {
   testAccess(
     @Param('workspaceId') workspaceId: string,
     @CurrentUser() user: AuthenticatedUser,
-    @Body() body: { path?: string },
+    @Body() body: TestSourceAccessDto,
   ) {
     return this.sources.testAccess(workspaceId, user, body.path ?? '');
   }
@@ -50,7 +55,7 @@ export class DocumentSourceController {
   create(
     @Param('workspaceId') workspaceId: string,
     @CurrentUser() user: AuthenticatedUser,
-    @Body() body: { name?: string; path?: string },
+    @Body() body: CreateDocumentSourceDto,
   ) {
     return this.sources.create(workspaceId, user, body);
   }
@@ -69,7 +74,7 @@ export class DocumentSourceController {
     @Param('workspaceId') workspaceId: string,
     @Param('sourceId') sourceId: string,
     @CurrentUser() user: AuthenticatedUser,
-    @Body() body: { name?: string; path?: string; enabled?: boolean },
+    @Body() body: UpdateDocumentSourceDto,
   ) {
     return this.sources.update(workspaceId, sourceId, user, body);
   }
