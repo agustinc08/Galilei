@@ -82,6 +82,8 @@ module.exports = async function editorial({ run, get, post, patch, remove, call 
   await run('sumario lifecycle', async () => {
     const { data } = await post('sumarios', admin, { sentenciaId: id, texto: 'Sumario TEST de sentencia sintética' });
     const scope = { id: data.id };
+    await get('sumarios/{id}', admin, { params: scope });
+    await patch('sumarios/{id}', admin, { tema: 'Daños' }, scope);
     await patch('sumarios/{id}/publicar', admin, {}, scope);
     await patch('sumarios/{id}/despublicar', admin, {}, scope);
     await remove('sumarios/{id}', admin, scope);
@@ -92,6 +94,17 @@ module.exports = async function editorial({ run, get, post, patch, remove, call 
     assert.ok(data.publicado && data.slugPublico);
     slugs.push(data.slugPublico);
   }
+  await run('published copy', async () => {
+    const { id: workspaceId } = await post('workspaces', admin, { name: 'Dependencia TEST C', type: 'SALA', code: 'AUDIT-TEST-C' });
+    const url = 'workspaces/{workspaceId}/jurisprudencia/{sentenceId}';
+    const params = { workspaceId, sentenceId: id };
+    const body = { reason: 'Copia de prueba para revisión en la dependencia' };
+    await call('POST /api/' + url, reader, 404, { params, body, membership: 'outside', deny: true });
+    await post(url, admin, body, params, { state: 'published', membership: 'ADMIN' });
+    const files = await get('workspaces/{workspaceId}/documents', admin, { params });
+    assert.equal(files.length, 1);
+  });
+  await run('missing number', () => call('GET /api/sentencias/por-numero/{numeroSentencia}', admin, 404));
   await run('featured', async () => {
     const updated = await post(base + '/generar-slug', admin, {}, params);
     slugs[0] = updated.data.slugPublico;
@@ -133,7 +146,7 @@ module.exports = async function editorial({ run, get, post, patch, remove, call 
     }
   }
   await run('candidate review', async () => {
-    await post(base + '/citas', admin, { tipo: 'FALLOS', referencia: 'Expte. N° 1234/2020' }, params);
+    await post(base + '/citas', admin, { tipo: 'FALLOS', referencia: 'Expte. N° 1234/2020', confirmada: false }, params);
     const { data } = await post('research/citation-candidates/{sentenciaId}/extract', admin, {}, { sentenciaId: id });
     assert.ok(data.candidates.length);
     await patch('research/citation-candidates/{id}/review', admin,

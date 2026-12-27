@@ -274,6 +274,23 @@ async function main() {
       await remove(synonym, admin, syn);
       await remove(institute, admin, params);
     });
+    for (const url of ['corpus/documents/admin/review','corpus/institutional-ingestions','ocr-human-review/queue',
+      'personal/documents','personal/search','personal/search/names']) {
+      await run('page zero ' + url, () => call('GET /api/' + url, admin, 400, { query: {page: '0'} }));
+    }
+    for (const suffix of ['/matches','/structure']) {
+      await run('absent personal ' + suffix, () => call('GET /api/personal/documents/{id}' + suffix, reader, 404,
+        { query: { q: 'ejemplo' }, state: 'absent fixture' }));
+    }
+    for (const url of ['sentencias/buscar', 'sumarios/buscar'])
+      await run('missing term ' + url, () => call('GET /api/' + url, admin, 400));
+    for (const route of ['GET corpus/institutional-ingestions/{id}', 'POST corpus/institutional-ingestions/{id}/cancel',
+      'POST corpus/institutional-ingestions/{id}/retry-extraction', 'GET ocr-human-review/{reviewId}',
+      'GET ocr-human-review/{reviewId}/file', 'POST ocr-human-review/{reviewId}/assign', 'POST ocr-human-review/{reviewId}/ocr']) {
+      await run('absent ' + route, () => call(route.replace(' ', ' /api/'), admin, 404, {state: 'absent fixture'}));
+    }
+    await run('runtime OCR invalid field', () => call('POST /api/ocr-human-review/runtime/verify', admin, 400,
+      { multipart: (req) => req.attach('unexpected', Buffer.from('TEST'), 'file.txt') }));
     await run('runtime OCR verification', async () => {
       await post('ocr-human-review/runtime/verify', admin, undefined, {}, {
         multipart: (req) => req.attach('file', 'src/corpus/fixtures/sprint154a1-image-only.pdf'),
@@ -284,12 +301,20 @@ async function main() {
         },
       });
     });
+    await run('curation fixtures', () => require('./hosted-curation-cases.cjs')({
+      prisma: app.get(require('../../dist/src/prisma/prisma.service').PrismaService),
+      run, get, post, patch, remove, call,
+    }));
     await run('document workflow', () => require('./hosted-document-cases.cjs')({
       run, get, post, patch, call, server, tokens, identities,
     }));
     await run('editorial workflow', () => require('./hosted-editorial-cases.cjs')({
       run, get, post, patch, remove, call,
     }));
+    await run('logout', async () => {
+      await post('auth/logout', admin, {});
+      await call('GET /api/auth/me', admin, 401, { deny: true, state: 'logged out' });
+    });
     console.log('HOSTED_CONTRACTS', JSON.stringify({ attempts, failures: failures.length }));
     if (failures.length) process.exitCode = 1;
   } finally {

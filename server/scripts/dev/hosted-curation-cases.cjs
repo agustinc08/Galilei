@@ -1,0 +1,85 @@
+'use strict';
+
+// Additional synthetic records only. Never used as a substitute for the historical suite.
+const assert = require('node:assert/strict');
+const { createHash, randomUUID } = require('node:crypto');
+
+module.exports = async function curation({ prisma, run, call, get, post, patch, remove }) {
+  const root = 'corpus/curation/';
+  const detail = root + 'documents/{id}';
+  const role = 'DIGESTO';
+  const operator = 'OPERADOR';
+  const reviewer = 'REVISOR';
+  const code = 'JURISPRUDENCIA_LOCAL_PDF';
+  const source = await prisma.corpusSourceSystem.upsert({
+    where: { code }, update: {}, create: { code, name: 'Fuente sintética TEST', sourceType: 'LOCAL_PDF' },
+  });
+  const marker = randomUUID();
+  const { id } = await prisma.corpusDocument.create({ data: {
+    title: 'Daños y perjuicios TEST de revisión', status: 'INDEXED', visibility: 'INTERNAL',
+    searchText: 'Documento auxiliar de prueba de metadatos',
+    ingestions: { create: {
+      sourceSystemId: source.id, checksum: createHash('sha256').update(marker).digest('hex'),
+      originalFilename: 'curacion-sintetica.pdf', idempotencyKey: marker, metadataOriginal: { testFixture: true },
+    } },
+  } });
+  const doc = { id };
+  const batch = { documentIds: [id] };
+  const absent = { id: 'absent-fixture' };
+  const rejected = { status: 'REJECTED' };
+  await run('curation detail', async () => {
+    await get(detail, operator, { params: doc });
+    await call('GET /api/' + detail, operator, 404, { params: absent });
+  });
+  await run('review decisions', async () => {
+    const { id: association } = await prisma.corpusDocumentAssociation.create({ data: {
+      documentId: id, targetDomain: 'JURISPRUDENCIA', targetType: 'SENTENCIA', confidence: 'UNRESOLVED',
+    } });
+    await patch(root + 'associations/{id}', reviewer, rejected, { id: association });
+    const classification = await prisma.corpusDocumentClassification.create({ data: {
+      documentId: id, category: 'Materia', value: 'Civil', origin: 'SYNTHETIC',
+    } });
+    const unit = root + 'classifications/{id}';
+    const params = { id: classification.id };
+    await patch(unit, reviewer, { status: 'APPROVED' }, params);
+    await call('PATCH /api/' + unit, reviewer, 400, { params, body: rejected, state: 'already reviewed' });
+    await post(unit + '/revert', reviewer, { reason: 'Reversión sintética' }, params);
+    await post(root + 'classifications/batch', reviewer, { ...rejected, ids: [classification.id] });
+    assert.equal((await prisma.corpusDocumentClassification.findUniqueOrThrow({ where: params })).reviewStatus, 'REJECTED');
+  });
+  await run('jurisprudence decisions', async () => {
+    const url = root + 'documents/jurisprudence/review-pending/batch';
+    const preview = await post(url + '/preview', operator, batch);
+    assert.equal(preview.results[0].status, 'would_send_to_review');
+    await post(url, operator, batch);
+    await patch(detail + '/jurisprudence', operator, { status: 'NOT_SELECTED' }, doc);
+    assert.equal((await get(detail, operator, { params: doc })).editorialStatus, 'NOT_SELECTED');
+  });
+  for (const name of ['collection', 'topic', 'tag']) {
+    await run('digesto ' + name, async () => {
+      const list = root + 'digesto/' + name + 's';
+      const payload = { name: 'Ensayo sintético ' + name };
+      const created = await post(list, role, payload);
+      assert.ok(created.id);
+      await call('POST /api/' + list, role, 409, { body: payload, state: 'duplicate' });
+      const param = name + 'Id';
+      const route = detail + '/digesto/' + name + 's/{' + param + '}';
+      const params = { ...doc, [param]: created.id };
+      if (name === 'collection') {
+        const unit = list + '/{id}';
+        const scope = { id: created.id };
+        await call('GET /api/' + unit, role, 404, { params: absent });
+        const preview = await post(unit + '/memberships/preview', role, batch, scope);
+        assert.equal(preview.results[0].status, 'would_add');
+        const applied = await post(unit + '/memberships', role, batch, scope);
+        assert.equal(applied.results[0].status, 'added');
+        const items = await get(unit, role, { params: scope });
+        assert.ok(items.documents.some((item) => item.id === id));
+      }
+      await post(route, role, {}, params);
+      for (const method of ['POST', 'DELETE']) await call(method + ' /api/' + route, role, 404,
+        { params: { ...params, ...absent }, state: 'absent fixture' });
+      await remove(route, role, params);
+    });
+  }
+};

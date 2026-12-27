@@ -39,6 +39,27 @@ module.exports = async function documents({ run, get, post, patch, call, server,
   for (const name of ['Sentencias', 'Jurisprudencia', 'Modelos', 'Resoluciones', 'Doctrina', 'Documentación de trabajo'])
     await folder(name);
   await member(salaB, 'EDITOR');
+  for (const url of ['activity','folders','members','member-candidates','membership-candidates','search/sources','sources']) {
+    await run('absent workspace ' + url, () => call('GET /api/' + workspace + '/' + url, admin, 404,
+      { params: {workspaceId: 'absent-test'}, query: { q: 'name' }, state: 'absent fixture' }));
+  }
+  for (const url of ['sources/{sourceId}', 'sources/{sourceId}/files', 'sources/{sourceId}/runs', 'search/sources/{sourceId}/folders',
+    'folders/{folderId}/access', 'documents/{id}/structure']) {
+    await run('absent child ' + url, () => call('GET /api/' + workspace + '/' + url, admin, 404,
+      { params, membership: 'ADMIN', state: 'absent fixture' }));
+  }
+  await run('missing OCR job input', () => call('POST /api/' + current + '/ocr', admin, 404, { params, state: 'absent fixture' }));
+  await run('invalid personal upload field', () => call('POST /api/personal/documents/folder-upload', reader, 400,
+    { multipart: (req) => req.attach('unexpected', Buffer.from('TEST'), 'file.txt') }));
+  await run('upload summary', async () => {
+    const route = workspace + '/folder-uploads/summary';
+    const body = { folderImportId: 'folder-test-12345', rootFolderCount: 1, rootFolderNames: ['Expedientes'],
+      folderCount: 1, totalFiles: 1, eligibleFiles: 1, omittedFiles: 0, preflightErrorFiles: 0, attemptedFiles: 1,
+      addedFiles: 1, duplicateFiles: 0, failedFiles: 0, notSentFiles: 0 };
+    await call('POST /api/' + route, admin, 400, { params, body: { ...body, rootFolderNames: 'texto' } });
+    await call('POST /api/' + route, admin, 400, { params, body: { ...body, failedFiles: 2 } });
+    assert.ok((await post(route, admin, body, params)).recorded);
+  });
   await run('duplicate folder transaction', async () => {
     for (const url of ['/api/personal/folders', '/api/workspaces/' + workspaceId + '/folders']) {
       const responses = await Promise.all([1, 2].map(() => request(server).post(url)
@@ -96,12 +117,14 @@ module.exports = async function documents({ run, get, post, patch, call, server,
     const scope = { workspaceId, folderId: id };
     await call('PATCH /api/' + item, admin, 400, { params: scope, body: { name: '..' } });
     await patch(item, admin, { name: 'Renombrada' }, scope);
+    await patch(item + '/access', admin, { userIds: [], confirmAccessChange: true }, scope);
     await get(item + '/access', admin, { params: scope, membership: 'ADMIN' });
     await call('DELETE /api/' + item, admin, 400, { params: scope, body: { reason: 'x' } });
     await call('DELETE /api/' + item, admin, 200, { params: scope, body: { reason } });
     await call('POST /api/' + folders, admin, 400, { params, body: { name: 'Expedientes' } });
     await call('POST /api/personal/folders', admin, 400, { body: { name: 'a\u0000b' } });
     await call('GET /api/' + workspace + '/documents', admin, 400, { params, query: { page: '0' } });
+    await call('GET /api/' + workspace + '/search/names', admin, 400, { params, query: { page: '-1' } });
     await call('GET /api/' + workspace + '/search', admin, 400, { params, query: { q: 'texto', page: '-1' } });
   });
   await run('personal files', async () => {
@@ -151,6 +174,8 @@ module.exports = async function documents({ run, get, post, patch, call, server,
       await get(current + suffix, reader, { params: resource, query, membership: 'VIEWER', state: 'shared' });
     await get(current + '/file', reader, { params: resource, membership: 'VIEWER', state: 'shared',
       query: { download: 'true' }, check: (r) => assert.equal(digest(r.text ?? r.body), digest(file.bytes)) });
+    for (const url of ['/member-candidates', '/activity']) await call('GET /api/' + workspace + url, reader, 403,
+      { params, membership: 'VIEWER', deny: true });
     await call('POST /api/' + folders, reader, 403, { params, body: { name: 'Nueva' }, membership: 'VIEWER', deny: true });
     await call('POST /api/' + uploads, reader, 403, { params, multipart: attach([file]), membership: 'VIEWER', deny: true });
     await get(workspace + '/search/names', reader, { params, query: { q: 'resolución' }, membership: 'VIEWER' });
@@ -165,6 +190,27 @@ module.exports = async function documents({ run, get, post, patch, call, server,
     await call('DELETE /api/' + current, admin, 400, { params: resource });
     await call('DELETE /api/' + current, admin, 200, { params: resource, body: { reason } });
     await call('GET /api/' + current + '/file', admin, 404, { params: resource, state: 'deleted' });
+  });
+  await run('personal transition', async () => {
+    const { results: [row] } = await upload([entry('Traslado.txt', 'Documento de traslado individual TEST.')], check);
+    const scope = { workspaceId, id: row.documentId };
+    const body = { confirmAccessChange: true };
+    await call('PATCH /api/' + current + '/personal', reader, 404,
+      { params: scope, body, membership: 'revoked', deny: true });
+    await patch(current + '/personal', admin, body, scope);
+    await get('personal/documents/{id}', admin, { params: scope, membership: 'owner', state: 'private' });
+    await call('GET /api/' + current, admin, 404, { params: scope, state: 'moved to personal' });
+    await patch('personal/documents/{id}/share', admin, { ...body, workspaceId }, scope);
+    await get(current, admin, { params: scope, state: 'shared' });
+  });
+  await run('image OCR', async () => {
+    const { results: [row] } = await post(uploads, admin, undefined, params, {
+      multipart: (req) => req.attach('files', 'src/corpus/fixtures/sprint154a1-image-only.pdf'), check,
+    });
+    const scope = { workspaceId, id: row.documentId };
+    await call('POST /api/' + current + '/ocr', reader, 404, { params: scope, deny: true, membership: 'revoked' });
+    const result = await post(current + '/ocr', admin, {}, scope);
+    assert.ok(result.state && result.state !== 'NOT_REQUIRED');
   });
   await run('partial rejection', async () => {
     await upload([entry('cero.txt', ''), entry('dañado.pdf', '%PDF-bad'),
