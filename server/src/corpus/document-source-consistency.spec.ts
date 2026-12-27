@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common';
 import { jest } from '@jest/globals';
 import type { PrismaService } from '../prisma/prisma.service';
 import type { AuthenticatedUser } from '../auth/types/authenticated-user.type';
@@ -68,5 +69,67 @@ describe('document source run consistency', () => {
       }),
     );
     expect(failSource).not.toHaveBeenCalled();
+  });
+
+  it('does not overwrite source metadata when the failing run has already released its lock', async () => {
+    const overwrite = jest.fn(() => Promise.resolve({}));
+    const finish = jest.fn(() => Promise.resolve({ count: 0 }));
+    const prisma = {
+      documentSource: { findUnique: () => null, update: overwrite },
+      sourceScanRun: { update: () => Promise.resolve({}), updateMany: finish },
+      $transaction: (fn: (tx: unknown) => Promise<unknown>) => fn(prisma),
+    };
+    await service(prisma).executeScan('run', 'source', 'workspace', 1);
+    expect(overwrite).not.toHaveBeenCalled();
+    expect(finish).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: 'run', activeLockSourceId: 'source' },
+      }),
+    );
+  });
+
+  it('records the failure of the current scan and frees its lock in the same transaction', async () => {
+    const finish = jest.fn(() => Promise.resolve({ count: 1 }));
+    const update = jest.fn(() => Promise.resolve({}));
+    const tx = {
+      sourceScanRun: { updateMany: finish },
+      documentSource: { update },
+    };
+    await service({
+      documentSource: { findUnique: () => null },
+      $transaction: (fn: (db: unknown) => Promise<unknown>) => fn(tx),
+    }).executeScan('run', 'source', 'workspace', 1);
+    expect(finish.mock.calls).toMatchObject([
+      [
+        {
+          where: { id: 'run', activeLockSourceId: 'source' },
+          data: {
+            status: 'FAILED',
+            activeLockSourceId: null,
+            scanComplete: false,
+          },
+        },
+      ],
+    ]);
+    expect(update).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: 'source' } }),
+    );
+  });
+
+  it('reports an unavailable database during failure cleanup without logging private errors', async () => {
+    const report = jest
+      .spyOn(Logger.prototype, 'warn')
+      .mockImplementation(() => undefined);
+    const unavailable = () => Promise.reject(new Error('private path'));
+    try {
+      await service({
+        documentSource: { findUnique: unavailable, update: unavailable },
+        sourceScanRun: { update: unavailable },
+        $transaction: unavailable,
+      }).executeScan('run', 'source', 'workspace', 1);
+      expect(report.mock.calls).toEqual([['SOURCE_SCAN_RECOVERY_REQUIRED']]);
+    } finally {
+      report.mockRestore();
+    }
   });
 });

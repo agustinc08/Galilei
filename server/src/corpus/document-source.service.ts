@@ -2,6 +2,7 @@ import {
   BadRequestException,
   ConflictException,
   Injectable,
+  Logger,
   NotFoundException,
   OnModuleInit,
 } from '@nestjs/common';
@@ -74,6 +75,7 @@ type PendingIngest = {
 
 @Injectable()
 export class DocumentSourceService implements OnModuleInit {
+  private readonly logger = new Logger(DocumentSourceService.name);
   private readonly startingSources = new Set<string>();
 
   constructor(
@@ -418,13 +420,15 @@ export class DocumentSourceService implements OnModuleInit {
       if (!source || source.workspaceId !== workspaceId || !source.enabled)
         throw new Error('SOURCE_UNAVAILABLE');
       const root = this.scanner.validateNetworkPath(source.path);
-      await this.prisma.sourceScanRun.update({
-        where: { id: runId },
-        data: { status: SourceScanRunStatus.RUNNING, startedAt: new Date() },
-      });
-      await this.prisma.documentSource.update({
-        where: { id: sourceId },
-        data: { status: DocumentSourceStatus.UNKNOWN, lastError: null },
+      await this.prisma.$transaction(async (tx) => {
+        await tx.sourceScanRun.update({
+          where: { id: runId, activeLockSourceId: sourceId },
+          data: { status: SourceScanRunStatus.RUNNING, startedAt: new Date() },
+        });
+        await tx.documentSource.update({
+          where: { id: sourceId },
+          data: { status: DocumentSourceStatus.UNKNOWN, lastError: null },
+        });
       });
       const existing = await this.prisma.sourceFile.findMany({
         where: { sourceId },
@@ -450,7 +454,7 @@ export class DocumentSourceService implements OnModuleInit {
       }
       counters.enumerationMs = Date.now() - enumerationStarted;
       await this.prisma.sourceScanRun.update({
-        where: { id: runId },
+        where: { id: runId, activeLockSourceId: sourceId },
         data: {
           filesSeen: counters.filesSeen,
           bytesSeen: counters.bytesSeen,
@@ -528,7 +532,7 @@ export class DocumentSourceService implements OnModuleInit {
         });
       }
       await this.prisma.sourceScanRun.update({
-        where: { id: runId },
+        where: { id: runId, activeLockSourceId: sourceId },
         data: {
           filesSeen: counters.filesSeen,
           bytesSeen: counters.bytesSeen,
@@ -668,7 +672,7 @@ export class DocumentSourceService implements OnModuleInit {
           : null);
       await this.prisma.$transaction(async (tx) => {
         await tx.sourceScanRun.update({
-          where: { id: runId },
+          where: { id: runId, activeLockSourceId: sourceId },
           data: {
             ...counters,
             status,
@@ -719,34 +723,35 @@ export class DocumentSourceService implements OnModuleInit {
             },
           },
         })
-        .catch(() => undefined);
+        .catch(() => this.logger.warn('SOURCE_SCAN_AUDIT_UNAVAILABLE'));
     } catch (error) {
       const completedAt = new Date();
       const message = safeErrorMessage(error);
-      await this.prisma.sourceScanRun
-        .update({
-          where: { id: runId },
-          data: {
-            ...counters,
-            status: SourceScanRunStatus.FAILED,
-            activeLockSourceId: null,
-            scanComplete: false,
-            completedAt,
-            totalDurationMs: Date.now() - started,
-            errorMessage: message,
-          },
+      await this.prisma
+        .$transaction(async (tx) => {
+          const failed = await tx.sourceScanRun.updateMany({
+            where: { id: runId, activeLockSourceId: sourceId },
+            data: {
+              ...counters,
+              status: SourceScanRunStatus.FAILED,
+              activeLockSourceId: null,
+              scanComplete: false,
+              completedAt,
+              totalDurationMs: Date.now() - started,
+              errorMessage: message,
+            },
+          });
+          if (!failed.count) return;
+          await tx.documentSource.update({
+            where: { id: sourceId },
+            data: {
+              status: accessStatusFromMessage(message),
+              lastScanCompletedAt: completedAt,
+              lastError: message,
+            },
+          });
         })
-        .catch(() => undefined);
-      await this.prisma.documentSource
-        .update({
-          where: { id: sourceId },
-          data: {
-            status: accessStatusFromMessage(message),
-            lastScanCompletedAt: completedAt,
-            lastError: message,
-          },
-        })
-        .catch(() => undefined);
+        .catch(() => this.logger.warn('SOURCE_SCAN_RECOVERY_REQUIRED'));
     }
   }
 
