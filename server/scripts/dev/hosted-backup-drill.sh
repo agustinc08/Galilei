@@ -124,9 +124,12 @@ done
 cp scripts/dev/hosted-recovery-fixtures.cjs "$previous/server/scripts/dev/"
 smoke_rollback_app() (
   cd "$1/server"
-  PORT=4620 BJC_API_BIND_HOST=127.0.0.1 FRONTEND_URL=http://127.0.0.1:4621 \
-    node dist/src/main.js > "$drill/rollback-api.log" 2>&1 &
-  api_pid=$!
+  launch_trial_api() {
+    (cd "$1/server" && exec env PORT=4620 BJC_API_BIND_HOST=127.0.0.1 FRONTEND_URL=http://127.0.0.1:4621 \
+      node dist/src/main.js) >> "$drill/rollback-api.log" 2>&1 &
+    api_pid=$!
+  }
+  launch_trial_api "$1"
   cd "$1/client"
   BJC_DEV_API_PROXY=http://127.0.0.1:4620 \
     node node_modules/vite/bin/vite.js preview --host 127.0.0.1 --strictPort --port 4621 > "$drill/rollback-ui.log" 2>&1 &
@@ -137,6 +140,37 @@ smoke_rollback_app() (
     exit 1
   fi
   node "$repo/client/scripts/hosted-rollback-smoke.cjs"
+  if [[ "$1" == "$repo" ]]; then
+    # Both children and the second database were created in this drill.
+    endpoint=http://127.0.0.1:4620/api/health
+    [[ "$(sql "$dst" -c "SELECT current_setting('data_directory')")" == "$drill/pgdata" ]]
+    [[ "$(realpath "$drill/pgdata")" == "$root"/drill.*/pgdata ]]
+    db_start=$(now_ms)
+    "$pg/pg_ctl" -D "$drill/pgdata" -m fast -w stop
+    unavailable=$(curl -sS --max-time 20 -o "$drill/health.json" -w '%{http_code}' "$endpoint/ready")
+    [[ "$unavailable" == 503 ]]
+    jq -e '.status=="not_ready" and .checks.database=="error" and .checks.api=="ok"' "$drill/health.json" >/dev/null
+    curl -fsS --max-time 5 "$endpoint/live" | jq -e '.status=="ok"' >/dev/null
+    "$pg/pg_ctl" -D "$drill/pgdata" -l "$drill/postgres.log" -o "-h 127.0.0.1 -p 55435 -k $drill" -w start
+    curl -fsS --retry 5 --retry-delay 1 --max-time 15 "$endpoint/ready" | jq -e '.checks.database=="ok"' >/dev/null
+    db_ms=$(( $(now_ms) - db_start ))
+    [[ "$(realpath "/proc/$api_pid/cwd")" == "$repo/server" && "$(ps -o ppid= -p "$api_pid" | tr -d ' ')" == "$BASHPID" ]]
+    api_start=$(now_ms)
+    kill -KILL "$api_pid"
+    code=0
+    wait "$api_pid" || code=$?
+    api_pid=
+    [[ "$code" == 137 ]]
+    if curl -s --max-time 3 "$endpoint/live" >/dev/null; then echo 'Expected the TEST API to be offline'; exit 1; fi
+    launch_trial_api "$repo"
+    curl -fsS --retry 15 --retry-delay 1 --retry-connrefused --max-time 10 "$endpoint/ready" | jq -e '.status=="ok"' >/dev/null
+    api_ms=$(( $(now_ms) - api_start ))
+    node "$repo/client/scripts/hosted-rollback-smoke.cjs"
+    jq -n --arg sha "$GITHUB_SHA" --argjson db "$db_ms" --argjson api "$api_ms" \
+      '{sha:$sha,postgresqlMs:$db,readyDuringDbOutage:503,liveDuringDbOutage:200,apiMs:$api,reauthenticated:true}' \
+      > "$RUNNER_TEMP/galilei-measurements/outages.json"
+    echo "HOSTED_DISRUPTION=PASS postgres_ms=$db_ms api_ms=$api_ms"
+  fi
 )
 smoke_rollback_app "$previous"
 (

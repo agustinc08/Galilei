@@ -67,4 +67,38 @@ mkdir -p "$(dirname "$BJC_DEV_DB_GUARD_ENV_FILE")/evidence"
 (umask 077; printf 'DATABASE_URL=postgresql://bjc_dev:%s@127.0.0.1:55435/galilei_page_aware_suite9_fresh\n' "$password" > "$BJC_DEV_DB_GUARD_ENV_FILE")
 unset password
 cd server
-node scripts/with-dev-db-guard.cjs final-stability-hosted
+status=0
+node scripts/with-dev-db-guard.cjs final-stability-hosted || status=$?
+# The restored alias exists only after the independent recovery exercise.
+# Interrupt our own single-node JVM, then verify the same index and canary.
+if [[ -f "$RUNNER_TEMP/galilei-measurements/recovery.json" ]]; then
+  [[ "$(realpath "$root")" == "$(realpath "$RUNNER_TEMP")"/galilei-test.* ]]
+  [[ "$(ps -o ppid= -p "$search_pid" | tr -d ' ')" == "$BASHPID" ]]
+  verify_single_node() {
+    curl -fsS --max-time 10 "$OPENSEARCH_NODE/_nodes/process" | jq -e --argjson pid "$search_pid" \
+      '.cluster_name=="galilei-hosted-test" and (.nodes|length)==1 and (.nodes[]|.process.id==$pid)' >/dev/null
+  }
+  verify_single_node
+  witness="$OPENSEARCH_NODE/galilei-ci-restore-active/_doc/hosted-backup-fixture"
+  hash_canary() { curl -fsS --max-time 8 "$witness" | jq -ecS 'select(.found==true)|{_index,_id,_version,_source}' | sha256sum; }
+  before=$(hash_canary)
+  start=$(date +%s%3N)
+  kill -TERM "$search_pid"
+  stop=0
+  wait "$search_pid" || stop=$?
+  search_pid=
+  [[ "$stop" == 0 || "$stop" == 143 ]]
+  if curl -s --max-time 3 "$OPENSEARCH_NODE/" >/dev/null; then echo 'Expected TEST search to be offline'; exit 1; fi
+  OPENSEARCH_JAVA_OPTS='-Xms768m -Xmx768m' "$os/bin/opensearch" > "$root/opensearch-restart.log" 2>&1 &
+  search_pid=$!
+  curl -fsS --retry 30 --retry-delay 2 --retry-connrefused --max-time 8 "$OPENSEARCH_NODE/" >/dev/null
+  verify_single_node
+  curl -fsS --max-time 65 "$OPENSEARCH_NODE/_cluster/health?wait_for_status=yellow&timeout=60s" | \
+    jq -e '.timed_out==false and .active_primary_shards>0' >/dev/null
+  [[ "$before" == "$(hash_canary)" ]]
+  elapsed=$(( $(date +%s%3N) - start ))
+  jq -n --arg sha "$GITHUB_SHA" --argjson ms "$elapsed" \
+    '{sha:$sha,restartMs:$ms,sameCanary:true,offlineConfirmed:true}' > "$RUNNER_TEMP/galilei-measurements/search-restart.json"
+  echo "HOSTED_SEARCH_RESTART=PASS milliseconds=$elapsed"
+fi
+exit "$status"
