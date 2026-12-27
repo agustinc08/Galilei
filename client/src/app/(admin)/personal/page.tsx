@@ -768,9 +768,9 @@ export default function PersonalDocumentsPage() {
                   }}>Reintentar</button>
                 </li>
               ) : null}
-              {!loading && !loadError ? results.map((result) => {
+              {!loading && !loadError ? results.map((result, index) => {
                 const filename = String(result.metadata.filename ?? result.title ?? "documento");
-                const entry = !searchResults ? documents.find(row=>row.documentId===result.sourceId) : undefined;
+                const entry = !searchResults ? documents[index] : undefined;
                 return <li key={result.sourceId}>
                   <div><strong>{result.title ?? filename}</strong><span>{filename}</span>
                     {result.matchedIn?.includes("FILENAME") ? <small className={styles.matchSource}>Coincidencia en el nombre del archivo</small> : null}

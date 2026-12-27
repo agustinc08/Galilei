@@ -2055,7 +2055,7 @@ export class WorkspaceDocumentService {
                   latestExtraction: {
                     select: {
                       status: true,
-                      pages: { select: { pageNumber: true } },
+                      _count: { select: { pages: true } },
                     },
                   },
                 },
@@ -2078,7 +2078,7 @@ export class WorkspaceDocumentService {
               extraction: document.latestExtraction
                 ? {
                     status: document.latestExtraction.status,
-                    pageCount: document.latestExtraction.pages.length,
+                    pageCount: document.latestExtraction._count.pages,
                   }
                 : null,
               latestExtraction: undefined,
@@ -2645,7 +2645,7 @@ export class WorkspaceDocumentService {
               latestExtraction: {
                 select: {
                   status: true,
-                  pages: { select: { pageNumber: true } },
+                  _count: { select: { pages: true } },
                 },
               },
             },
@@ -2677,7 +2677,7 @@ export class WorkspaceDocumentService {
           extraction: document.latestExtraction
             ? {
                 status: document.latestExtraction.status,
-                pageCount: document.latestExtraction.pages.length,
+                pageCount: document.latestExtraction._count.pages,
               }
             : null,
           latestExtraction: undefined,

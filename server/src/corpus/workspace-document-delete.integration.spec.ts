@@ -195,6 +195,18 @@ describe('Workspace official deletion lifecycle', () => {
       expect(uploadA.results[0].status).toBe('INDEXED');
       expect(uploadB.results[0].status).toBe('INDEXED');
       expect(uploadText.results[0].status).toBe('INDEXED');
+      const expectedCount = await prisma.corpusDocumentPage.count({
+        where: { extraction: { documentId: sharedIdA } },
+      });
+      expect(expectedCount).toBeGreaterThan(0);
+      const listed = await service.documentsInWorkspace(
+        workspaceA.id,
+        adminUser,
+        nonemptyFolder.id,
+      );
+      expect(listed.find((row) => row.documentId === sharedIdA)).toMatchObject({
+        document: { extraction: { pageCount: expectedCount } },
+      });
       const [fileA, fileB, uniqueFile] = await Promise.all([
         prisma.corpusDocumentFile.findFirstOrThrow({
           where: { documentId: sharedIdA },
@@ -438,6 +450,15 @@ describe('Workspace official deletion lifecycle', () => {
       await expect(
         service.personalMetadata(copy, viewerUser),
       ).rejects.toMatchObject({ status: 404 });
+      const personalList = await service.personalDocuments(adminUser, null, {
+        page: 1,
+        pageSize: 20,
+      });
+      expect(personalList).toMatchObject({
+        items: [
+          { documentId: copy, document: { extraction: { pageCount: 1 } } },
+        ],
+      });
       const visible = async () =>
         (await service.searchPersonalNames(adminUser, suffix)).results.map(
           (r) => r.documentId,
