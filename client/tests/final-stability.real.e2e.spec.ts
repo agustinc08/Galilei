@@ -1273,13 +1273,14 @@ test('review a real image inside a Sala and revoke access to the corrected page'
   await editor.fill((await editor.inputValue())+' Cotejosalaprivada');
   await page.getByRole('button',{name:'Aprobar transcripción',exact:true}).click();
   await expect(summary).toContainText('Aprobada · versión 1');
-  await page.screenshot({path:getE2eArtifactPath('screens','revision-sala.png'),fullPage:true});
+  await captureScreen(page,'revision-sala');
   const match=()=>request.get(endpoint+'/search',{headers:reader.headers,params:{q:'Cotejosalaprivada'}});
   await expect.poll(async()=>(await (await match()).json() as {results:{sourceId:string}[]}).results.some(r=>r.sourceId===file.documentId),{timeout:8000,intervals:[300,600,1000]}).toBe(true);
   expect(await (await request.get(resource+'/file',{headers:reader.headers})).body()).toEqual(bytes);
   await grant(false);
   expect((await match()).status()).toBe(404);
   expect((await request.get(resource+'?pageNumber=1',{headers:reader.headers})).status()).toBe(404);
+  expect((await request.get(resource+'/file',{headers:reader.headers})).status()).toBe(404);
 });
 
 test('institutional intake renders a scanned original and indexes the human approval in V4', async ({page})=>{
@@ -1292,10 +1293,20 @@ test('institutional intake renders a scanned original and indexes the human appr
   const {data}=await (await receive).json() as {data:{documentId:string;status:string}};
   expect(data.status).toBe('OCR_REQUIRED');
   await page.goto('/admin/jurisprudencia/ocr');
+  const reading=page.waitForResponse(r=>/^\/api\/ocr-human-review\/[^/]+\/file$/.test(new URL(r.url()).pathname));
   await page.getByRole('button',{name:/Recursolectura/iu}).click();
+  const original=await reading;
+  expect(original.status()).toBe(200);
+  expect(await original.body()).toEqual(bytes);
+  await expect(page.locator('.react-pdf__Page__canvas').first()).toBeVisible();
   await page.getByRole('button',{name:'Generar OCR local'}).click();
   await expect(page.locator('pre').filter({hasText:/OCRTESTTOKENXYZ/iu})).toBeVisible({timeout:12000});
   const editor=page.getByLabel('Texto corregido');
+  const findScan=()=>page.request.get('/api/busqueda/avanzada',{params:{q:'OCRTESTTOKENXYZ',fuenteDocumental:'CORPUS'}});
+  const pending=await findScan();
+  expect(pending.status()).toBe(200);
+  const before=await pending.json() as {federated:{results:Array<{sourceId:string}>}};
+  expect(before.federated.results.some(r=>r.sourceId===data.documentId)).toBe(false);
   await editor.fill((await page.locator('pre').filter({hasText:/OCRTESTTOKENXYZ/iu}).innerText())+' Constanciarevisadacorpus');
   await page.getByRole('button',{name:'Guardar cambios'}).click();
   await expect(page.getByText('Hay cambios sin guardar.')).toBeHidden();
@@ -1303,7 +1314,7 @@ test('institutional intake renders a scanned original and indexes the human appr
   await page.getByRole('button',{name:'Aprobar página',exact:true}).click();
   await page.getByRole('button',{name:'Aprobar documento completo',exact:true}).click();
   await expect(page.getByText(/Documento aprobado\. Search/)).toBeVisible();
-  await page.screenshot({path:getE2eArtifactPath('screens','revision-corpus.png'),fullPage:true});
+  await captureScreen(page,'revision-corpus');
   await page.goto('/busqueda-avanzada');
   const query=page.getByLabel('Buscar jurisprudencia');
   await page.locator('#search-source').selectOption('CORPUS');
@@ -1321,12 +1332,17 @@ test('institutional intake renders a scanned original and indexes the human appr
     },{timeout:8000,intervals:[300,600,1000]}).toBe(true);
     await expect(link).toBeVisible();
   }
+  const viewed=page.waitForResponse(r=>new URL(r.url()).pathname==='/api/corpus/documents/'+data.documentId+'/file');
   await link.click();
   await expect(page.locator('.react-pdf__Page__canvas').first()).toBeVisible();
+  expect(await (await viewed).body()).toEqual(bytes);
   await expect(page.getByLabel('Página',{exact:true})).toHaveValue('1');
   expect((await page.request.get('/api/public/corpus/documents/'+data.documentId+'/file')).status()).toBe(404);
   await page.getByRole('button',{name:'Cerrar sesión'}).click();
   await expect.poll(async()=>(await page.request.get('/api/ocr-human-review/queue')).status()).toBe(401);
+  expect((await findScan()).status()).toBe(401);
+  expect((await page.request.get('/api/corpus/documents/'+data.documentId+'/file')).status()).toBe(401);
+  expect((await page.request.get(original.url())).status()).toBe(401);
 });
 
 test('private organizer protects the original when a copy moves, is archived and returns after login',async({page})=>{
@@ -1369,7 +1385,10 @@ test('private organizer protects the original when a copy moves, is archived and
   await button('Archivados').click();
   await button('Restaurar '+copy).click();
   await expect(page.locator('#personal-target option:checked')).toHaveText(renamed);
-  await page.screenshot({path:getE2eArtifactPath('screens','restaurar-privado.png'),fullPage:true});
+  await captureScreen(page,'restaurar-privado');
+  await page.setViewportSize({width:390,height:844});
+  await captureScreen(page,'restaurar-privado');
+  await page.setViewportSize({width:1280,height:720});
   await button('Restaurar').click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await page.reload();
