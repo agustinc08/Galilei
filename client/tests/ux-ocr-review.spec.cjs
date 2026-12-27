@@ -255,9 +255,20 @@ test('OCR review is usable at required widths and exposes keyboard, labels, and 
   expect(requestedActions).toContain('save');
   const evidenceDir = process.env.UX_QA_REPORT_DIR || process.cwd();
   fs.mkdirSync(evidenceDir, { recursive: true });
-  fs.writeFileSync(path.join(evidenceDir, 'responsive.json'), `${JSON.stringify({ result: 'PASS', route: '/admin/jurisprudencia/ocr', browser: 'Edge Chromium', viewportMatrix: snapshots }, null, 2)}\n`, 'utf8');
+  const runtime = {
+    browser: browser.browserType().name(),
+    version: browser.version(),
+    channel: test.info().project.use.channel ?? 'bundled',
+  };
+  const responsivePath = path.join(evidenceDir, 'responsive.json');
+  fs.writeFileSync(responsivePath, `${JSON.stringify({
+    result: 'PASS', route: '/admin/jurisprudencia/ocr', ...runtime, viewportMatrix: snapshots,
+  }, null, 2)}\n`, 'utf8');
+  expect(JSON.parse(fs.readFileSync(responsivePath, 'utf8'))).toMatchObject({
+    browser: 'chromium', version: expect.stringMatching(/^\d+\./u), channel: process.platform === 'win32' ? 'msedge' : 'bundled',
+  });
   fs.writeFileSync(path.join(evidenceDir, 'accessibility.json'), `${JSON.stringify({
-    result: 'PASS', scope: 'synthetic UX harness; not institutional UAT',
+    result: 'PASS', scope: 'synthetic UX harness; not institutional UAT', ...runtime,
     checks: { keyboardQueueNavigation: 'PASS', visibleFocus: 'PASS', editorLabel: 'PASS', pageActionsNamed: 'PASS', statusAnnouncements: 'PASS', contrastNormalTextMinimum: '4.5:1', horizontalOverflow: 'NONE' },
     contrastByViewport,
     saveStatus: 'Corrección guardada con historial y checksum.',
