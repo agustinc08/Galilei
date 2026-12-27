@@ -157,14 +157,23 @@ export class CorpusCurationService {
         throw new BadRequestException('La sentencia asociada ya no existe.');
     }
     await this.prisma.$transaction(async (tx) => {
-      await tx.corpusDocumentAssociation.update({
-        where: { id },
-        data: {
-          reviewStatus: status,
-          reviewedBy: String(userId),
-          reviewedAt: new Date(),
-        },
-      });
+      await commitReview(
+        tx.corpusDocumentAssociation.updateMany({
+          where: {
+            id,
+            updatedAt: association.updatedAt,
+            reviewStatus: 'REVIEW_PENDING',
+            ...(isAdmin
+              ? {}
+              : { document: { visibility: { not: 'RESTRICTED' } } }),
+          },
+          data: {
+            reviewStatus: status,
+            reviewedBy: String(userId),
+            reviewedAt: new Date(),
+          },
+        }),
+      );
       if (status === 'APPROVED' && sentenceId !== null) {
         await tx.corpusDocumentLink.upsert({
           where: {
@@ -230,16 +239,25 @@ export class CorpusCurationService {
     if (status === 'APPROVED' && (!nextCategory || !nextValue))
       throw new BadRequestException('Categoría y tema son obligatorios.');
     await this.prisma.$transaction(async (tx) => {
-      await tx.corpusDocumentClassification.update({
-        where: { id },
-        data: {
-          category: nextCategory,
-          value: nextValue,
-          reviewStatus: status,
-          reviewedBy: String(userId),
-          reviewedAt: new Date(),
-        },
-      });
+      await commitReview(
+        tx.corpusDocumentClassification.updateMany({
+          where: {
+            id,
+            reviewStatus: item.reviewStatus,
+            updatedAt: item.updatedAt,
+            ...(isAdmin
+              ? {}
+              : { document: { visibility: { not: 'RESTRICTED' } } }),
+          },
+          data: {
+            category: nextCategory,
+            value: nextValue,
+            reviewStatus: status,
+            reviewedBy: String(userId),
+            reviewedAt: new Date(),
+          },
+        }),
+      );
       await this.audit(
         tx,
         userId,
@@ -285,6 +303,7 @@ export class CorpusCurationService {
         category: true,
         value: true,
         reviewStatus: true,
+        updatedAt: true,
       },
     });
     if (items.length !== unique.length)
@@ -292,15 +311,24 @@ export class CorpusCurationService {
         'Una o más sugerencias no están pendientes o no pertenecen al corpus institucional.',
       );
     await this.prisma.$transaction(async (tx) => {
-      for (const item of items) {
-        await tx.corpusDocumentClassification.update({
-          where: { id: item.id },
-          data: {
-            reviewStatus: status,
-            reviewedBy: String(userId),
-            reviewedAt: new Date(),
-          },
-        });
+      for (const item of items.sort((a, b) => a.id.localeCompare(b.id))) {
+        await commitReview(
+          tx.corpusDocumentClassification.updateMany({
+            where: {
+              id: item.id,
+              reviewStatus: item.reviewStatus,
+              updatedAt: item.updatedAt,
+              ...(isAdmin
+                ? {}
+                : { document: { visibility: { not: 'RESTRICTED' } } }),
+            },
+            data: {
+              reviewStatus: status,
+              reviewedBy: String(userId),
+              reviewedAt: new Date(),
+            },
+          }),
+        );
         await this.audit(
           tx,
           userId,
@@ -360,10 +388,23 @@ export class CorpusCurationService {
         'Sólo se puede revertir una decisión revisada.',
       );
     await this.prisma.$transaction(async (tx) => {
-      await tx.corpusDocumentClassification.update({
-        where: { id },
-        data: { reviewStatus: 'SUGGESTED', reviewedBy: null, reviewedAt: null },
-      });
+      await commitReview(
+        tx.corpusDocumentClassification.updateMany({
+          where: {
+            id,
+            reviewStatus: item.reviewStatus,
+            updatedAt: item.updatedAt,
+            ...(isAdmin
+              ? {}
+              : { document: { visibility: { not: 'RESTRICTED' } } }),
+          },
+          data: {
+            reviewStatus: 'SUGGESTED',
+            reviewedBy: null,
+            reviewedAt: null,
+          },
+        }),
+      );
       await this.audit(
         tx,
         userId,
@@ -550,10 +591,10 @@ export class CorpusCurationService {
       .filter((item) => item.status === 'would_send_to_review')
       .map((item) => item.documentId);
     await this.prisma.$transaction(async (tx) => {
-      for (const documentId of eligibleIds) {
+      for (const documentId of [...eligibleIds].sort()) {
         const doc = await tx.corpusDocument.findUniqueOrThrow({
           where: { id: documentId },
-          select: { editorialStatus: true, metadata: true },
+          select: { editorialStatus: true, metadata: true, updatedAt: true },
         });
         const oldMeta =
           doc.metadata &&
@@ -568,13 +609,23 @@ export class CorpusCurationService {
           reviewedBy: userId,
           reviewedAt: new Date().toISOString(),
         };
-        await tx.corpusDocument.update({
-          where: { id: documentId },
-          data: {
-            editorialStatus: 'REVIEW_PENDING',
-            metadata: { ...oldMeta, jurisprudenceCuration: curation },
-          },
-        });
+        await commitReview(
+          tx.corpusDocument.updateMany({
+            where: {
+              id: documentId,
+              editorialStatus: { in: ['NO_REVIEWED', 'NOT_SELECTED'] },
+              updatedAt: doc.updatedAt,
+              ...JURISPRUDENCE_SOURCE,
+              ...(isAdmin
+                ? {}
+                : { visibility: { in: ['PUBLIC', 'INTERNAL'] } }),
+            },
+            data: {
+              editorialStatus: 'REVIEW_PENDING',
+              metadata: { ...oldMeta, jurisprudenceCuration: curation },
+            },
+          }),
+        );
         await this.audit(
           tx,
           userId,
@@ -630,7 +681,12 @@ export class CorpusCurationService {
           ? { in: ['PUBLIC', 'INTERNAL', 'RESTRICTED'] }
           : { in: ['PUBLIC', 'INTERNAL'] },
       },
-      select: { id: true, editorialStatus: true, metadata: true },
+      select: {
+        id: true,
+        editorialStatus: true,
+        metadata: true,
+        updatedAt: true,
+      },
     });
     if (!doc) throw new NotFoundException('Documento no encontrado.');
     if (
@@ -690,13 +746,21 @@ export class CorpusCurationService {
       reviewedAt: new Date().toISOString(),
     };
     await this.prisma.$transaction(async (tx) => {
-      await tx.corpusDocument.update({
-        where: { id: documentId },
-        data: {
-          editorialStatus: status,
-          metadata: { ...oldMeta, jurisprudenceCuration: curation },
-        },
-      });
+      await commitReview(
+        tx.corpusDocument.updateMany({
+          where: {
+            id: documentId,
+            editorialStatus: doc.editorialStatus,
+            updatedAt: doc.updatedAt,
+            ...JURISPRUDENCE_SOURCE,
+            ...(isAdmin ? {} : { visibility: { in: ['PUBLIC', 'INTERNAL'] } }),
+          },
+          data: {
+            editorialStatus: status,
+            metadata: { ...oldMeta, jurisprudenceCuration: curation },
+          },
+        }),
+      );
       await this.audit(
         tx,
         userId,
@@ -1188,6 +1252,27 @@ export class CorpusCurationService {
         relationship,
       },
     });
+  }
+}
+
+// Reject stale decisions before writing the corresponding link or audit event.
+async function commitReview(write: Promise<{ count: number }>) {
+  try {
+    if ((await write).count !== 1) {
+      throw new ConflictException(
+        'La revisión cambió. Actualizá el documento antes de continuar.',
+      );
+    }
+  } catch (error) {
+    if (
+      error instanceof Prisma.PrismaClientKnownRequestError &&
+      error.code === 'P2002'
+    ) {
+      throw new ConflictException(
+        'Ya existe esa clasificación para el documento.',
+      );
+    }
+    throw error;
   }
 }
 

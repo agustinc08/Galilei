@@ -23,6 +23,43 @@ describe('CorpusCurationService', () => {
     ).rejects.toBeInstanceOf(BadRequestException);
   });
 
+  it('does not overwrite a classification decided after the initial read', async () => {
+    const old = {
+      id: 'classification',
+      documentId: 'doc',
+      reviewStatus: 'SUGGESTED',
+      category: 'Materia',
+      value: 'Civil',
+      updatedAt: new Date(0),
+    };
+    // The editor read the suggestion. A concurrent reviewer committed a rejection.
+    let stored = 'REJECTED';
+    const create = jest.fn();
+    const update = jest.fn(({ data }: { data: { reviewStatus: string } }) => {
+      stored = data.reviewStatus;
+    });
+    const updateMany = jest.fn(
+      ({ where }: { where: { reviewStatus: string } }) =>
+        Promise.resolve({ count: where.reviewStatus === stored ? 1 : 0 }),
+    );
+    const tx = {
+      corpusDocumentClassification: { update, updateMany },
+      accionLog: { create },
+    };
+    const prisma = {
+      corpusDocumentClassification: {
+        findUnique: jest.fn().mockResolvedValue(old),
+      },
+      $transaction: (fn: (client: typeof tx) => Promise<void>) => fn(tx),
+    };
+    const service = new CorpusCurationService(prisma as never);
+    await expect(
+      service.reviewClassification(old.id, 'APPROVED', 1, true),
+    ).rejects.toMatchObject({ status: 409 });
+    expect(stored).toBe('REJECTED');
+    expect(create).not.toHaveBeenCalled();
+  });
+
   it('requires an approved link to an existing sentence before selection', async () => {
     const prisma = {
       corpusDocument: {

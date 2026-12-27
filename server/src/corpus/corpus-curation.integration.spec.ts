@@ -1,3 +1,4 @@
+import { HttpException } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { PrismaService } from '../prisma/prisma.service';
 import { CorpusCurationService } from './corpus-curation.service';
@@ -189,6 +190,59 @@ describe('Sprint 9 curation PostgreSQL integration', () => {
           true,
         ),
       ).toMatchObject({ status: 'APPROVED', value: 'Contratos' });
+      const pending = await prisma.corpusDocumentClassification.create({
+        data: {
+          documentId,
+          category: 'TOPIC',
+          value: 'Decisión concurrente',
+          origin: 'RULE',
+        },
+      });
+      const decisions = await Promise.allSettled([
+        curation.reviewClassification(pending.id, 'APPROVED', userId, true),
+        curation.reviewClassification(pending.id, 'REJECTED', userId, true),
+      ]);
+      expect(decisions.filter((it) => it.status === 'fulfilled')).toHaveLength(
+        1,
+      );
+      const rejection: unknown = decisions.find(
+        (it) => it.status === 'rejected',
+      )?.reason;
+      expect(rejection).toBeInstanceOf(HttpException);
+      expect([400, 409]).toContain((rejection as HttpException).getStatus());
+      const decisionLog = await prisma.accionLog.findMany({
+        where: {
+          usuarioId: userId,
+          entidad: 'CorpusDocument',
+          datosDespues: { path: ['id'], equals: pending.id },
+        },
+      });
+      expect(decisionLog).toHaveLength(1);
+      const collision = await prisma.corpusDocumentClassification.create({
+        data: {
+          documentId,
+          category: 'TOPIC',
+          value: 'Nuevo tema',
+          origin: 'RULE',
+        },
+      });
+      await expect(
+        curation.reviewClassification(
+          collision.id,
+          'APPROVED',
+          userId,
+          true,
+          'TOPIC',
+          'Contratos',
+        ),
+      ).rejects.toMatchObject({ status: 409 });
+      expect(
+        (
+          await prisma.corpusDocumentClassification.findUniqueOrThrow({
+            where: { id: collision.id },
+          })
+        ).reviewStatus,
+      ).toBe('SUGGESTED');
       const collection = await curation.createCollection(
         `Sprint 9 ${marker}`,
         'Fixture de prueba',
