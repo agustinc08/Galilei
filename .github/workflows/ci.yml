@@ -98,7 +98,9 @@ jobs:
       - run: pnpm --filter back run build
 
       - name: Verify positive and negative HTTP certification controls
-        run: node server/scripts/dev/test-contract-verifier.cjs
+        run: |
+          node server/scripts/dev/test-contract-verifier.cjs
+          node server/scripts/dev/hosted-download-budget.cjs
 
       - name: Compare synthetic OCR against the frozen original processor
         if: github.ref == 'refs/heads/feature/galilei-final-stability-certification'

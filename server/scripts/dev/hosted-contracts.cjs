@@ -62,22 +62,16 @@ async function main() {
     const prisma = app.get(require('../../dist/src/prisma/prisma.service').PrismaService);
     // Schedule new file checks within the unchanged 8 downloads/user/minute
     // budget. Never retry or suppress a 429. All HTTP statuses remain gated.
-    const downloads = new Map();
-    const pace = async (role) => {
-      const recent = downloads.get(role) ?? [];
-      if (recent.length >= 8) {
-        const gap = recent.shift() + 60500 - Date.now();
-        if (gap > 0) await new Promise(resolve => setTimeout(resolve, gap));
-      }
-      recent.push(Date.now());
-      downloads.set(role, recent);
-    };
+    assert.equal(env.API_RATE_LIMIT_DOWNLOAD_MAX, '8');
+    const pace = require('./hosted-download-budget.cjs')(
+      require('../../dist/src/rate-limit.middleware').classifyRequest,
+    );
     const call = async (key, role, status, opts = {}) => {
       const route = catalog.get(key);
       assert.ok(route, 'Unknown operation');
       const target = route.url.replace(/\{(\w+)\}/gu, (_, field) =>
         encodeURIComponent(opts.params?.[field] ?? 'fixture-absent'));
-      if (role && route.method==='GET' && /^\/api\/(personal|workspaces\/[^/]+)\/documents\/[^/]+\/file$/u.test(target)) await pace(role);
+      await pace(identities.get(role), route.method, target);
       const req = request(server)[route.method.toLowerCase()](target).timeout(30000);
       if (role) {
         assert.ok(tokens.has(role));

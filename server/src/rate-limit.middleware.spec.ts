@@ -1,4 +1,4 @@
-import { LocalApiRateLimiter } from './rate-limit.middleware';
+import { classifyRequest, LocalApiRateLimiter } from './rate-limit.middleware';
 import { of } from 'rxjs';
 
 function invoke(
@@ -88,4 +88,15 @@ describe('LocalApiRateLimiter', () => {
     expect(() => interceptor.intercept(context(2), next)).not.toThrow();
     expect(() => interceptor.intercept(context(1), next)).toThrow();
   });
+});
+
+it.each([
+  '/api/personal/documents/a/file',
+  '/api/workspaces/w/documents/b/file',
+  '/api/corpus/documents/c/file',
+  '/api/sentencias/42/pdf',
+])('accounts for %s in the same authenticated download category', (path) => {
+  expect(classifyRequest({ method: 'GET', path })).toBe('download');
+  expect(classifyRequest({ method: 'HEAD', path })).toBe('download');
+  expect(classifyRequest({ method: 'PATCH', path })).toBeNull();
 });

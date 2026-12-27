@@ -108,11 +108,13 @@ function isAnonymousRoute(request: Request) {
   );
 }
 
-function normalizedPath(request: Request) {
+function normalizedPath(request: Pick<Request, 'path'>) {
   return request.path.toLowerCase().replace(/\/+$/u, '');
 }
 
-function classifyRequest(request: Request): Category | null {
+export function classifyRequest(
+  request: Pick<Request, 'method' | 'path'>,
+): Category | null {
   const path = normalizedPath(request);
   if (request.method === 'POST' && path === '/api/auth/login') return 'auth';
   if (
