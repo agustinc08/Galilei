@@ -254,7 +254,7 @@ test('completed scoped OCR keeps search and PDF navigation even when the origina
   await expect(page.getByRole('button', { name: 'Página siguiente' })).toBeVisible();
   await page.getByLabel('Buscar en el documento').fill('Frase OCR');
   await page.getByRole('button', { name: 'Buscar', exact: true }).click();
-  await expect(page.getByText('1 coincidencias', { exact: false })).toBeVisible();
+  await expect(page.getByText('1 coincidencia', { exact: false })).toBeVisible();
   expect(state.startCalls).toBe(0);
   expect(state.publicCalls).toEqual([]);
 });

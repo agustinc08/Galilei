@@ -624,7 +624,7 @@
   .toolbarRight .copySearchLink { display: none; }
   .toolbarRight > :global(label),
   .toolbarRight > :global(button) { min-width: 0; width: 100%; }
-  .toolbarRight > :global(label) { width: 132px; }
+  .toolbarRight > :global(label) { width: min(190px, 100%); }
   .toolbarRight > :global(label) > span { display: none; }
   .toolbarRight :global(select) { width: 100%; min-width: 0; }
   .facetHeader { align-items: flex-start; }
@@ -637,6 +637,6 @@
 
 @media (max-width: 420px) {
   .filtersGrid { grid-template-columns: minmax(0, 1fr); }
-  .toolbar { align-items: end; }
-  .toolbarRight > :global(label) { width: 132px; }
+  .toolbar { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .toolbarRight > :global(label) { width: 100%; }
 }

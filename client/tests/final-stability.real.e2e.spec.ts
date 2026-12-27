@@ -606,6 +606,7 @@ async function captureScreen(page: Page, key: string) {
     client: document.documentElement.clientWidth,
     scroll: document.documentElement.scrollWidth,
     chars: document.body.innerText.trim().length,
+    destination: location.pathname.replace(/\/[a-z0-9_-]{18,}(?=\/|$)/gu, '/:id'),
     unnamedButtons: [...document.querySelectorAll('button')].filter((node) =>
       !node.innerText.trim() && !node.getAttribute('aria-label') && !node.title && !node.getAttribute('aria-labelledby')).length,
   }));
@@ -677,7 +678,7 @@ test('judicial day creates folders, recovers an interrupted upload and reopens t
   await expect(page.getByLabel('Texto extraído del documento')).toContainText('Responsabilidad civil');
   await page.getByLabel('Buscar en el documento').fill('Sinteticofrasejudicial');
   await page.getByRole('button', { name: 'Buscar', exact: true }).click();
-  await expect(page.getByText(/1 coincidencias/)).toBeVisible();
+  await expect(page.getByText(/1 coincidencia · página 1/)).toBeVisible();
   const downloaded = page.waitForEvent('download');
   await page.getByRole('button', { name: /^Descargar / }).click();
   expect(readFileSync(await (await downloaded).path())).toEqual(file.buffer);
@@ -695,8 +696,42 @@ for (const [width, height] of [[1920, 1080], [1366, 768], [1280, 720], [1024, 76
       await page.goto('/' + route);
       await page.waitForLoadState('networkidle');
       expect.soft(new URL(page.url()).pathname, route).not.toBe('/login');
+      if (route === 'consulta') {
+        const sort = page.getByRole('combobox', { name: 'Ordenar resultados' });
+        await expect(sort).toBeVisible();
+        if (width <= 420) expect((await sort.boundingBox())?.width).toBeGreaterThanOrEqual(180);
+      }
       await captureScreen(page, route.replace('/', '-'));
     }
     expect(errors).toEqual([]);
   });
+}
+
+const sections = [
+  { account: 'admin', paths: ['admin/logs', 'admin/reportes-problemas', 'admin/jurisprudencia/ocr', 'dashboard', 'archivos', 'documentos'] },
+  { account: 'operator', paths: ['busquedas-guardadas', 'favoritos', 'institutos-juridicos', 'normas', 'sentencias', 'sumarios'] },
+  { account: 'jurisprudencia', paths: ['busqueda-avanzada', 'sentencias/carga-rapida', 'sentencias/nueva', 'sentencias/nueva-completa', 'jurisprudencia/ingreso'] },
+  { account: 'reviewer', paths: ['revision', 'citas-pendientes', 'corpus', 'perfil', 'reportar-problema'] },
+  { account: 'reader', paths: ['galilei', 'jurisprudencia', 'spaces', 'colecciones', 'busqueda'] },
+  { account: null, paths: ['', 'login', 'comparar', 'evolucion', 'consulta/resultados', 'consulta/imprimir'] },
+];
+for (const [width, height] of [[1920, 1080], [1366, 768], [1280, 720], [1024, 768], [390, 844]]) {
+  for (const section of sections) {
+    test('review ' + (section.account ?? 'public') + ' routes at ' + width, async ({ page }) => {
+      await page.setViewportSize({ width, height });
+      const errors: string[] = [];
+      page.on('pageerror', (error) => errors.push(error.name));
+      page.on('response', (response) => {
+        if (response.status() >= 500) errors.push('HTTP ' + response.status());
+      });
+      if (section.account) await login(page, accounts[section.account], width < 768);
+      for (const route of section.paths) {
+        await page.goto('/' + route);
+        await page.waitForLoadState('networkidle');
+        if (section.account) expect.soft(new URL(page.url()).pathname, route).not.toBe('/login');
+        await captureScreen(page, route.replaceAll('/', '-') || 'inicio');
+      }
+      expect(errors).toEqual([]);
+    });
+  }
 }

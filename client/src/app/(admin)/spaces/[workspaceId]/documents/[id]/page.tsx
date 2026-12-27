@@ -430,7 +430,7 @@ export default function WorkspaceDocumentViewer() {
         </form>
         {matches && (
           <p>
-            {matches.total} coincidencias
+            {matches.total} {matches.total === 1 ? "coincidencia" : "coincidencias"}
             {matches.truncated ? ` (mostrando ${matches.returned} primeras; total exacto desconocido)` : ""}{" "}
             {current && `· página ${current.page}`}
           </p>
