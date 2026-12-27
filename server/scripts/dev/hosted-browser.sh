@@ -27,7 +27,18 @@ browser_status=0
 pnpm --filter front exec playwright test --config playwright.certification.config.ts || browser_status=$?
 mkdir -p "${RUNNER_TEMP:?}/galilei-measurements"
 if [[ -d "$root/e2e-artifacts/screens" ]]; then
-  cp -R "$root/e2e-artifacts/screens" "$RUNNER_TEMP/galilei-measurements/"
+  # Finished, immutable screenshots. Both trees are in the same ephemeral
+  # RUNNER_TEMP. Reject symlinks and stage hard links, preserving all evidence.
+  screens="$root/e2e-artifacts/screens"
+  [[ "$(realpath "$screens")" == "$screens" && -z "$(find "$screens" -type l -print -quit)" ]]
+  staged="$RUNNER_TEMP/galilei-measurements/screens"
+  [[ ! -e "$staged" ]]
+  cp -al -- "$screens" "$staged"
+  diff -qr -- "$screens" "$staged"
+  [[ "$(du -sB1 "$screens" "$staged" | tail -1 | cut -f1)" -lt "$(du -sB1 "$screens" | cut -f1)" ]]
+  printf 'HOSTED_SCREENSHOTS files=%s bytes=%s additional_allocated=%s\n' \
+    "$(find "$screens" -type f | wc -l)" "$(du -sb "$screens" | cut -f1)" \
+    "$(du -sB1 "$screens" "$staged" | tail -1 | cut -f1)"
 fi
 contracts_status=0
 JWT_EXPIRES_IN=10m OCR_ENABLED=true BJC_OCR_QUEUE_NAME=hosted-browser-contracts OLLAMA_BASE_URL=http://127.0.0.1:11434 \

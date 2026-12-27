@@ -105,6 +105,22 @@ git -C "$repo" archive --format=tar "$base" | tar -xf - -C "$previous"
 pnpm --dir "$previous" install --frozen-lockfile
 pnpm --dir "$previous" --filter back run build
 VITE_API_URL=/api pnpm --dir "$previous" --filter front run build
+# Compare the previous and candidate builds on the same filesystem. File
+# sizes exclude directory entries. No file names or source maps are exported.
+build_size() {
+  local dir="$1"
+  [[ -d "$dir" && ! -L "$dir" ]]
+  find "$dir" -xdev -type f -printf '%D:%i %s %b\n' | awk '
+    !seen[$1]++ { files++; bytes += $2; allocated += 512*$3; if ($2 > largest) largest = $2 }
+    END { if (!bytes) exit 1; print files,bytes,allocated,largest }' |
+    jq -Rs 'split(" ")|map(tonumber)|{files:.[0],bytes:.[1],allocated:.[2],largest:.[3]}'
+}
+for component in server client; do
+  jq -n --arg sha "$GITHUB_SHA" --arg base "$base" \
+    --argjson previous "$(build_size "$previous/$component/dist")" \
+    --argjson candidate "$(build_size "$repo/$component/dist")" \
+    '{sha:$sha,base:$base,previous:$previous,candidate:$candidate}' > "$RUNNER_TEMP/galilei-measurements/$component-build.json"
+done
 cp scripts/dev/hosted-recovery-fixtures.cjs "$previous/server/scripts/dev/"
 smoke_rollback_app() (
   cd "$1/server"
