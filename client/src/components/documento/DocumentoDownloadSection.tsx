@@ -1,6 +1,6 @@
 'use client';
 
-import { Link } from "@/lib/router-compat";
+import { ButtonLink } from '@/components/ui/ButtonLink';
 import { Button } from '@/components/ui/Button';
 import styles from './documento.module.css';
 import type { PdfViewerControls } from './PdfViewer';
@@ -34,9 +34,7 @@ export function DocumentoDownloadSection({ pdfControls, fichaHref }: Props) {
       >
         Imprimir PDF
       </Button>
-      <Link href={fichaHref} target="_blank" rel="noreferrer">
-        <Button variant="secondary">Ver ficha</Button>
-      </Link>
+      <ButtonLink href={fichaHref} target="_blank" rel="noreferrer" variant="secondary">Ver ficha</ButtonLink>
       <Button
         variant="secondary"
         onClick={() => window.open(fichaHref, '_blank', 'noopener')}

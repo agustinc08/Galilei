@@ -1,5 +1,6 @@
 'use client';
 
+import { ButtonLink } from '@/components/ui/ButtonLink';
 import { Fragment, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Link, useRouter, useSearchParams } from '@/lib/router-compat';
 import { api } from '@/lib/api';
@@ -287,7 +288,7 @@ export default function JudgmentComparisonPage() {
                 <p>{[judgment.sala, formatDate(judgment.fecha), judgment.numeroSentencia ? `Sentencia ${judgment.numeroSentencia}` : null, judgment.expediente ? `Expte. ${judgment.expediente}` : null, formatTipoFallo(judgment.tipoFallo)].filter(Boolean).join(' · ')}</p>
                 <div className={styles.actions}>
                   <Button variant="ghost" onClick={() => void copyCitation(judgment)}>Copiar cita</Button>
-                  <Link href={`/consulta/sentencia/${encodeURIComponent(judgment.slug)}`}><Button variant="secondary">Abrir fallo</Button></Link>
+                  <ButtonLink href={`/consulta/sentencia/${encodeURIComponent(judgment.slug)}`} variant="secondary">Abrir fallo</ButtonLink>
                   <Button variant="ghost" onClick={() => toggleCurrent(judgment)}>Quitar</Button>
                 </div>
               </article>
@@ -320,7 +321,7 @@ export default function JudgmentComparisonPage() {
               <Button variant="secondary" onClick={() => setShowPdf((current) => !current)}>{showPdf ? 'Cerrar visor' : judgments.length === 2 ? 'Abrir visor lado a lado' : 'Abrir visor del fallo seleccionado'}</Button>
             </div>
             {judgments.length > 2 ? <div className={styles.actions} role="group" aria-label="Elegir fallo para mostrar en el visor">{judgments.map((judgment, index) => <Button key={judgment.slug} variant={activePdfSlug === judgment.slug ? 'secondary' : 'ghost'} onClick={() => { setActivePdfSlug(judgment.slug); setShowPdf(true); }}>Fallo {String.fromCharCode(65 + index)}</Button>)}</div> : null}
-            {showPdf && visiblePdfJudgments.length ? <div className={judgments.length === 2 ? styles.pdfGrid : styles.pdfSingle}>{visiblePdfJudgments.map((judgment) => <section className={styles.pdfCard} key={judgment.slug} aria-label={`Visor PDF de ${judgment.caratula || judgment.slug}`}><h3>{judgment.caratula || judgment.numeroSentencia || judgment.slug}</h3>{judgment.hasPdf ? <PdfViewer downloadPath={`/public/sentencias/${encodeURIComponent(judgment.slug)}/pdf`} filename={`${judgment.slug}.pdf`} skipAuth title={judgment.caratula || `Fallo ${judgment.slug}`} citationPath={`/public/sentencias/${encodeURIComponent(judgment.slug)}/cita`} structurePath={`/public/sentencias/${encodeURIComponent(judgment.slug)}/estructura`} pageLinkPath={`/consulta/sentencia/${encodeURIComponent(judgment.slug)}/documento`} syncPageToUrl={false} /> : <p>Este fallo no tiene un PDF público disponible.</p>}<Link href={`/consulta/sentencia/${encodeURIComponent(judgment.slug)}/documento`}><Button variant="ghost">Abrir página completa del documento</Button></Link></section>)}</div> : null}
+            {showPdf && visiblePdfJudgments.length ? <div className={judgments.length === 2 ? styles.pdfGrid : styles.pdfSingle}>{visiblePdfJudgments.map((judgment) => <section className={styles.pdfCard} key={judgment.slug} aria-label={`Visor PDF de ${judgment.caratula || judgment.slug}`}><h3>{judgment.caratula || judgment.numeroSentencia || judgment.slug}</h3>{judgment.hasPdf ? <PdfViewer downloadPath={`/public/sentencias/${encodeURIComponent(judgment.slug)}/pdf`} filename={`${judgment.slug}.pdf`} skipAuth title={judgment.caratula || `Fallo ${judgment.slug}`} citationPath={`/public/sentencias/${encodeURIComponent(judgment.slug)}/cita`} structurePath={`/public/sentencias/${encodeURIComponent(judgment.slug)}/estructura`} pageLinkPath={`/consulta/sentencia/${encodeURIComponent(judgment.slug)}/documento`} syncPageToUrl={false} /> : <p>Este fallo no tiene un PDF público disponible.</p>}<ButtonLink href={`/consulta/sentencia/${encodeURIComponent(judgment.slug)}/documento`} variant="ghost">Abrir página completa del documento</ButtonLink></section>)}</div> : null}
           </section>
 
           {user ? (

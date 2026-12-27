@@ -1,8 +1,8 @@
 'use client';
 
+import { ButtonLink } from '@/components/ui/ButtonLink';
 import { useParams } from '@/lib/router-compat';
 import { usePathname, useSearchParams } from '@/lib/router-compat';
-import { Link } from "@/lib/router-compat";
 import { useEffect, useState } from 'react';
 import styles from './sumario-detail.module.css';
 import { CopyButton } from '@/components/ui/CopyButton';
@@ -96,9 +96,7 @@ export default function ConsultaSentenciaPublicaPage() {
             <h1>{title}</h1>
             <p className={styles.heroCitation}>{data.cita.citaBreve}</p>
           </div>
-          <Link className={styles.backLink} href={backHref}>
-            <Button variant="secondary">Volver a resultados</Button>
-          </Link>
+          <ButtonLink className={styles.backLink} href={backHref} variant="secondary">Volver a resultados</ButtonLink>
         </div>
         <div className={styles.metaRow} aria-label="Datos principales del fallo">
           <span className={styles.metaBadge}>{data.sala ? (data.sala.toLowerCase().startsWith('sala') ? data.sala : `Sala ${data.sala}`) : 'Sin Sala informada'}</span>
@@ -230,12 +228,10 @@ export default function ConsultaSentenciaPublicaPage() {
             <dt>PDF</dt><dd>{pdfAvailable ? 'Disponible' : 'No disponible'}</dd>
           </dl>
           <div className={styles.relatedActions}>
-            <Link href={fullJudgmentHref}>
-              <Button>{pdfAvailable ? 'Abrir fallo completo' : 'Abrir detalle del fallo'}</Button>
-            </Link>
+            <ButtonLink href={fullJudgmentHref}>{pdfAvailable ? 'Abrir fallo completo' : 'Abrir detalle del fallo'}</ButtonLink>
             {!pdfAvailable ? <p className={styles.emptyNote}>Este fallo no tiene un PDF asociado.</p> : null}
             {pdfHref ? <a className={styles.pdfLink} href={pdfHref} target="_blank" rel="noreferrer">Abrir PDF</a> : null}
-            <Link href={backHref}><Button variant="secondary">Volver a la búsqueda</Button></Link>
+            <ButtonLink href={backHref} variant="secondary">Volver a la búsqueda</ButtonLink>
           </div>
         </aside>
       </div>

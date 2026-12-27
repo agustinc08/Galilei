@@ -1,6 +1,6 @@
 'use client';
 
-import { Link } from "@/lib/router-compat";
+import { ButtonLink } from '@/components/ui/ButtonLink';
 import { useEffect, useState } from 'react';
 import styles from '@/components/sentencias/sentencias.module.css';
 import { Button } from '@/components/ui/Button';
@@ -98,9 +98,7 @@ export default function FavoritosPage() {
                   <td>{formatActivityDate(favorito.createdAt)}</td>
                   <td>
                     <div className={styles.inlineActions}>
-                      <Link href={`/sentencias/${favorito.sentenciaId}`}>
-                        <Button variant="secondary">Abrir</Button>
-                      </Link>
+                      <ButtonLink href={`/sentencias/${favorito.sentenciaId}`} variant="secondary">Abrir</ButtonLink>
                       <AddToCollectionButton sentenciaId={favorito.sentenciaId} />
                       {favorito.sentencia.slugPublico ? (
                         <Button

@@ -1,5 +1,6 @@
 'use client';
 
+import { showResearchSelection } from '@/lib/research-navigation';
 import {
   createContext,
   useCallback,
@@ -112,8 +113,7 @@ export function EvolutionSelectionProvider({ children }: { children: React.React
 
   // Keep the selection for the research journey without covering a reader,
   // private documents, printouts, sign-in or administration.
-  const showTray = /^\/(consulta|colecciones|favoritos|comparar|evolucion)(?:\/|$)/u.test(pathname)
-    && !/\/(documento|imprimir|ficha)\/?$/u.test(pathname);
+  const showTray = showResearchSelection(pathname);
 
   const value = useMemo(() => ({ items, message, toggle, replace, clear }), [items, message, toggle, replace, clear]);
 

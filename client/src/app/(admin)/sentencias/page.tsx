@@ -1,11 +1,11 @@
 "use client";
 
+import { ButtonLink } from '@/components/ui/ButtonLink';
 import { Link } from "@/lib/router-compat";
 import { useEffect, useState } from "react";
 import { useSearchParams } from "@/lib/router-compat";
 import styles from "@/components/sentencias/sentencias.module.css";
 import { SentenciasFilters } from "@/components/sentencias/SentenciasFilters";
-import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { LoadingSpinner } from "@/components/ui/LoadingSpinner";
@@ -161,9 +161,7 @@ function SentenciasContent({ initialFilters }: { initialFilters: Filters }) {
         description="Buscá un fallo para revisar sus datos, publicación o archivo."
         actions={
           <div className={styles.inlineActions}>
-            <Link href="/sentencias/nueva">
-              <Button>+ Nuevo fallo</Button>
-            </Link>
+            <ButtonLink href="/sentencias/nueva">+ Nuevo fallo</ButtonLink>
           </div>
         }
       />
@@ -362,13 +360,9 @@ function SentenciasContent({ initialFilters }: { initialFilters: Filters }) {
                   </p>
                 ) : null}
                 <div className={styles.recordActions}>
-                  <Link href={`/sentencias/${sentencia.id}`}>
-                    <Button variant="secondary">Editar fallo</Button>
-                  </Link>
+                  <ButtonLink href={`/sentencias/${sentencia.id}`} variant="secondary">Editar fallo</ButtonLink>
                   {sentencia.tienePdf || sentencia._count?.archivosPdf ? (
-                    <Link href={`/sentencias/${sentencia.id}/documento`}>
-                      <Button variant="ghost">Ver documento</Button>
-                    </Link>
+                    <ButtonLink href={`/sentencias/${sentencia.id}/documento`} variant="ghost">Ver documento</ButtonLink>
                   ) : null}
                 </div>
               </article>

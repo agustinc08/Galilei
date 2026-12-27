@@ -1,6 +1,6 @@
 'use client';
 
-import { Link } from "@/lib/router-compat";
+import { ButtonLink } from '@/components/ui/ButtonLink';
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
@@ -126,9 +126,7 @@ export default function PerfilPage() {
         description="Tu identidad, el acceso asignado y la seguridad de la cuenta."
         actions={
           <>
-            <Link href="/galilei">
-              <Button variant="secondary">Volver a Galilei</Button>
-            </Link>
+            <ButtonLink href="/galilei" variant="secondary">Volver a Galilei</ButtonLink>
             <Button variant="secondary" onClick={logout}>
               Cerrar sesión
             </Button>

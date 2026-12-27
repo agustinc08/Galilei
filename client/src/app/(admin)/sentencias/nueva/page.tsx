@@ -1,5 +1,6 @@
 'use client';
 
+import { ButtonLink } from '@/components/ui/ButtonLink';
 import { useRef, useState } from 'react';
 import { Link } from "@/lib/router-compat";
 import { useRouter } from '@/lib/router-compat';
@@ -50,7 +51,7 @@ export default function NuevaSentenciaPage() {
       <PageHeader
         title="Nuevo fallo"
         description="Primero incorporá el PDF. Después completá los datos y guardalo como borrador."
-        actions={<Link href="/sentencias"><Button variant="secondary">Volver a gestión</Button></Link>}
+        actions={<ButtonLink href="/sentencias" variant="secondary">Volver a gestión</ButtonLink>}
       />
       <Card>
         <h2 style={{ marginTop: 0, color: '#173b5e', fontSize: 18 }}>Archivo del fallo</h2>

@@ -1,5 +1,6 @@
 'use client';
 
+import { ButtonLink } from '@/components/ui/ButtonLink';
 import { useState } from 'react';
 import { Link } from "@/lib/router-compat";
 import { usePathname, useSearchParams } from '@/lib/router-compat';
@@ -227,14 +228,10 @@ export function ConsultaResultadoCard({
       <aside className={styles.resultAside}>
         <div className={styles.primaryResultActions}>
           {detailHref ? (
-            <Link href={detailHref}>
-              <Button variant="secondary">{item.esFalloCorpus ? 'Ver fallo' : summaryCount > 1 ? `Ver ${summaryCount} sumarios` : 'Ver sumario'}</Button>
-            </Link>
+            <ButtonLink href={detailHref} variant="secondary">{item.esFalloCorpus ? 'Ver fallo' : summaryCount > 1 ? `Ver ${summaryCount} sumarios` : 'Ver sumario'}</ButtonLink>
           ) : null}
           {documentHref && hasPdf ? (
-            <Link href={documentHref} onClick={() => void trackEvento({ tipoEvento: 'view_documento', metadata: { origen: 'consulta', slug: publicIdentifier } }, { publicOnly: true })}>
-              <Button>Ver fallo</Button>
-            </Link>
+            <ButtonLink href={documentHref} onClick={() => void trackEvento({ tipoEvento: 'view_documento', metadata: { origen: 'consulta', slug: publicIdentifier } }, { publicOnly: true })}>Ver fallo</ButtonLink>
           ) : null}
           {pdfHref && hasPdf ? <a className={styles.pdfAction} href={pdfHref} target="_blank" rel="noreferrer">Abrir PDF</a> : null}
         </div>

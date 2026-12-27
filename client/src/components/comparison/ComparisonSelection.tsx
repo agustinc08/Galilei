@@ -8,7 +8,9 @@ import {
   useMemo,
   useState,
 } from 'react';
-import { Link, usePathname, useSearchParams } from '@/lib/router-compat';
+import { showResearchSelection } from '@/lib/research-navigation';
+import { ButtonLink } from '@/components/ui/ButtonLink';
+import { usePathname, useSearchParams } from '@/lib/router-compat';
 import { Button } from '@/components/ui/Button';
 import styles from './comparison-selection.module.css';
 
@@ -112,7 +114,7 @@ export function ComparisonSelectionProvider({ children }: { children: React.Reac
   return (
     <ComparisonSelectionContext.Provider value={value}>
       {children}
-      {items.length > 0 ? (
+      {showResearchSelection(pathname) && items.length > 0 ? (
         <aside className={styles.tray} aria-label="Fallos seleccionados para comparar">
           <div className={styles.trayItems}>
             <strong>Comparar fallos</strong>
@@ -127,11 +129,11 @@ export function ComparisonSelectionProvider({ children }: { children: React.Reac
           <div className={styles.trayActions}>
             {message ? <span className={styles.message} role="status">{message}</span> : null}
             <Button variant="ghost" onClick={clear}>Vaciar</Button>
-            <Link href={`/comparar?ids=${items.map((item) => encodeURIComponent(item.slug)).join(',')}`}>
-              <Button disabled={items.length < 2}>
-                Comparar
-              </Button>
-            </Link>
+            {items.length < 2 ? (
+              <Button disabled>Comparar</Button>
+            ) : (
+              <ButtonLink href={`/comparar?ids=${items.map((item) => encodeURIComponent(item.slug)).join(',')}`}>Comparar</ButtonLink>
+            )}
           </div>
         </aside>
       ) : null}

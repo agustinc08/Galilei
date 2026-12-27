@@ -1,5 +1,6 @@
 'use client';
 
+import { ButtonLink } from '@/components/ui/ButtonLink';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useParams, useRouter, useSearchParams } from '@/lib/router-compat';
 import { useAuth } from '@/hooks/use-auth';
@@ -327,7 +328,7 @@ export function EvolutionWorkspacePage() {
   return (
     <main className={styles.page}>
       <div className={styles.topActions}>
-        <Link href={savedId ? '/evolucion' : '/consulta'}><Button variant="ghost">{savedId ? 'Volver a evolución' : 'Volver a búsqueda'}</Button></Link>
+        <ButtonLink href={savedId ? '/evolucion' : '/consulta'} variant="ghost">{savedId ? 'Volver a evolución' : 'Volver a búsqueda'}</ButtonLink>
         {!savedId ? <Button variant="secondary" onClick={() => void copyPublicLink()} disabled={requestedSlugs.length < 2 || copyingLink}>{copyingLink ? 'Copiando…' : 'Copiar enlace público'}</Button> : null}
       </div>
       <PageHeader
@@ -381,7 +382,7 @@ export function EvolutionWorkspacePage() {
                 {savedTimelines.map((item) => (
                   <li key={item.id}>
                     <span><strong>{item.name}</strong><small>{item.itemCount ?? item.slugs?.length ?? 0} fallos · actualizado {formatActivityDate(item.updatedAt)}</small></span>
-                    <Link href={`/evolucion/guardada/${item.id}`}><Button variant="ghost">Abrir</Button></Link>
+                    <ButtonLink href={`/evolucion/guardada/${item.id}`} variant="ghost">Abrir</ButtonLink>
                   </li>
                 ))}
               </ul>
@@ -429,8 +430,8 @@ export function EvolutionWorkspacePage() {
                             {[judgment.numeroSentencia ? `Sentencia ${judgment.numeroSentencia}` : null, judgment.tipoFallo, judgment.expediente ? `Expte. ${judgment.expediente}` : null, `${judgment.sumarioCount} sumarios publicados`, `${judgment.verifiedCitesCount} citas verificadas · citado ${judgment.verifiedCitedByCount} vez/veces`].filter(Boolean).join(' · ')}
                           </p>
                           <div className={styles.eventActions}>
-                            <Link href={`/consulta/sentencia/${encodeURIComponent(judgment.slug)}`}><Button variant="secondary">Abrir fallo</Button></Link>
-                            {judgment.hasPdf ? <Link href={`/consulta/sentencia/${encodeURIComponent(judgment.slug)}/documento`}><Button variant="ghost">Ver PDF</Button></Link> : null}
+                            <ButtonLink href={`/consulta/sentencia/${encodeURIComponent(judgment.slug)}`} variant="secondary">Abrir fallo</ButtonLink>
+                            {judgment.hasPdf ? <ButtonLink href={`/consulta/sentencia/${encodeURIComponent(judgment.slug)}/documento`} variant="ghost">Ver PDF</ButtonLink> : null}
                             <Button variant="ghost" onClick={() => void copyCitation(judgment.cita)}>Copiar cita</Button>
                             <Button variant="ghost" aria-pressed={compareSlugs.includes(judgment.slug)} onClick={() => toggleCompare(judgment.slug)}>{compareSlugs.includes(judgment.slug) ? 'Quitar de comparación' : 'Seleccionar para comparar'}</Button>
                           {judgment.decisionDate && visibleJudgments[visibleJudgments.findIndex((item) => item.slug === judgment.slug) + 1]?.decisionDate ? (

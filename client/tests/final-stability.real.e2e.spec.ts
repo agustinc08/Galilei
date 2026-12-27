@@ -1005,7 +1005,17 @@ test.describe('connected case file', () => {
             await expect.soft(page.getByText('Sin archivos PDF disponibles en esta ficha.')).toHaveCount(0);
             await expect.soft(page.getByText('Resolucion-TEST.pdf')).toBeVisible();
           }
-          if (name === 'consulta-detalle') await expect.soft(page.getByText('Jurisprudencia · Ficha del fallo')).toBeVisible();
+          if (name === 'consulta-detalle') {
+            await expect.soft(page.getByText('Jurisprudencia · Ficha del fallo')).toBeVisible();
+            await page.getByRole('button',{name:'Agregar a comparación',exact:true}).click();
+            const tray = page.getByRole('complementary',{name:'Fallos seleccionados para comparar'});
+            await expect(tray.getByRole('button',{name:'Comparar',exact:true})).toBeDisabled();
+            await expect(tray.getByRole('link',{name:'Comparar',exact:true})).toHaveCount(0);
+          }
+          if (['consulta-ficha','consulta-documento','fallo-publico'].includes(name)) {
+            await expect.soft(page.getByRole('complementary',{name:'Fallos seleccionados para comparar'})).toHaveCount(0);
+            expect.soft(await page.evaluate(() => JSON.parse(sessionStorage.getItem('galilei.public-comparison-selection.v1') ?? '[]') as unknown[])).toHaveLength(1);
+          }
           if (name === 'corpus-detalle') {
             await expect.soft(page.getByText('La revisión no está disponible para este documento.')).toBeVisible();
           }

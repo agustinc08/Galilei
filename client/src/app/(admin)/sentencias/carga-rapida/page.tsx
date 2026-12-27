@@ -1,7 +1,7 @@
 'use client';
 
+import { ButtonLink } from '@/components/ui/ButtonLink';
 import { useMemo, useState } from 'react';
-import { Link } from "@/lib/router-compat";
 import styles from '@/components/sentencias/sentencias.module.css';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
@@ -330,8 +330,8 @@ export default function CargaRapidaPage() {
         description="Alta simple de sentencia y sumario, con catálogos y flujo corto para el equipo de Jurisprudencia."
         actions={
           <div className={styles.inlineActions}>
-            <Link href="/sentencias/nueva-completa"><Button variant="secondary">Carga completa</Button></Link>
-            <Link href={searchPath}><Button variant="secondary">{searchLabel}</Button></Link>
+            <ButtonLink href="/sentencias/nueva-completa" variant="secondary">Carga completa</ButtonLink>
+            <ButtonLink href={searchPath} variant="secondary">{searchLabel}</ButtonLink>
           </div>
         }
       />
@@ -356,9 +356,9 @@ export default function CargaRapidaPage() {
             <strong>Accesos de consulta</strong>
             <p>Use la carga rápida para altas simples. Para revisar o editar en profundidad, utilice el detalle de la sentencia.</p>
             <div className={styles.inlineActions}>
-              <Link href="/sentencias"><Button variant="secondary">Listado de sentencias</Button></Link>
-              <Link href="/sumarios"><Button variant="secondary">Listado de sumarios</Button></Link>
-              <Link href={searchPath}><Button variant="secondary">{searchLabel}</Button></Link>
+              <ButtonLink href="/sentencias" variant="secondary">Listado de sentencias</ButtonLink>
+              <ButtonLink href="/sumarios" variant="secondary">Listado de sumarios</ButtonLink>
+              <ButtonLink href={searchPath} variant="secondary">{searchLabel}</ButtonLink>
             </div>
           </div>
         </Card>
@@ -548,9 +548,7 @@ export default function CargaRapidaPage() {
                         <p>
                           <strong>Estado:</strong> {existingSentencia.publicado ? 'Publicada' : 'Interna'} | {existingSentencia.estadoCarga ?? 'BORRADOR'}
                         </p>
-                        <Link href={`/sentencias/${existingSentencia.id}`}>
-                          <Button variant="secondary">Abrir detalle completo</Button>
-                        </Link>
+                        <ButtonLink href={`/sentencias/${existingSentencia.id}`} variant="secondary">Abrir detalle completo</ButtonLink>
                       </>
                     )}
                   </div>

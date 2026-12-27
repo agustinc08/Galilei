@@ -1,5 +1,6 @@
 'use client';
 
+import { ButtonLink } from '@/components/ui/ButtonLink';
 import { Link } from "@/lib/router-compat";
 import { useCallback, useEffect, useState } from 'react';
 import styles from '@/components/sentencias/sentencias.module.css';
@@ -148,7 +149,7 @@ export default function DashboardPage() {
       </div>
 
       {corpus ? <Card>
-        <div className={styles.splitHeader}><strong>Documentos del repositorio</strong><Link href="/corpus"><Button variant="secondary">Ver documentos</Button></Link></div>
+        <div className={styles.splitHeader}><strong>Documentos del repositorio</strong><ButtonLink href="/corpus" variant="secondary">Ver documentos</ButtonLink></div>
         <div className={styles.summaryGrid}>
           <div className={styles.summaryItem}><span>Archivos físicos</span><strong>{corpus.physicalFiles.toLocaleString('es-AR')}</strong></div>
           <div className={styles.summaryItem}><span>Documentos almacenados</span><strong>{corpus.documents.toLocaleString('es-AR')}</strong></div>
@@ -168,9 +169,7 @@ export default function DashboardPage() {
         <Card>
           <div className={styles.splitHeader}>
             <strong>Alertas de calidad documental</strong>
-            <Link href="/estadisticas">
-              <Button variant="secondary">Abrir estadísticas</Button>
-            </Link>
+            <ButtonLink href="/estadisticas" variant="secondary">Abrir estadísticas</ButtonLink>
           </div>
           <div className={styles.summaryGrid}>
             <div className={styles.summaryItem}><span>Fallos sin resumen</span><strong>{calidad.sentenciasSinResumen.toLocaleString('es-AR')}</strong></div>
@@ -190,9 +189,7 @@ export default function DashboardPage() {
         <Card>
           <div className={styles.splitHeader}>
             <strong>Fallos más consultados</strong>
-            <Link href="/estadisticas">
-              <Button variant="secondary">Ver uso completo</Button>
-            </Link>
+            <ButtonLink href="/estadisticas" variant="secondary">Ver uso completo</ButtonLink>
           </div>
           <div className={styles.listGrid}>
             {masVistas.slice(0, 4).map((item) => (
@@ -215,9 +212,7 @@ export default function DashboardPage() {
         <Card>
           <div className={styles.splitHeader}>
             <strong>Últimas sentencias cargadas</strong>
-            <Link href="/sentencias">
-              <Button variant="secondary">Ir al listado</Button>
-            </Link>
+            <ButtonLink href="/sentencias" variant="secondary">Ir al listado</ButtonLink>
           </div>
           <div className={styles.listGrid}>
             {ultimas.map((sentencia) => (

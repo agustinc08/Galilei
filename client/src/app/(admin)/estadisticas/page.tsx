@@ -1,7 +1,7 @@
 'use client';
 
+import { ButtonLink } from '@/components/ui/ButtonLink';
 import { useEffect, useMemo, useState } from 'react';
-import { Link } from "@/lib/router-compat";
 import type { Dispatch, ReactNode, SetStateAction } from 'react';
 import styles from '@/components/sentencias/sentencias.module.css';
 import { Button } from '@/components/ui/Button';
@@ -375,9 +375,7 @@ export default function EstadisticasPage() {
         title="Estadísticas"
         description="Contenido, calidad documental y uso del sistema."
         actions={
-          <Link href="/dashboard">
-            <Button variant="secondary">Volver</Button>
-          </Link>
+          <ButtonLink href="/dashboard" variant="secondary">Volver</ButtonLink>
         }
       />
 

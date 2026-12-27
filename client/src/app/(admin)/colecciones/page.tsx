@@ -1,5 +1,6 @@
 'use client';
 
+import { ButtonLink } from '@/components/ui/ButtonLink';
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from '@/lib/router-compat';
 import { api } from '@/lib/api';
@@ -96,7 +97,7 @@ export default function ResearchCollectionsPage() {
               <h2><Link href={`/colecciones/${collection.id}`}>{collection.nombre}</Link></h2>
               <p>{collection.itemCount} {collection.itemCount === 1 ? 'fallo' : 'fallos'}</p>
               <p>Actualizada {new Date(collection.updatedAt).toLocaleDateString('es-AR')}</p>
-              <Link href={`/colecciones/${collection.id}`}><Button variant="secondary">Abrir colección</Button></Link>
+              <ButtonLink href={`/colecciones/${collection.id}`} variant="secondary">Abrir colección</ButtonLink>
             </article>
           ))}
         </div>

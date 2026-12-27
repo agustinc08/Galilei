@@ -1,8 +1,7 @@
 'use client';
 
-import { Link } from "@/lib/router-compat";
+import { ButtonLink } from '@/components/ui/ButtonLink';
 import styles from '@/components/sentencias/sentencias.module.css';
-import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { Table } from '@/components/ui/Table';
@@ -97,21 +96,15 @@ export function BusquedaResultados({ data, internal = false, query, returnTo }: 
                 </td>
                 <td>
                   <div className={styles.inlineActions}>
-                    <Link href={internalResultHref(`/sentencias/${item.sentencia.id}`, undefined, returnTo)}>
-                      <Button variant="secondary">Abrir</Button>
-                    </Link>
-                    <Link
-                      href={internalResultHref(`/sentencias/${item.sentencia.id}/documento`, query, returnTo)}
+                    <ButtonLink href={internalResultHref(`/sentencias/${item.sentencia.id}`, undefined, returnTo)} variant="secondary">Abrir</ButtonLink>
+                    <ButtonLink href={internalResultHref(`/sentencias/${item.sentencia.id}/documento`, query, returnTo)}
                       onClick={() =>
                         void trackEvento({
                           tipoEvento: 'view_documento',
                           sentenciaId: item.sentencia.id,
                           metadata: { origen: 'busqueda-avanzada' },
                         })
-                      }
-                    >
-                      <Button variant="secondary">Ver documento</Button>
-                    </Link>
+                      } variant="secondary">Ver documento</ButtonLink>
                     <CopySentenceCitationButton sentenciaId={item.sentencia.id} />
                   </div>
                 </td>
@@ -152,18 +145,12 @@ export function BusquedaResultados({ data, internal = false, query, returnTo }: 
           ) : null}
           <div className={styles.inlineActions}>
             {item.sentencia.slugPublico ? (
-              <Link href={`/consulta/sentencia/${item.sentencia.slugPublico}`}>
-                <Button variant="secondary">Ver detalle</Button>
-              </Link>
+              <ButtonLink href={`/consulta/sentencia/${item.sentencia.slugPublico}`} variant="secondary">Ver detalle</ButtonLink>
             ) : null}
             {item.sentencia.slugPublico ? (
-              <Link
-                href={`/consulta/sentencia/${item.sentencia.slugPublico}/documento${
+              <ButtonLink href={`/consulta/sentencia/${item.sentencia.slugPublico}/documento${
                   query ? `?q=${encodeURIComponent(query)}` : ''
-                }`}
-              >
-                <Button variant="secondary">Ver documento</Button>
-              </Link>
+                }`} variant="secondary">Ver documento</ButtonLink>
             ) : null}
             <CopySentenceCitationButton sentenciaId={item.sentencia.id} />
           </div>

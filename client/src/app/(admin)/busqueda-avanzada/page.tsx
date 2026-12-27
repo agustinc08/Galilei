@@ -1,5 +1,6 @@
 'use client';
 
+import { ButtonLink } from '@/components/ui/ButtonLink';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import styles from '@/components/sentencias/sentencias.module.css';
 import { BusquedaJurisprudenciaForm } from '@/components/busqueda/BusquedaJurisprudenciaForm';
@@ -19,7 +20,6 @@ import { highlightSearchSnippet } from '@/lib/search-snippet-highlight';
 import { useAuth } from '@/hooks/use-auth';
 import { canAccessAdvancedJurisprudenceSearch } from '@/lib/jurisprudence-search-access';
 import { Link, useSearchParams } from '@/lib/router-compat';
-import { Button } from '@/components/ui/Button';
 import { safeContextualReturnTarget } from '@/lib/contextual-navigation';
 import type { PaginatedResponse } from '@/types/common';
 import type { BusquedaAvanzadaFilters, BusquedaResultado, FederatedSearchPage } from '@/types/busqueda';
@@ -189,9 +189,7 @@ export default function BusquedaAvanzadaPage() {
         title="Búsqueda avanzada"
         description="Consulta de jurisprudencia con filtros avanzados para el equipo de Jurisprudencia."
         actions={contextualReturn ? (
-          <Link href={contextualReturn.href}>
-            <Button variant="ghost">← {contextualReturn.label}</Button>
-          </Link>
+          <ButtonLink href={contextualReturn.href} variant="ghost">← {contextualReturn.label}</ButtonLink>
         ) : null}
       />
 

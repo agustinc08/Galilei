@@ -91,7 +91,7 @@ test('Galilei keeps role-aware destinations visible across authenticated routes'
       'href',
       /^\/busqueda\/sentencia\/(?!undefined(?:\?|$))[^/?]+(?:\?.*)?$/u,
     );
-    await realResult.getByRole('button', { name: /^(?:Ver sumario|Ver \d+ sumarios|Ver fallo)$/u }).first().click();
+    await realResult.getByRole('link', { name: /^(?:Ver sumario|Ver \d+ sumarios|Ver fallo)$/u }).first().click();
     await expect(page).toHaveURL(/\/busqueda\/sentencia\/[^/?]+/u);
     await expect(navigation.getByRole('link', { name: /Jurisprudencia/u })).toBeVisible();
     await page.getByRole('link', { name: 'Volver a resultados', exact: true }).click();
