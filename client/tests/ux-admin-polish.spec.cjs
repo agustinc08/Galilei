@@ -163,6 +163,9 @@ test('audit detail failure leaves the list usable and retries only the detail @p
   await page.getByRole('button', { name: 'Ver detalle del registro 17' }).click();
   const drawer = page.getByRole('dialog', { name: 'Detalle de auditoría' });
   await expect(drawer.getByRole('alert')).toContainText('No pudimos cargar el detalle');
+  await expect(drawer.getByRole('button', { name: 'Cerrar', exact: true })).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(drawer.getByRole('button', { name: 'Reintentar' })).toBeFocused();
   await expect(drawer.getByText('Cargando detalle…')).toHaveCount(0);
   await expect(page.getByText('Actualizó metadatos')).toBeVisible();
   expect(listRequests).toBe(1);
@@ -176,6 +179,7 @@ test('audit detail failure leaves the list usable and retries only the detail @p
   expect(listRequests).toBe(1);
   expect(detailRequests).toBe(2);
   await drawer.getByRole('button', { name: 'Cerrar' }).click();
+  await expect(page.getByRole('button', { name: 'Ver detalle del registro 17' })).toBeFocused();
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(page.getByText('Actualizó metadatos')).toBeVisible();
 });

@@ -793,6 +793,21 @@ function reviewSections(width: number, height: number) {
         await page.waitForLoadState('networkidle');
         const target = route === 'documentos' ? 'corpus' : route === 'jurisprudencia' ? 'busqueda' : route;
         expect.soft(new URL(page.url()).pathname, route).toBe('/' + target);
+        if (route === 'admin/logs') {
+          const row = page.getByRole('button', { name: /^Ver detalle del registro / }).first();
+          await row.focus();
+          await page.keyboard.press('Enter');
+          const detail = page.getByRole('dialog', { name: 'Detalle de auditoría' });
+          const close = detail.getByRole('button', { name: 'Cerrar', exact: true });
+          await expect(close).toBeFocused();
+          await expect(close).toBeInViewport();
+          await expect(detail.locator('summary')).toBeVisible();
+          await page.keyboard.press('Tab');
+          await expect(detail.locator('summary')).toBeFocused();
+          await page.keyboard.press('Escape');
+          await expect(detail).toHaveCount(0);
+          await expect(row).toBeFocused();
+        }
         if (route === 'comparar') {
           await expect(page.getByText('No se pudo completar la comparación')).toHaveCount(0);
           await expect(page.getByText('Seleccioná fallos públicos')).toBeVisible();

@@ -108,6 +108,12 @@ export default function AdminLogsPage() {
   const [filtersExpanded, setFiltersExpanded] = useState(false);
   const listRequest = useRef(0);
   const detailRequest = useRef(0);
+  const detailDialog = useRef<HTMLDialogElement>(null);
+
+  useEffect(() => {
+    const dialog = detailDialog.current;
+    if (selectedId !== null && dialog && !dialog.open) dialog.showModal();
+  }, [selectedId]);
 
   const loadList = useCallback(async (nextFilters: LogsFilters) => {
     const request = ++listRequest.current;
@@ -140,6 +146,7 @@ export default function AdminLogsPage() {
   }, []);
 
   const closeDetail = () => {
+    detailDialog.current?.close();
     detailRequest.current += 1;
     setSelectedId(null);
     setSelected(null);
@@ -242,9 +249,16 @@ export default function AdminLogsPage() {
                 onPageSizeChange={(pageSize) => { const next = { ...filters, page: 1, pageSize }; setFilters(next); void loadList(next); }} />
             </Card>}
 
-      {selectedId !== null ? <>
-        <button type="button" className={styles.drawerBackdrop} aria-label="Cerrar detalle" onClick={closeDetail} />
-        <section className={styles.detailDrawer} role="dialog" aria-modal="true" aria-labelledby="audit-detail-title">
+      {selectedId !== null ? <dialog
+        ref={detailDialog}
+        className={styles.detailDialog}
+        aria-labelledby="audit-detail-title"
+        onCancel={(event) => {
+          event.preventDefault();
+          closeDetail();
+        }}
+      >
+        <section className={styles.detailDrawer}>
           <header className={styles.detailHeader}>
             <div><p className={styles.eyebrow}>REGISTRO #{selectedId}</p><h2 id="audit-detail-title">Detalle de auditoría</h2></div>
             <Button variant="secondary" onClick={closeDetail}>Cerrar</Button>
@@ -273,7 +287,8 @@ export default function AdminLogsPage() {
                 </details>
               </div> : null}
         </section>
-      </> : null}
+        <button type="button" tabIndex={-1} className={styles.drawerBackdrop} aria-label="Cerrar detalle" onClick={closeDetail} />
+      </dialog> : null}
     </div>
   );
 }
