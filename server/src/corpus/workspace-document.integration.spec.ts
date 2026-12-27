@@ -794,7 +794,33 @@ describe('Sprint 15 private workspace PostgreSQL isolation', () => {
         prisma,
         new LocalPdfOcrProcessor(),
       );
-      await expect(worker.processNextForTest(queuedJob.id)).resolves.toBe(true);
+      // Complete the real job on a second connection after the first page read,
+      // before the workspace projects the job state into that same response.
+      const pageReader = new CorpusDocumentAccessService(prisma);
+      const interleaved = jest
+        .spyOn(access, 'metadata')
+        .mockImplementationOnce(async (...args) => {
+          const initial = await pageReader.metadata(...args);
+          await expect(worker.processNextForTest(queuedJob.id)).resolves.toBe(
+            true,
+          );
+          return initial;
+        });
+      try {
+        const during = await service.metadata(
+          workspaceA.id,
+          scannedDocumentId,
+          viewer,
+          1,
+        );
+        expect(interleaved).toHaveBeenCalledTimes(1);
+        expect(during.workspaceOcr.state).toBe('PENDING');
+        expect(during.selectedPage?.text ?? '').not.toContain(
+          'OCRTESTTOKENXYZ',
+        );
+      } finally {
+        interleaved.mockRestore();
+      }
       const completedJob = await prisma.workspaceOcrJob.findUniqueOrThrow({
         where: { id: queuedJob.id },
         select: { status: true, attemptCount: true, provenance: true },

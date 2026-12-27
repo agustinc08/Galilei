@@ -3375,15 +3375,31 @@ export class WorkspaceDocumentService {
     user: AuthenticatedUser,
     page?: number,
   ) {
-    const membership = await this.requireMembership(workspaceId, user);
+    // A worker may commit between reading the page and reading its job.
+    // Authorize and project one PostgreSQL snapshot, including the OCR revision.
+    return this.prisma.$transaction(
+      (db) => this.metadataSnapshot(db, workspaceId, id, user, page),
+      { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
+    );
+  }
+
+  private async metadataSnapshot(
+    db: Prisma.TransactionClient,
+    workspaceId: string,
+    id: string,
+    user: AuthenticatedUser,
+    page?: number,
+  ) {
+    const membership = await this.requireMembership(workspaceId, user, db);
     const metadata = await this.documents.metadata(
       id,
       'RESTRICTED',
       page,
       workspaceId,
       user.id,
+      db,
     );
-    const document = await this.prisma.corpusDocument.findFirst({
+    const document = await db.corpusDocument.findFirst({
       where: {
         id,
         workspaceDocuments: {
@@ -3439,7 +3455,7 @@ export class WorkspaceDocumentService {
         ? document.latestExtraction
         : null;
     const job = latestExtraction
-      ? await this.prisma.workspaceOcrJob.findFirst({
+      ? await db.workspaceOcrJob.findFirst({
           where: {
             workspaceId,
             documentId: id,
@@ -3464,7 +3480,7 @@ export class WorkspaceDocumentService {
     });
     const completedPages =
       job?.status === 'COMPLETE'
-        ? await this.prisma.workspaceOcrPage.findMany({
+        ? await db.workspaceOcrPage.findMany({
             where: {
               workspaceId,
               documentId: id,

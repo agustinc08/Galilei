@@ -54,6 +54,7 @@ export class CorpusDocumentAccessService {
     pageNumber?: number,
     workspaceId?: string,
     userId?: number,
+    db: Prisma.TransactionClient = this.prisma,
   ) {
     const includePanel =
       !workspaceId &&
@@ -66,13 +67,14 @@ export class CorpusDocumentAccessService {
       workspaceId,
       userId,
       includePanel,
+      db,
     );
     const latestFile = document.files[0];
     const latestExtraction = document.latestExtraction;
     const provenance = document.ingestions[0];
     const page =
       pageNumber && latestExtraction
-        ? await this.prisma.corpusDocumentPage.findFirst({
+        ? await db.corpusDocumentPage.findFirst({
             where: { extractionId: latestExtraction.id, pageNumber },
             select: {
               pageNumber: true,
@@ -85,7 +87,7 @@ export class CorpusDocumentAccessService {
         : null;
     const workspacePage =
       workspaceId && pageNumber && latestFile && latestExtraction
-        ? await this.prisma.workspaceOcrPage.findFirst({
+        ? await db.workspaceOcrPage.findFirst({
             where: {
               workspaceId,
               documentId,
@@ -802,6 +804,7 @@ export class CorpusDocumentAccessService {
     workspaceId?: string,
     userId?: number,
     includePanel = false,
+    db: Prisma.TransactionClient = this.prisma,
   ) {
     const allowed =
       visibility === 'ADMIN'
@@ -820,7 +823,7 @@ export class CorpusDocumentAccessService {
     if (workspaceId) {
       if (
         !Number.isSafeInteger(userId) ||
-        !(await canReadWorkspaceDocument(this.prisma, documentId, {
+        !(await canReadWorkspaceDocument(db, documentId, {
           kind: 'WORKSPACE',
           workspaceId,
           userId: userId as number,
@@ -830,7 +833,7 @@ export class CorpusDocumentAccessService {
     } else if (userId) {
       if (
         !Number.isSafeInteger(userId) ||
-        !(await canReadWorkspaceDocument(this.prisma, documentId, {
+        !(await canReadWorkspaceDocument(db, documentId, {
           kind: 'PERSONAL',
           userId,
         }))
@@ -874,7 +877,7 @@ export class CorpusDocumentAccessService {
     const accessFilter = workspaceId
       ? { AND: [scopeFilter, statusFilter] }
       : { ...scopeFilter, ...statusFilter };
-    const document = await this.prisma.corpusDocument.findFirst({
+    const document = await db.corpusDocument.findFirst({
       where: {
         id: documentId,
         ...accessFilter,
@@ -915,7 +918,7 @@ export class CorpusDocumentAccessService {
     });
     if (!document) throw new NotFoundException('Documento no encontrado.');
     if (workspaceId && document.documentScope === 'GENERAL') {
-      const links = await this.prisma.corpusDocumentLink.findMany({
+      const links = await db.corpusDocumentLink.findMany({
         where: {
           documentId,
           targetDomain: 'JURISPRUDENCIA',
@@ -928,7 +931,7 @@ export class CorpusDocumentAccessService {
         .map(({ targetId }) => Number(targetId))
         .filter((id) => Number.isSafeInteger(id) && id > 0);
       const publishedSentence = sentenceIds.length
-        ? await this.prisma.sentencia.findFirst({
+        ? await db.sentencia.findFirst({
             where: {
               id: { in: sentenceIds },
               publicado: true,
