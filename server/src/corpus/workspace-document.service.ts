@@ -1,3 +1,4 @@
+import type { SourceIngestCommit } from './source-scan-lease';
 import {
   canReviewWorkspaceOcr,
   approveWorkspaceOcr,
@@ -2753,6 +2754,7 @@ export class WorkspaceDocumentService {
       size: number;
     },
     replaceDocumentId?: string,
+    commit?: SourceIngestCommit,
   ) {
     return this.ingestOne(
       workspaceId,
@@ -2760,6 +2762,9 @@ export class WorkspaceDocumentService {
       file,
       undefined,
       replaceDocumentId,
+      false,
+      undefined,
+      commit,
     );
   }
 
@@ -3800,6 +3805,7 @@ export class WorkspaceDocumentService {
     replaceDocumentId?: string,
     personalFolderUpload = false,
     folderImportId?: string,
+    sourceCommit?: SourceIngestCommit,
   ) {
     const name = path.basename(file.originalname).replace(/[\r\n]/gu, '_');
     if (Array.from(name).length > 255) {
@@ -3861,6 +3867,7 @@ export class WorkspaceDocumentService {
       extractionProvenance: extractionProvenance(extraction),
     } as Prisma.InputJsonObject;
     const document = await this.prisma.$transaction(async (tx) => {
+      await sourceCommit?.lock(tx);
       const scopeKey = workspaceId
         ? `workspace:${workspaceId}`
         : `personal:${userId}`;
@@ -3896,7 +3903,8 @@ export class WorkspaceDocumentService {
           document: { select: { status: true, title: true } },
         },
       });
-      if (existing)
+      if (existing) {
+        await sourceCommit?.link(tx, existing.documentId);
         return {
           id: existing.documentId,
           status: existing.document.status,
@@ -3905,6 +3913,7 @@ export class WorkspaceDocumentService {
           duplicate: true,
           nameCollision: false,
         };
+      }
 
       const nameCollision = Boolean(
         await tx.workspaceDocument.findFirst({
@@ -4113,6 +4122,7 @@ export class WorkspaceDocumentService {
           },
         },
       });
+      await sourceCommit?.link(tx, doc.id);
       return {
         id: doc.id,
         status: finalStatus,

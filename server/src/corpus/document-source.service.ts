@@ -1,10 +1,21 @@
 import {
+  claimScan,
+  renewScan,
+  recoverableScans,
+  scanWrite,
+  lockScan,
+  ScanLeaseLost,
+  SCAN_RENEW_MS,
+  type ScanLease,
+} from './source-scan-lease';
+import {
   BadRequestException,
   ConflictException,
   Injectable,
   Logger,
   NotFoundException,
   OnModuleInit,
+  OnModuleDestroy,
 } from '@nestjs/common';
 import {
   DocumentSourceStatus,
@@ -12,7 +23,7 @@ import {
   SourceScanRunStatus,
   WorkspaceRole,
 } from '../generated/prisma/client';
-import type { SourceScanRun } from '../generated/prisma/client';
+import type { SourceScanRun, Prisma } from '../generated/prisma/client';
 import { createHash } from 'node:crypto';
 import { readFile, stat } from 'node:fs/promises';
 import type { AuthenticatedUser } from '../auth/types/authenticated-user.type';
@@ -74,7 +85,7 @@ type PendingIngest = {
 };
 
 @Injectable()
-export class DocumentSourceService implements OnModuleInit {
+export class DocumentSourceService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(DocumentSourceService.name);
   private readonly startingSources = new Set<string>();
 
@@ -84,9 +95,49 @@ export class DocumentSourceService implements OnModuleInit {
     private readonly scanner: DocumentSourceScanner,
   ) {}
 
+  private recoveryTimer?: NodeJS.Timeout;
+  private closing = false;
+  private recovering = false;
   async onModuleInit() {
+    await this.retireLegacyRuns();
+    await this.recoverScans();
+    this.recoveryTimer = setInterval(
+      () =>
+        void this.recoverScans().catch(() =>
+          this.logger.warn('SOURCE_SCAN_RECOVERY_REQUIRED'),
+        ),
+      SCAN_RENEW_MS,
+    );
+    this.recoveryTimer.unref();
+  }
+
+  onModuleDestroy() {
+    this.closing = true;
+    clearInterval(this.recoveryTimer);
+  }
+
+  async recoverScans() {
+    if (this.closing || this.recovering) return;
+    this.recovering = true;
+    try {
+      const jobs = await recoverableScans(this.prisma);
+      for (const job of jobs)
+        void this.executeScan(
+          job.runId,
+          job.sourceId,
+          job.workspaceId,
+          job.requestedById,
+        );
+    } finally {
+      this.recovering = false;
+    }
+  }
+
+  // Pre-migration rows did not record an actor. Never infer credentials.
+  private async retireLegacyRuns() {
     const stale = await this.prisma.sourceScanRun.findMany({
       where: {
+        requestedById: null,
         status: {
           in: [SourceScanRunStatus.QUEUED, SourceScanRunStatus.RUNNING],
         },
@@ -99,6 +150,7 @@ export class DocumentSourceService implements OnModuleInit {
       const interrupted = await tx.sourceScanRun.updateManyAndReturn({
         where: {
           id: { in: stale.map((run) => run.id) },
+          requestedById: null,
           status: {
             in: [SourceScanRunStatus.QUEUED, SourceScanRunStatus.RUNNING],
           },
@@ -246,9 +298,26 @@ export class DocumentSourceService implements OnModuleInit {
     }
     if (!Object.keys(data).length)
       throw new BadRequestException('No hay cambios para guardar.');
-    const updated = await this.prisma.documentSource.update({
-      where: { id: sourceId },
-      data,
+    const updated = await this.prisma.$transaction(async (tx) => {
+      if (data.enabled === false || data.path !== undefined) {
+        await tx.sourceScanRun.updateMany({
+          where: {
+            activeLockSourceId: sourceId,
+            status: { in: ['QUEUED', 'RUNNING'] },
+          },
+          data: {
+            status: 'FAILED',
+            activeLockSourceId: null,
+            leaseToken: null,
+            leaseExpiresAt: null,
+            completedAt: new Date(),
+            scanComplete: false,
+            errorMessage:
+              'Escaneo cancelado por cambio de configuración de la fuente.',
+          },
+        });
+      }
+      return tx.documentSource.update({ where: { id: sourceId }, data });
     });
     await this.audit(
       user.id,
@@ -339,7 +408,11 @@ export class DocumentSourceService implements OnModuleInit {
       try {
         run = await this.prisma.$transaction(async (tx) => {
           const queued = await tx.sourceScanRun.create({
-            data: { sourceId, activeLockSourceId: sourceId },
+            data: {
+              sourceId,
+              activeLockSourceId: sourceId,
+              requestedById: user.id,
+            },
           });
           await tx.documentSource.update({
             where: { id: sourceId },
@@ -381,6 +454,43 @@ export class DocumentSourceService implements OnModuleInit {
     workspaceId: string,
     requestedById: number,
   ) {
+    if (this.closing) return;
+    let lease: ScanLease | null;
+    try {
+      lease = await claimScan(this.prisma, {
+        runId,
+        sourceId,
+        workspaceId,
+        requestedById,
+      });
+    } catch {
+      this.logger.warn('SOURCE_SCAN_RECOVERY_REQUIRED');
+      return;
+    }
+    if (!lease) return;
+    const owner = lease;
+    let lost = false,
+      renewing = false;
+    const tick = async () => {
+      if (this.closing || lost || renewing) return;
+      renewing = true;
+      try {
+        if (!(await renewScan(this.prisma, owner))) lost = true;
+      } catch {
+        this.logger.warn('SOURCE_SCAN_HEARTBEAT_FAILED');
+      } finally {
+        renewing = false;
+      }
+    };
+    const timer = setInterval(() => void tick(), SCAN_RENEW_MS);
+    timer.unref();
+    const check = () => {
+      if (lost || this.closing) throw new ScanLeaseLost();
+    };
+    const write = <T>(fn: (tx: Prisma.TransactionClient) => Promise<T>) => {
+      check();
+      return scanWrite(this.prisma, owner, fn);
+    };
     const started = Date.now();
     const counters: RunCounters = {
       filesSeen: 0,
@@ -408,6 +518,7 @@ export class DocumentSourceService implements OnModuleInit {
     const hashed: PendingIngest[] = [];
     const unchangedIds: string[] = [];
     try {
+      if (owner.attempt > 3) throw new Error('SOURCE_ATTEMPT_LIMIT');
       const source = await this.prisma.documentSource.findUnique({
         where: { id: sourceId },
         select: {
@@ -420,11 +531,7 @@ export class DocumentSourceService implements OnModuleInit {
       if (!source || source.workspaceId !== workspaceId || !source.enabled)
         throw new Error('SOURCE_UNAVAILABLE');
       const root = this.scanner.validateNetworkPath(source.path);
-      await this.prisma.$transaction(async (tx) => {
-        await tx.sourceScanRun.update({
-          where: { id: runId, activeLockSourceId: sourceId },
-          data: { status: SourceScanRunStatus.RUNNING, startedAt: new Date() },
-        });
+      await write(async (tx) => {
         await tx.documentSource.update({
           where: { id: sourceId },
           data: { status: DocumentSourceStatus.UNKNOWN, lastError: null },
@@ -443,6 +550,7 @@ export class DocumentSourceService implements OnModuleInit {
           issues.push(issue);
           scanComplete = false;
         })) {
+          check();
           snapshots.push(snapshot);
           seenPaths.add(snapshot.normalizedPath);
           counters.filesSeen += 1;
@@ -453,24 +561,29 @@ export class DocumentSourceService implements OnModuleInit {
         fatalMessage = safeErrorMessage(error);
       }
       counters.enumerationMs = Date.now() - enumerationStarted;
-      await this.prisma.sourceScanRun.update({
-        where: { id: runId, activeLockSourceId: sourceId },
-        data: {
-          filesSeen: counters.filesSeen,
-          bytesSeen: counters.bytesSeen,
-          enumerationMs: counters.enumerationMs,
-        },
-      });
+      await write((tx) =>
+        tx.sourceScanRun.update({
+          where: { id: runId, activeLockSourceId: sourceId },
+          data: {
+            filesSeen: counters.filesSeen,
+            bytesSeen: counters.bytesSeen,
+            enumerationMs: counters.enumerationMs,
+          },
+        }),
+      );
 
       const compareStarted = Date.now();
       for (const snapshot of snapshots) {
+        check();
         const prior = byPath.get(snapshot.normalizedPath);
         if (!SUPPORTED_EXTENSIONS.has(snapshot.extension)) {
           counters.unsupportedCount += 1;
-          await this.persistSnapshot(sourceId, snapshot, {
-            status: SourceFileStatus.UNSUPPORTED,
-            lastError: 'Formato no soportado en esta versión.',
-          });
+          await write((tx) =>
+            this.persistSnapshot(tx, sourceId, snapshot, {
+              status: SourceFileStatus.UNSUPPORTED,
+              lastError: 'Formato no soportado en esta versión.',
+            }),
+          );
           continue;
         }
         const metadataMatches = Boolean(
@@ -494,10 +607,12 @@ export class DocumentSourceService implements OnModuleInit {
           counters.hashMs += Date.now() - hashStarted;
           counters.hashCount += 1;
           counters.errorCount += 1;
-          await this.persistSnapshot(sourceId, snapshot, {
-            status: SourceFileStatus.ERROR,
-            lastError: safeErrorMessage(error),
-          });
+          await write((tx) =>
+            this.persistSnapshot(tx, sourceId, snapshot, {
+              status: SourceFileStatus.ERROR,
+              lastError: safeErrorMessage(error),
+            }),
+          );
           continue;
         }
         counters.hashMs += Date.now() - hashStarted;
@@ -505,12 +620,14 @@ export class DocumentSourceService implements OnModuleInit {
         if (prior?.sha256 === sha256 && prior.documentId) {
           counters.unchangedCount += 1;
           counters.metadataOnlyCount += 1;
-          await this.persistSnapshot(sourceId, snapshot, {
-            status: SourceFileStatus.UNCHANGED,
-            sha256,
-            documentId: prior.documentId,
-            lastError: null,
-          });
+          await write((tx) =>
+            this.persistSnapshot(tx, sourceId, snapshot, {
+              status: SourceFileStatus.UNCHANGED,
+              sha256,
+              documentId: prior.documentId,
+              lastError: null,
+            }),
+          );
           continue;
         }
         hashed.push({
@@ -522,30 +639,34 @@ export class DocumentSourceService implements OnModuleInit {
       }
       counters.metadataComparisonMs = Date.now() - compareStarted;
       for (let offset = 0; offset < unchangedIds.length; offset += 1000) {
-        await this.prisma.sourceFile.updateMany({
-          where: { id: { in: unchangedIds.slice(offset, offset + 1000) } },
-          data: {
-            status: SourceFileStatus.UNCHANGED,
-            lastSeenAt: new Date(),
-            lastError: null,
-          },
-        });
+        await write((tx) =>
+          tx.sourceFile.updateMany({
+            where: { id: { in: unchangedIds.slice(offset, offset + 1000) } },
+            data: {
+              status: SourceFileStatus.UNCHANGED,
+              lastSeenAt: new Date(),
+              lastError: null,
+            },
+          }),
+        );
       }
-      await this.prisma.sourceScanRun.update({
-        where: { id: runId, activeLockSourceId: sourceId },
-        data: {
-          filesSeen: counters.filesSeen,
-          bytesSeen: counters.bytesSeen,
-          hashCount: counters.hashCount,
-          hashMs: counters.hashMs,
-          enumerationMs: counters.enumerationMs,
-          metadataComparisonMs: counters.metadataComparisonMs,
-          unchangedCount: counters.unchangedCount,
-          metadataOnlyCount: counters.metadataOnlyCount,
-          unsupportedCount: counters.unsupportedCount,
-          errorCount: counters.errorCount,
-        },
-      });
+      await write((tx) =>
+        tx.sourceScanRun.update({
+          where: { id: runId, activeLockSourceId: sourceId },
+          data: {
+            filesSeen: counters.filesSeen,
+            bytesSeen: counters.bytesSeen,
+            hashCount: counters.hashCount,
+            hashMs: counters.hashMs,
+            enumerationMs: counters.enumerationMs,
+            metadataComparisonMs: counters.metadataComparisonMs,
+            unchangedCount: counters.unchangedCount,
+            metadataOnlyCount: counters.metadataOnlyCount,
+            unsupportedCount: counters.unsupportedCount,
+            errorCount: counters.errorCount,
+          },
+        }),
+      );
 
       const renameCandidates = detectUnambiguousRenames(
         hashed,
@@ -555,20 +676,22 @@ export class DocumentSourceService implements OnModuleInit {
       const renamedIds = new Set<string>();
       for (const candidate of renameCandidates) {
         const { prior, pending } = candidate;
-        await this.prisma.sourceFile.update({
-          where: { id: prior.id },
-          data: {
-            relativePath: pending.snapshot.relativePath,
-            normalizedPath: pending.snapshot.normalizedPath,
-            fileName: pending.snapshot.fileName,
-            extension: pending.snapshot.extension,
-            sizeBytes: BigInt(pending.snapshot.sizeBytes),
-            modifiedAt: pending.snapshot.modifiedAt,
-            lastSeenAt: new Date(),
-            status: SourceFileStatus.INDEXED,
-            lastError: null,
-          },
-        });
+        await write((tx) =>
+          tx.sourceFile.update({
+            where: { id: prior.id },
+            data: {
+              relativePath: pending.snapshot.relativePath,
+              normalizedPath: pending.snapshot.normalizedPath,
+              fileName: pending.snapshot.fileName,
+              extension: pending.snapshot.extension,
+              sizeBytes: BigInt(pending.snapshot.sizeBytes),
+              modifiedAt: pending.snapshot.modifiedAt,
+              lastSeenAt: new Date(),
+              status: SourceFileStatus.INDEXED,
+              lastError: null,
+            },
+          }),
+        );
         seenPaths.add(pending.snapshot.normalizedPath);
         renamedIds.add(prior.id);
         counters.renamedCount += 1;
@@ -580,10 +703,12 @@ export class DocumentSourceService implements OnModuleInit {
       const processingStarted = Date.now();
       for (const pending of hashed) {
         if (renamedNewPaths.has(pending.snapshot.normalizedPath)) continue;
-        await this.persistSnapshot(sourceId, pending.snapshot, {
-          status: SourceFileStatus.PROCESSING,
-          lastError: null,
-        });
+        await write((tx) =>
+          this.persistSnapshot(tx, sourceId, pending.snapshot, {
+            status: SourceFileStatus.PROCESSING,
+            lastError: null,
+          }),
+        );
         try {
           if (pending.snapshot.sizeBytes > MAX_SOURCE_FILE_BYTES)
             throw new Error('FILE_EXCEEDS_20MB');
@@ -598,7 +723,8 @@ export class DocumentSourceService implements OnModuleInit {
               pending.sha256
           )
             throw new Error('SOURCE_FILE_CHANGED_DURING_READ');
-          const result = await this.workspaceDocuments.ingestFromSource(
+          check();
+          await this.workspaceDocuments.ingestFromSource(
             workspaceId,
             requestedById,
             {
@@ -610,22 +736,34 @@ export class DocumentSourceService implements OnModuleInit {
             pending.change === 'MODIFIED'
               ? (pending.prior?.documentId ?? undefined)
               : undefined,
+            {
+              lock: async (tx) => {
+                check();
+                await lockScan(tx, owner);
+              },
+              link: async (tx, documentId) => {
+                check();
+                await lockScan(tx, owner);
+                await this.persistSnapshot(tx, sourceId, pending.snapshot, {
+                  status: SourceFileStatus.INDEXED,
+                  sha256: pending.sha256,
+                  documentId,
+                  lastProcessedAt: new Date(),
+                  lastError: null,
+                });
+              },
+            },
           );
-          await this.persistSnapshot(sourceId, pending.snapshot, {
-            status: SourceFileStatus.INDEXED,
-            sha256: pending.sha256,
-            documentId: result.documentId,
-            lastProcessedAt: new Date(),
-            lastError: null,
-          });
           if (pending.change === 'NEW') counters.newCount += 1;
           else counters.modifiedCount += 1;
         } catch (error) {
           counters.errorCount += 1;
-          await this.persistSnapshot(sourceId, pending.snapshot, {
-            status: SourceFileStatus.ERROR,
-            lastError: safeErrorMessage(error),
-          });
+          await write((tx) =>
+            this.persistSnapshot(tx, sourceId, pending.snapshot, {
+              status: SourceFileStatus.ERROR,
+              lastError: safeErrorMessage(error),
+            }),
+          );
         }
       }
       counters.processingMs = Date.now() - processingStarted;
@@ -639,10 +777,12 @@ export class DocumentSourceService implements OnModuleInit {
             prior.status === SourceFileStatus.MISSING
           )
             continue;
-          await this.prisma.sourceFile.update({
-            where: { id: prior.id },
-            data: { status: SourceFileStatus.MISSING, lastError: null },
-          });
+          await write((tx) =>
+            tx.sourceFile.update({
+              where: { id: prior.id },
+              data: { status: SourceFileStatus.MISSING, lastError: null },
+            }),
+          );
           counters.missingCount += 1;
         }
         counters.processingMs += Date.now() - reconciliationStarted;
@@ -670,13 +810,15 @@ export class DocumentSourceService implements OnModuleInit {
         (issues.length
           ? 'Se omitieron rutas de tipo enlace o fuera de la raíz.'
           : null);
-      await this.prisma.$transaction(async (tx) => {
+      await write(async (tx) => {
         await tx.sourceScanRun.update({
           where: { id: runId, activeLockSourceId: sourceId },
           data: {
             ...counters,
             status,
             activeLockSourceId: null,
+            leaseToken: null,
+            leaseExpiresAt: null,
             scanComplete,
             completedAt,
             totalDurationMs: Date.now() - started,
@@ -700,9 +842,7 @@ export class DocumentSourceService implements OnModuleInit {
               : { lastError: message }),
           },
         });
-      });
-      await this.prisma.accionLog
-        .create({
+        await tx.accionLog.create({
           data: {
             usuarioId: requestedById,
             entidad: 'DocumentSource',
@@ -722,19 +862,24 @@ export class DocumentSourceService implements OnModuleInit {
               errorCount: counters.errorCount,
             },
           },
-        })
-        .catch(() => this.logger.warn('SOURCE_SCAN_AUDIT_UNAVAILABLE'));
+        });
+      });
     } catch (error) {
       const completedAt = new Date();
       const message = safeErrorMessage(error);
-      await this.prisma
-        .$transaction(async (tx) => {
+      if (error instanceof ScanLeaseLost || this.closing) return;
+      await scanWrite(
+        this.prisma,
+        owner,
+        async (tx) => {
           const failed = await tx.sourceScanRun.updateMany({
             where: { id: runId, activeLockSourceId: sourceId },
             data: {
               ...counters,
               status: SourceScanRunStatus.FAILED,
               activeLockSourceId: null,
+              leaseToken: null,
+              leaseExpiresAt: null,
               scanComplete: false,
               completedAt,
               totalDurationMs: Date.now() - started,
@@ -750,12 +895,19 @@ export class DocumentSourceService implements OnModuleInit {
               lastError: message,
             },
           });
-        })
-        .catch(() => this.logger.warn('SOURCE_SCAN_RECOVERY_REQUIRED'));
+        },
+        true,
+      ).catch((cause: unknown) => {
+        if (!(cause instanceof ScanLeaseLost))
+          this.logger.warn('SOURCE_SCAN_RECOVERY_REQUIRED');
+      });
+    } finally {
+      clearInterval(timer);
     }
   }
 
   private async persistSnapshot(
+    tx: Prisma.TransactionClient,
     sourceId: string,
     snapshot: SourceFileSnapshot,
     update: {
@@ -783,7 +935,7 @@ export class DocumentSourceService implements OnModuleInit {
         ? { lastProcessedAt: update.lastProcessedAt }
         : {}),
     };
-    await this.prisma.sourceFile.upsert({
+    await tx.sourceFile.upsert({
       where: {
         sourceId_normalizedPath: {
           sourceId,
@@ -922,6 +1074,9 @@ function safeErrorMessage(error: unknown): string {
   return 'No se pudo procesar este archivo.';
 }
 
-function presentRun<T extends { bytesSeen: bigint }>(run: T) {
-  return { ...run, bytesSeen: Number(run.bytesSeen) };
+function presentRun(run: SourceScanRun) {
+  const { leaseToken, requestedById, ...details } = run;
+  void leaseToken;
+  void requestedById;
+  return { ...details, bytesSeen: Number(run.bytesSeen) };
 }

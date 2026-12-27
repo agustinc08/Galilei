@@ -55,6 +55,7 @@ describe('document source run consistency', () => {
     const interrupt = jest.fn(() => Promise.resolve([]));
     const failSource = jest.fn(() => ({ count: 1 }));
     const prisma = {
+      $queryRaw: () => Promise.resolve([]),
       sourceScanRun: {
         findMany: () => [{ id: 'old', sourceId: 'source' }],
         updateManyAndReturn: interrupt,
@@ -62,10 +63,16 @@ describe('document source run consistency', () => {
       documentSource: { updateMany: failSource },
       $transaction: async (fn: (db: unknown) => Promise<unknown>) => fn(prisma),
     };
-    await service(prisma).onModuleInit();
+    const worker = service(prisma);
+    await worker.onModuleInit();
+    worker.onModuleDestroy();
     expect(interrupt).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { id: { in: ['old'] }, status: { in: ['QUEUED', 'RUNNING'] } },
+        where: {
+          requestedById: null,
+          id: { in: ['old'] },
+          status: { in: ['QUEUED', 'RUNNING'] },
+        },
       }),
     );
     expect(failSource).not.toHaveBeenCalled();
@@ -75,6 +82,7 @@ describe('document source run consistency', () => {
     const overwrite = jest.fn(() => Promise.resolve({}));
     const finish = jest.fn(() => Promise.resolve({ count: 0 }));
     const prisma = {
+      $queryRaw: () => Promise.resolve([{ attempt: 1, authorized: true }]),
       documentSource: { findUnique: () => null, update: overwrite },
       sourceScanRun: { update: () => Promise.resolve({}), updateMany: finish },
       $transaction: (fn: (tx: unknown) => Promise<unknown>) => fn(prisma),
@@ -92,10 +100,12 @@ describe('document source run consistency', () => {
     const finish = jest.fn(() => Promise.resolve({ count: 1 }));
     const update = jest.fn(() => Promise.resolve({}));
     const tx = {
+      $queryRaw: () => Promise.resolve([{ authorized: true }]),
       sourceScanRun: { updateMany: finish },
       documentSource: { update },
     };
     await service({
+      $queryRaw: () => Promise.resolve([{ attempt: 1 }]),
       documentSource: { findUnique: () => null },
       $transaction: (fn: (db: unknown) => Promise<unknown>) => fn(tx),
     }).executeScan('run', 'source', 'workspace', 1);
@@ -123,6 +133,7 @@ describe('document source run consistency', () => {
     const unavailable = () => Promise.reject(new Error('private path'));
     try {
       await service({
+        $queryRaw: () => Promise.resolve([{ attempt: 1 }]),
         documentSource: { findUnique: unavailable, update: unavailable },
         sourceScanRun: { update: unavailable },
         $transaction: unavailable,
