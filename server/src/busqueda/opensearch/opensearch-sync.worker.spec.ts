@@ -77,3 +77,42 @@ describe('OpenSearchSyncWorker', () => {
     expect(indexKey).toHaveBeenCalledTimes(12);
   });
 });
+
+describe('synchronization diagnostics', () => {
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  it('reports a stalled outbox once per minute without logging message contents', async () => {
+    const { worker, repository } = workerWith([], jest.fn());
+    const warn = jest
+      .spyOn(console, 'warn')
+      .mockImplementation(() => undefined);
+    const now = jest.spyOn(Date, 'now').mockReturnValue(60000);
+    jest
+      .spyOn(repository, 'claimOutboxByDocumentKey')
+      .mockRejectedValue(new Error('internal text'));
+    await worker.tick();
+    await worker.tick();
+    expect(warn.mock.calls).toEqual([['OPENSEARCH_SYNC_BATCH_UNAVAILABLE']]);
+    now.mockReturnValue(120000);
+    await worker.tick();
+    expect(warn).toHaveBeenCalledTimes(2);
+  });
+
+  it('exposes failed retry persistence without acknowledging the original', async () => {
+    const { worker, repository, markOutboxProcessedMany } = workerWith(
+      [event('1', 'SENTENCIA:1')],
+      jest.fn().mockRejectedValue(new Error('index error')),
+    );
+    jest
+      .spyOn(repository, 'markOutboxFailed')
+      .mockRejectedValue(new Error('internal text'));
+    const warn = jest
+      .spyOn(console, 'warn')
+      .mockImplementation(() => undefined);
+    await worker.tick();
+    expect(markOutboxProcessedMany).not.toHaveBeenCalled();
+    expect(warn.mock.calls).toEqual([['OPENSEARCH_SYNC_RETRY_UNAVAILABLE']]);
+  });
+});

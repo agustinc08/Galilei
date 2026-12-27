@@ -11,6 +11,20 @@ export class OpenSearchSyncWorker {
   private timer: NodeJS.Timeout | null = null;
   private inFlight: Promise<void> | null = null;
 
+  private readonly warnedAt = new Map<string, number>();
+
+  private warnOnce(
+    code:
+      'OPENSEARCH_SYNC_BATCH_UNAVAILABLE' | 'OPENSEARCH_SYNC_RETRY_UNAVAILABLE',
+  ) {
+    const now = Date.now();
+    const previous = this.warnedAt.get(code);
+    if (previous !== undefined && now >= previous && now - previous < 60_000)
+      return;
+    this.warnedAt.set(code, now);
+    console.warn(code);
+  }
+
   constructor(
     private readonly repository: OpenSearchDocumentRepository,
     private readonly index: OpenSearchIndexService,
@@ -79,7 +93,7 @@ export class OpenSearchSyncWorker {
         );
       });
     } catch {
-      // Only health/outbox counters are exposed; transport payloads and document text never enter logs.
+      this.warnOnce('OPENSEARCH_SYNC_BATCH_UNAVAILABLE');
     }
   }
 
@@ -101,7 +115,7 @@ export class OpenSearchSyncWorker {
               ...event,
               attempts: Math.min(event.attempts, RETRY_LIMIT),
             })
-            .catch(() => undefined),
+            .catch(() => this.warnOnce('OPENSEARCH_SYNC_RETRY_UNAVAILABLE')),
         ),
       );
     }
