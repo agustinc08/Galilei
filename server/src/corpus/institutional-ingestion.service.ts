@@ -1,3 +1,4 @@
+import { paginationNumber } from './corpus-pagination';
 import {
   BadRequestException,
   ConflictException,
@@ -338,8 +339,8 @@ export class InstitutionalIngestionService {
     query: { page?: string; pageSize?: string; status?: string; q?: string },
   ) {
     this.requireRead(actor);
-    const page = positiveInteger(query.page, 1);
-    const pageSize = Math.min(positiveInteger(query.pageSize, 25), 50);
+    const page = paginationNumber(query.page, 1);
+    const pageSize = Math.min(paginationNumber(query.pageSize, 25), 50);
     const q = query.q?.trim().slice(0, 160);
     const where: Prisma.InstitutionalIngestionWhereInput = {
       ...(query.status ? { status: query.status } : {}),
@@ -1366,11 +1367,6 @@ function safeIngestion(
     createdAt: item.createdAt,
     updatedAt: item.updatedAt,
   };
-}
-
-function positiveInteger(value: string | undefined, fallback: number) {
-  const parsed = Number(value);
-  return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : fallback;
 }
 
 function errorCode(error: unknown) {

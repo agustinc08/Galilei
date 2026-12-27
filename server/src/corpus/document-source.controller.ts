@@ -1,3 +1,4 @@
+import { paginationNumber } from './corpus-pagination';
 import {
   Body,
   Controller,
@@ -104,12 +105,11 @@ export class DocumentSourceController {
     @CurrentUser() user: AuthenticatedUser,
     @Query('page') rawPage?: string,
   ) {
-    const page = Number(rawPage);
     return this.sources.files(
       workspaceId,
       sourceId,
       user,
-      Number.isSafeInteger(page) && page > 0 ? page : 1,
+      paginationNumber(rawPage, 1),
     );
   }
 }

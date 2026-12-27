@@ -1,3 +1,4 @@
+import { paginationNumber } from './corpus-pagination';
 import {
   Body,
   Controller,
@@ -73,8 +74,8 @@ export class OcrHumanReviewController {
   ) {
     return this.reviews.queue(
       filter ?? 'all',
-      parsePositiveInt(page, 1),
-      parsePositiveInt(pageSize, 25),
+      paginationNumber(page, 1),
+      paginationNumber(pageSize, 25),
       user.id,
     );
   }
@@ -255,10 +256,4 @@ export class OcrHumanReviewController {
   ) {
     return this.reviews.approveDocument(reviewId, user.id, user.rol.nombre);
   }
-}
-
-function parsePositiveInt(raw: string | undefined, fallback: number) {
-  if (!raw) return fallback;
-  const value = Number(raw);
-  return Number.isSafeInteger(value) && value > 0 ? value : fallback;
 }

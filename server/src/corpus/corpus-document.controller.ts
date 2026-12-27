@@ -1,3 +1,4 @@
+import { paginationNumber } from './corpus-pagination';
 import {
   BadRequestException,
   Controller,
@@ -49,8 +50,8 @@ export class CorpusDocumentController {
   ) {
     return this.documents.institutionalReviewQueue(
       filter ?? 'all',
-      parsePage(page) ?? 1,
-      parsePage(pageSize) ?? 50,
+      paginationNumber(page, 1),
+      paginationNumber(pageSize, 50),
     );
   }
 
@@ -172,12 +173,6 @@ export class PublicCorpusDocumentController {
       download === 'true',
     );
   }
-}
-
-function parsePage(value?: string) {
-  if (value === undefined) return undefined;
-  const page = Number(value);
-  return Number.isInteger(page) && page > 0 ? page : undefined;
 }
 
 function parseOptionalPage(value?: string) {

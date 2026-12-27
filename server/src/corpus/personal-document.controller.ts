@@ -1,3 +1,4 @@
+import { paginationNumber } from './corpus-pagination';
 import {
   BadRequestException,
   Body,
@@ -159,8 +160,8 @@ export class PersonalDocumentController {
     return this.documents.searchPersonal(
       user,
       q ?? '',
-      positiveInt(page, 1),
-      Math.min(100, positiveInt(pageSize, 20)),
+      paginationNumber(page, 1),
+      Math.min(100, paginationNumber(pageSize, 20)),
       folderId === 'ROOT' ? null : folderId,
     );
   }
@@ -177,8 +178,8 @@ export class PersonalDocumentController {
       user,
       q ?? '',
       folderId === 'ROOT' ? null : folderId,
-      positiveInt(page, 1),
-      Math.min(100, positiveInt(pageSize, 20)),
+      paginationNumber(page, 1),
+      Math.min(100, paginationNumber(pageSize, 20)),
     );
   }
 
@@ -216,7 +217,7 @@ export class PersonalDocumentController {
     return this.documents.personalMetadata(
       id,
       user,
-      page ? positiveInt(page, 1) : undefined,
+      page !== undefined ? paginationNumber(page, 1) : undefined,
     );
   }
 
@@ -253,11 +254,6 @@ export class PersonalDocumentController {
       user.id,
     );
   }
-}
-
-function positiveInt(value: string | undefined, fallback: number) {
-  const parsed = Number(value);
-  return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : fallback;
 }
 
 function pageNumber(value: unknown, fallback: number, maximum: number) {

@@ -1,5 +1,5 @@
+import { paginationNumber } from './corpus-pagination';
 import {
-  BadRequestException,
   Body,
   Controller,
   Delete,
@@ -201,11 +201,12 @@ export class WorkspaceDocumentController {
     @Query('dateTo') dateTo: string | undefined,
     @CurrentUser() user: AuthenticatedUser,
   ) {
-    const requestedPage = page === undefined ? undefined : positiveInt(page, 1);
+    const requestedPage =
+      page === undefined ? undefined : paginationNumber(page, 1);
     const requestedPageSize =
       pageSize === undefined
         ? undefined
-        : Math.min(100, positiveInt(pageSize, 20));
+        : Math.min(100, paginationNumber(pageSize, 20));
     return this.workspaces.documentsInWorkspace(
       workspaceId,
       user,
@@ -317,8 +318,8 @@ export class WorkspaceDocumentController {
       workspaceId,
       user,
       q ?? '',
-      positiveInt(page, 1),
-      Math.min(100, positiveInt(pageSize, 20)),
+      paginationNumber(page, 1),
+      Math.min(100, paginationNumber(pageSize, 20)),
       folderId === 'ROOT' ? null : folderId,
       sourceId,
       sourceFolder,
@@ -380,8 +381,8 @@ export class WorkspaceDocumentController {
       user,
       q ?? '',
       folderId === 'ROOT' ? null : folderId,
-      positiveInt(page, 1),
-      Math.min(100, positiveInt(pageSize, 20)),
+      paginationNumber(page, 1),
+      Math.min(100, paginationNumber(pageSize, 20)),
       sourceId,
       sourceFolder,
       { type, dateFrom, dateTo },
@@ -399,7 +400,7 @@ export class WorkspaceDocumentController {
       workspaceId,
       id,
       user,
-      page ? positiveInt(page, 1) : undefined,
+      page !== undefined ? paginationNumber(page, 1) : undefined,
     );
   }
 
@@ -483,21 +484,4 @@ export class WorkspaceDocumentController {
   ) {
     return this.workspaces.activity(workspaceId, user);
   }
-}
-
-function positiveInt(value: string | undefined, fallback: number) {
-  if (value === undefined) return fallback;
-  const parsed = Number(value);
-  if (
-    typeof value !== 'string' ||
-    !/^\d+$/u.test(value) ||
-    !Number.isSafeInteger(parsed) ||
-    parsed < 1 ||
-    parsed > 1_000_000
-  ) {
-    throw new BadRequestException(
-      'La paginación requiere un número entero positivo válido.',
-    );
-  }
-  return parsed;
 }
