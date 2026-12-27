@@ -1,0 +1,30 @@
+# 15 · Recuperación y reversión
+
+## Prueba ejecutada
+
+[CI 52068115482](https://github.com/agustinc08/Galilei/actions/runs/52068115482), bf748ae22e345b4a24bc6595e5a755d8b5c743fe. Los pasos HOSTED_FULL_RESTORE y HOSTED_APP_ROLLBACK terminaron correctamente. La corrida global falló en otros controles. Referencias de código en server/scripts/dev/hosted-backup-drill.sh, hosted-table-manifest.sql, hosted-recovery-fixtures.cjs, hosted-search-rebuild.cjs y client/scripts/hosted-rollback-smoke.cjs.
+
+|Medida del simulacro|Resultado|
+|---|---:|
+|Usuarios, documentos Corpus, referencias a archivos|6, 3, 3|
+|Documentos de dependencia, carpetas, concesiones, membresías|2, 1, 1, 3|
+|Trabajos de OCR de dependencia|2, uno completo y otro pendiente al tomar la copia|
+|Dump PostgreSQL y tar documental|971.488 B y 3.317.760 B|
+|De la parada a la base restaurada|1.701 ms|
+|De la parada a la verificación del simulacro|4.412 ms|
+|Desde el comienzo del respaldo hasta completar las comprobaciones de restauración|5.296 ms|
+
+**Interpretación.** La prueba se hizo sobre la base de recuperación, distinta del entorno del navegador y de las decenas de miles de proyecciones usadas para carga. El tiempo excluye reconstruir las aplicaciones anteriores, provisionar otro servidor y transportar respaldos. No es un RTO institucional. El punto recuperado fue el de la copia, confirmado por ausencia de una tabla testigo creada después. El RPO de servicio depende de la frecuencia y de la recuperación coordinada de WAL y archivos. No se certifica pérdida cero.
+
+1. Se prepararon datos con ACL, texto, originales y metadatos y se fijó la versión de cada tabla mediante conteo y resumen de filas. Se guardó pg_dump de formato personalizado sin propietarios ni ACL nativas de PostgreSQL y un tar separado. Hashes de los dos archivos y de los contenidos originales. Los permisos funcionales de Galilei son filas de la base.
+2. Se inicializó un directorio PostgreSQL independiente, se detuvo exclusivamente el clúster temporal comprobado y se verificó que dejó de responder. El segundo clúster usó el puerto de loopback permitido y otro almacenamiento. Se compararon manifiestos y claves foráneas, también con una referencia inexistente que debía rechazarse.
+3. Se reconstruyó V4 en un alias de recuperación distinto en el mismo nodo efímero. Se compararon la proyección testigo y el ámbito de los documentos de la dependencia. El lector autorizado recuperó el archivo. Al revisor sin concesión se le devolvió 404. El trabajo pendiente se procesó de nuevo sobre sus páginas y se verificaron texto y hash.
+4. Se compiló desde el archivo Git de 264f1479f7bd147fcab82a6cfbe0b042e25046b1. Se probó esta versión y después la candidata sobre los datos restaurados. Se inició sesión en Chromium, se abrió Mis documentos y se repitieron los controles de acceso y archivos. Esto acredita compatibilidad de esa pareja concreta con el esquema probado.
+
+## Límites y procedimiento de recuperación
+
+El proceso suministra parámetros de TEST al levantar los servicios. No incluye claves institucionales, certificados, configuración de red, usuarios del sistema, propietarios de PostgreSQL, repositorio externo de respaldos ni una réplica en otro centro. La parada de PostgreSQL es controlada. El regreso de la API en dos versiones no cubre por sí solo un corte eléctrico en mitad de una escritura. Tampoco se probó pérdida de todo el clúster de búsqueda. Se reconstruyó el índice derivado desde el origen. La certificación de continuidad institucional sigue pendiente.
+
+Para repetir, ejecutar el workflow en una candidata autorizada y en un runner hospedado nuevo. Exigir que el guard de entorno valide raíces, servidor, alias y puertos. Si falla, detener esa operación. No reutilizar URLs, claves, carpetas o nodos de otro servicio. Revisar recovery.json, etiquetas de recuperación, tabla testigo, autorizaciones y denegaciones antes de aceptar el simulacro.
+
+Para una futura contingencia institucional se propone detener escrituras y consumidores de forma coordinada, conservar la fuente dañada, restaurar una copia verificada en un destino independiente, instalar los secretos mediante el custodio, restaurar permisos de infraestructura y conciliar filas, bytes y colas. Reconstruir en índice nuevo y comparar acceso, revocación, búsqueda y descarga antes de cualquier cambio de tráfico. Si las versiones no son compatibles con el esquema, conservar el destino aislado y escalar. El regreso a una versión anterior requiere autorización operativa y una prueba sobre copia. Nada de ese protocolo institucional se ejecutó.
