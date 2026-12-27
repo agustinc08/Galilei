@@ -36,6 +36,12 @@ export class RenameDocumentFolderDto {
   name!: string;
 }
 
+export class RenamePersonalFolderDto extends RenameDocumentFolderDto {
+  @ValidateIf((_, value) => value !== undefined)
+  @IsString()
+  expectedName?: string;
+}
+
 export class CreatePersonalFolderDto extends RenameDocumentFolderDto {
   @IsOptional()
   @IsString()

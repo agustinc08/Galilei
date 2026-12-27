@@ -1,3 +1,8 @@
+import {
+  personalArchives,
+  changePersonalDocument,
+  type PersonalDocumentChangeDto,
+} from './personal-document-lifecycle';
 import type { SourceIngestCommit } from './source-scan-lease';
 import {
   canReviewWorkspaceOcr,
@@ -1887,7 +1892,7 @@ export class WorkspaceDocumentService {
     user: AuthenticatedUser,
     input: { name: string; parentId?: string | null },
   ) {
-    const name = validatedFolderName(input.name);
+    const name = validatedFolderName(input.name.normalize('NFC'));
     // Lock the owner before testing sibling names, including root folders.
     return this.prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT "id" FROM "Usuario" WHERE "id" = ${user.id} FOR UPDATE`;
@@ -1900,7 +1905,12 @@ export class WorkspaceDocumentService {
         throw new NotFoundException('Carpeta no encontrada.');
       if (
         await tx.workspaceFolder.findFirst({
-          where: { workspaceId: null, ownerUserId: user.id, parentId, name },
+          where: {
+            workspaceId: null,
+            ownerUserId: user.id,
+            parentId,
+            name: { equals: name, mode: 'insensitive' },
+          },
           select: { id: true },
         })
       )
@@ -1941,9 +1951,9 @@ export class WorkspaceDocumentService {
   async renamePersonalFolder(
     folderId: string,
     user: AuthenticatedUser,
-    input: { name: string },
+    input: { name: string; expectedName?: string },
   ) {
-    const name = validatedFolderName(input.name);
+    const name = validatedFolderName(input.name.normalize('NFC'));
     // Lock the owner before testing sibling names, including root folders.
     return this.prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT "id" FROM "Usuario" WHERE "id" = ${user.id} FOR UPDATE`;
@@ -1953,13 +1963,18 @@ export class WorkspaceDocumentService {
       });
       if (!folder) throw new NotFoundException('Carpeta no encontrada.');
       if (
+        input.expectedName !== undefined &&
+        folder.name !== input.expectedName
+      )
+        throw new ConflictException('La carpeta cambió. Actualizá la lista.');
+      if (
         await tx.workspaceFolder.findFirst({
           where: {
             id: { not: folderId },
             workspaceId: null,
             ownerUserId: user.id,
             parentId: folder.parentId,
-            name,
+            name: { equals: name, mode: 'insensitive' },
           },
           select: { id: true },
         })
@@ -1987,6 +2002,16 @@ export class WorkspaceDocumentService {
     });
   }
 
+  personalArchives(user: AuthenticatedUser, page: number) {
+    return personalArchives(this.prisma, user.id, page);
+  }
+  changePersonal(
+    id: string,
+    user: AuthenticatedUser,
+    input: PersonalDocumentChangeDto,
+  ) {
+    return changePersonalDocument(this.prisma, user.id, id, input);
+  }
   async personalDocuments(
     user: AuthenticatedUser,
     folderId: string | null = null,
@@ -2013,6 +2038,7 @@ export class WorkspaceDocumentService {
                 select: {
                   id: true,
                   title: true,
+                  updatedAt: true,
                   status: true,
                   documentType: true,
                   createdAt: true,
@@ -3868,6 +3894,8 @@ export class WorkspaceDocumentService {
     } as Prisma.InputJsonObject;
     const document = await this.prisma.$transaction(async (tx) => {
       await sourceCommit?.lock(tx);
+      if (!workspaceId)
+        await tx.$queryRaw`SELECT id FROM "Usuario" WHERE id=${userId} FOR UPDATE`;
       const scopeKey = workspaceId
         ? `workspace:${workspaceId}`
         : `personal:${userId}`;

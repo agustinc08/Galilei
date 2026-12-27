@@ -122,6 +122,9 @@ module.exports = async function roleCases({ identities, run, get, post, patch, c
       await call('GET /api/'+doc,other,404,{params:file,deny:true,state:'private',membership:'non-owner'});
       const others = await get(folders,other,{membership:'non-owner',state:'private'});
       assert.ok(!others.some(f=>f.id===folderId));
+      await run('personal lifecycle '+role,()=>require('./hosted-personal-lifecycle.cjs')({
+        get,post,patch,call,role,other,owner,file,folderId,bytes,
+      }));
       await erase(doc,file,{...owner,body:{reason}});
       const original = pdf('BT /F 12 Tf 54 682 Td (Sentencia de ensayo en carpeta de prueba ' + role +
         ' sobre documentos personales en sala) Tj ET','/Font << /F 5 0 R >>',

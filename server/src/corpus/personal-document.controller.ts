@@ -1,3 +1,4 @@
+import { PersonalDocumentChangeDto } from './personal-document-lifecycle';
 import { paginationNumber } from './corpus-pagination';
 import {
   BadRequestException,
@@ -26,7 +27,7 @@ import { WorkspaceDocumentService } from './workspace-document.service';
 import { SharePersonalDocumentDto } from './document-visibility.dto';
 import {
   CreatePersonalFolderDto,
-  RenameDocumentFolderDto,
+  RenamePersonalFolderDto,
 } from './workspace-administration.dto';
 
 import {
@@ -71,9 +72,31 @@ export class PersonalDocumentController {
   renameFolder(
     @Param('id') id: string,
     @CurrentUser() user: AuthenticatedUser,
-    @Body() body: RenameDocumentFolderDto,
+    @Body() body: RenamePersonalFolderDto,
   ) {
     return this.documents.renamePersonalFolder(id, user, body);
+  }
+
+  @Get('archives')
+  @ApiOperation({ summary: 'Referencias archivadas de la cuenta actual' })
+  archives(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query('page') page?: string,
+  ) {
+    return this.documents.personalArchives(user, pageNumber(page, 1, 1000000));
+  }
+
+  @Patch('documents/:id')
+  @ApiOperation({
+    summary:
+      'Renombra, copia, mueve, archiva o restaura una referencia personal',
+  })
+  updatePersonalDocument(
+    @Param('id') id: string,
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() input: PersonalDocumentChangeDto,
+  ) {
+    return this.documents.changePersonal(id, user, input);
   }
 
   @Get('documents')

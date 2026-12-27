@@ -101,6 +101,10 @@ describe('Workspace official deletion lifecycle', () => {
         where: { id: { in: workspaceIds } },
       });
     if (documentIds.length)
+      await prisma.personalDocumentArchive.deleteMany({
+        where: { documentId: { in: documentIds } },
+      });
+    if (documentIds.length)
       await prisma.corpusDocument.deleteMany({
         where: { id: { in: documentIds } },
       });
@@ -375,6 +379,90 @@ describe('Workspace official deletion lifecycle', () => {
           expect.objectContaining({ accion: 'WORKSPACE_DOCUMENT_DELETE' }),
         ]),
       );
+    },
+  );
+
+  (enabled ? it : it.skip)(
+    'serializes two personal windows, isolates an archive and retains the shared bytes after removing the original reference',
+    async () => {
+      const buffer = Buffer.from('Expediente personal ficticio ' + suffix);
+      const {
+        results: [{ documentId: id }],
+      } = await service.uploadPersonal(adminUser, [
+        {
+          originalname: 'expediente-' + suffix + '.txt',
+          mimetype: 'text/plain',
+          buffer,
+          size: buffer.length,
+        },
+      ]);
+      documentIds.push(id);
+      const version = async () =>
+        (
+          await prisma.corpusDocument.findUniqueOrThrow({ where: { id } })
+        ).updatedAt.toISOString();
+      const expectedVersion = await version();
+      const settled = await Promise.allSettled(
+        ['Salauno', 'Salados'].map((title) =>
+          service.changePersonal(id, adminUser, {
+            action: 'RENAME',
+            filename: title + suffix + '.txt',
+            expectedVersion,
+          }),
+        ),
+      );
+      expect(settled.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+      expect(settled.find((r) => r.status === 'rejected')).toMatchObject({
+        reason: { status: 409 },
+      });
+      const { documentId: copy } = await service.changePersonal(id, adminUser, {
+        action: 'COPY',
+        folderId: null,
+        filename: 'Testimonio' + suffix + '.txt',
+        expectedVersion: await version(),
+      });
+      documentIds.push(copy);
+      const rows = await prisma.corpusDocumentFile.findMany({
+        where: { documentId: { in: [id, copy] } },
+      });
+      expect(rows).toHaveLength(2);
+      expect(rows[0].storageKey).toBe(rows[1].storageKey);
+      expect(rows[0].sha256).toBe(rows[1].sha256);
+      await service.changePersonal(id, adminUser, {
+        action: 'ARCHIVE',
+        expectedVersion: await version(),
+      });
+      await expect(
+        service.personalMetadata(id, adminUser),
+      ).rejects.toMatchObject({ status: 404 });
+      await expect(
+        service.personalMetadata(copy, viewerUser),
+      ).rejects.toMatchObject({ status: 404 });
+      const visible = async () =>
+        (await service.searchPersonalNames(adminUser, suffix)).results.map(
+          (r) => r.documentId,
+        );
+      expect(await visible()).toEqual([copy]);
+      expect(
+        (await service.searchPersonalNames(viewerUser, suffix)).total,
+      ).toBe(0);
+      await service.changePersonal(id, adminUser, {
+        action: 'RESTORE',
+        expectedVersion: await version(),
+      });
+      expect(await visible()).toEqual(expect.arrayContaining([id, copy]));
+      await service.deletePersonalDocument(
+        id,
+        adminUser,
+        'QA private reference removal',
+      );
+      expect(await visible()).toEqual([copy]);
+      await expect(
+        service.personalMetadata(copy, adminUser),
+      ).resolves.toMatchObject({
+        file: { filename: 'Testimonio' + suffix + '.txt' },
+      });
+      expect(await storage.get(rows[0].storageKey)).toEqual(buffer);
     },
   );
 
