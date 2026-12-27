@@ -52,10 +52,10 @@ const jestCases = inputs.get('--jest') ?? [];
 if (inputs.has('--jest') && !jestCases.length) throw new Error('El reporte Jest no contiene casos HTTP aprobados.');
 const cases = [...browserCases, ...jestCases];
 
-function decorators(node) {
+function decorators(node, aliases = new Map()) {
   return new Map((ts.getDecorators(node) ?? []).flatMap(({ expression }) => {
     if (ts.isCallExpression(expression) && ts.isIdentifier(expression.expression))
-      return [[expression.expression.text, expression.arguments]];
+      return [[aliases.get(expression.expression.text) ?? expression.expression.text, expression.arguments]];
     return [];
   }));
 }
@@ -74,12 +74,34 @@ function routeInventory() {
   for (const file of controllers) {
     const filename = path.join(source, file);
     const tree = ts.createSourceFile(filename, readFileSync(filename, 'utf8'), ts.ScriptTarget.Latest, true);
+    const aliases = new Map();
+    const arrays = new Map();
+    for (const statement of tree.statements) {
+      if (ts.isImportDeclaration(statement)) {
+        const bindings = statement.importClause?.namedBindings;
+        if (bindings && ts.isNamedImports(bindings)) {
+          for (const item of bindings.elements) {
+            if (item.propertyName) aliases.set(item.name.text, item.propertyName.text);
+          }
+        }
+      }
+      if (ts.isVariableStatement(statement)) {
+        for (const variable of statement.declarationList.declarations) {
+          const init = variable.initializer;
+          const value = init && ts.isAsExpression(init) ? init.expression : init;
+          if (value && ts.isArrayLiteralExpression(value))
+            arrays.set(variable.name.getText(tree), value.elements);
+        }
+      }
+    }
     for (const declaration of tree.statements.filter(ts.isClassDeclaration)) {
-      const controller = decorators(declaration);
+      const controller = decorators(declaration, aliases);
+      const services = declaration.members.filter(ts.isConstructorDeclaration)
+        .flatMap((ctor) => ctor.parameters.map((p) => p.type?.getText(tree)).filter(Boolean));
       if (!controller.has('Controller')) continue;
       const prefix = literalPath(controller.get('Controller')[0]);
       for (const method of declaration.members.filter(ts.isMethodDeclaration)) {
-        const metadata = decorators(method);
+        const metadata = decorators(method, aliases);
         for (const [verb, arguments_] of metadata) {
           if (!http.has(verb)) continue;
           const url = '/' + ['api', prefix, literalPath(arguments_[0])].filter(Boolean).join('/')
@@ -89,7 +111,7 @@ function routeInventory() {
             for (const [kind, items] of decorators(parameter)) {
               if (!['Param', 'Query', 'Body', 'UploadedFile', 'UploadedFiles'].includes(kind)) continue;
               const field = items[0] && ts.isStringLiteralLike(items[0]) ? items[0].text : parameter.name.getText(tree);
-              result.push({ kind, field, type: parameter.type?.getText(tree).replace(/\s+/gu, ' ') ?? null });
+              result.push({ kind, field, pipes: items.filter((item) => !ts.isStringLiteralLike(item)).map((item) => item.getText(tree)), type: parameter.type?.getText(tree).replace(/\s+/gu, ' ') ?? null });
             }
             return result;
           });
@@ -99,8 +121,15 @@ function routeInventory() {
             url,
             handler: `${declaration.name?.text}.${method.name.getText(tree)}`,
             source: path.relative(project, filename).split(path.sep).join('/'),
+            services,
+            line: tree.getLineAndCharacterOfPosition(method.getStart(tree)).line + 1,
             public: metadata.has('Public') || controller.has('Public'),
-            roles: (metadata.get('Roles') ?? controller.get('Roles') ?? []).map((role) => role.getText(tree)),
+            roles: (metadata.get('Roles') ?? controller.get('Roles') ?? []).flatMap((role) => {
+              if (!ts.isSpreadElement(role)) return [role.getText(tree)];
+              const entries = arrays.get(role.expression.getText(tree));
+              if (!entries) throw new Error('El conjunto de roles no se pudo resolver en ' + file);
+              return entries.map((entry) => entry.getText(tree));
+            }),
             explicitGuards: [...(controller.get('UseGuards') ?? []), ...(metadata.get('UseGuards') ?? [])]
               .map((guard) => guard.getText(tree)),
             inputs,

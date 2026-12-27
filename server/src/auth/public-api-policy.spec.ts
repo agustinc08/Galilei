@@ -1,3 +1,5 @@
+import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { RequestMethod, type Type } from '@nestjs/common';
 import { METHOD_METADATA, PATH_METADATA } from '@nestjs/common/constants';
 import { APP_GUARD } from '@nestjs/core';
@@ -74,6 +76,19 @@ function publicEndpoints(controller: Type<unknown>) {
 
 describe('public API boundary', () => {
   const endpoints = publicControllers.flatMap(publicEndpoints);
+
+  it('matches the inventory against runtime public decorators including imported aliases', () => {
+    const inventory = JSON.parse(execFileSync(process.execPath, [
+      fileURLToPath(new URL('../../scripts/dev/http-contract-inventory.cjs', import.meta.url)),
+    ], { encoding: 'utf8' })) as {
+      routes: { public: boolean; method: string; url: string }[];
+    };
+    const runtime = endpoints.map(({ method, path }) =>
+      `${RequestMethod[method]} /api${path.replace(/:(\w+)/gu, '{$1}').replace(/\/$/u, '')}`,
+    );
+    expect(inventory.routes.filter((route) => route.public)
+      .map((route) => `${route.method} ${route.url}`).sort()).toEqual(runtime.sort());
+  });
 
   it('keeps anonymous non-GET endpoints on the explicit non-domain allowlist', () => {
     const methodNames = new Map<RequestMethod, string>([
