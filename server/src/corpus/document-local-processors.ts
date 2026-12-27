@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
-import { createReadStream, readdirSync, statSync } from 'node:fs';
+import { readdirSync, statSync } from 'node:fs';
 import {
   mkdtemp,
   mkdir,
@@ -14,6 +14,15 @@ import path from 'node:path';
 import os from 'node:os';
 import { pathToFileURL } from 'node:url';
 import { hasValidLegacyWordOleHeader } from './document-format-detector';
+
+import {
+  parseGrayPage,
+  characterize,
+  enhance,
+  rotatedPage,
+  encodeGrayPng,
+} from './ocr-raster';
+import { readLayout, readingQuality } from './ocr-layout';
 
 const MAX_SOURCE_BYTES = 20 * 1024 * 1024;
 const MAX_TESSERACT_OUTPUT_BYTES = 4 * 1024 * 1024;
@@ -39,6 +48,10 @@ export type OcrPageResult = {
   confidence: number | null;
   fingerprint: string;
   renderedImageSha256?: string;
+  attempts?: number;
+  rotation?: number;
+  mode?: string;
+  review?: boolean;
 };
 
 export type OcrRunResult = {
@@ -206,7 +219,7 @@ export class LocalPdfOcrProcessor {
       capabilities.rendererVersion ?? 'renderer-unavailable',
       languages.join('+'),
       `dpi=${dpi}`,
-      'psm=4',
+      'layout=gray-v1;psm=4,11;attempts<=2',
       'oem=1',
     ].join(';');
   }
@@ -242,7 +255,9 @@ export class LocalPdfOcrProcessor {
         15_000,
         MAX_STDERR_BYTES,
       );
-      const match = result.stdout.match(/^Pages:\s*(\d+)\s*$/mu);
+      const match = result.stdout
+        .toString('utf8')
+        .match(/^Pages:\s*(\d+)\s*$/mu);
       const pageCount = match ? Number(match[1]) : 0;
       if (
         !Number.isSafeInteger(pageCount) ||
@@ -330,81 +345,141 @@ export class LocalPdfOcrProcessor {
         (a, b) => a - b,
       )) {
         await this.assertFreeDisk(workDir);
-        const imagePrefix = path.join(workDir, 'page');
+        let image: Buffer;
+        const deadline = Date.now() + timeoutMs;
+        const remaining = () => {
+          const ms = deadline - Date.now();
+          if (ms <= 0) throw new LocalDocumentProcessingError('OCR_TIMEOUT');
+          return ms;
+        };
         try {
-          await runChild(
-            this.capabilities.rendererPath,
-            [
-              '-f',
-              String(pageNumber),
-              '-l',
-              String(pageNumber),
-              '-r',
-              String(dpi),
-              '-png',
-              '-singlefile',
-              pdfPath,
-              imagePrefix,
-            ],
-            timeoutMs,
-            MAX_STDERR_BYTES,
-          );
+          image = (
+            await runChild(
+              this.capabilities.rendererPath,
+              [
+                '-f',
+                String(pageNumber),
+                '-l',
+                String(pageNumber),
+                '-r',
+                String(dpi),
+                '-gray',
+                '-singlefile',
+                pdfPath,
+              ],
+              remaining(),
+              MAX_STDERR_BYTES,
+              128 * 1024 * 1024,
+            )
+          ).stdout;
         } catch (error) {
           throw wrapProcessingError(error, 'OCR_RENDER_FAILED');
         }
-        const imagePath = `${imagePrefix}.png`;
-        const imageStat = await stat(imagePath).catch(() => null);
-        if (
-          !imageStat?.isFile() ||
-          imageStat.size === 0 ||
-          imageStat.size > 128 * 1024 * 1024
-        )
+        const raster = parseGrayPage(image);
+        if (!raster)
           throw new LocalDocumentProcessingError('OCR_RENDER_FAILED');
-
-        const imageHash = createHash('sha256');
-        for await (const chunk of createReadStream(imagePath)) {
-          if (!Buffer.isBuffer(chunk))
-            throw new LocalDocumentProcessingError('OCR_RENDER_FAILED');
-          imageHash.update(chunk);
-        }
-        const renderedImageSha256 = imageHash.digest('hex');
-
-        let tsv: string;
-        const tsvConfigAvailable = isFileSync(
+        const renderedImageSha256 = createHash('sha256')
+          .update(image)
+          .digest('hex');
+        const profile = characterize(raster, dpi);
+        if (!profile.ink)
+          throw new LocalDocumentProcessingError('OCR_LOW_QUALITY');
+        if (profile.noisy || profile.contrast) enhance(raster, profile);
+        const useTsv = isFileSync(
           path.join(this.config.tessdataDir, 'configs', 'tsv'),
         );
-        try {
-          const output = await runChild(
-            this.capabilities.enginePath,
-            [
-              imagePath,
-              'stdout',
-              '--tessdata-dir',
-              this.config.tessdataDir,
-              '-l',
-              languages.join('+'),
-              '--oem',
-              '1',
-              '--psm',
-              '4',
-              ...(tsvConfigAvailable ? ['tsv'] : []),
-            ],
-            timeoutMs,
-            MAX_STDERR_BYTES,
-            MAX_TESSERACT_OUTPUT_BYTES,
-          );
-          tsv = output.stdout;
-        } catch (error) {
-          throw wrapProcessingError(error, 'OCR_FAILED');
+        const engine = this.capabilities.enginePath;
+        const tessdata = this.config.tessdataDir;
+        let attempts = 0;
+        let renderedAt: number | undefined;
+        const inputPath = path.join(workDir, 'page.png');
+        const read = async (rotation: number, psm: number) => {
+          attempts++;
+          if (renderedAt !== rotation) {
+            if (renderedAt !== undefined) await rm(inputPath);
+            await writeFile(
+              inputPath,
+              await encodeGrayPng(rotatedPage(raster, rotation)),
+              { flag: 'wx' },
+            );
+            renderedAt = rotation;
+          }
+          let output: string;
+          try {
+            output = (
+              await runChild(
+                engine,
+                [
+                  inputPath,
+                  'stdout',
+                  '--tessdata-dir',
+                  tessdata,
+                  '-l',
+                  languages.join('+'),
+                  '--oem',
+                  '1',
+                  '--psm',
+                  String(psm),
+                  ...(useTsv ? ['tsv'] : []),
+                ],
+                remaining(),
+                MAX_STDERR_BYTES,
+                MAX_TESSERACT_OUTPUT_BYTES,
+              )
+            ).stdout.toString('utf8');
+          } catch (error) {
+            throw wrapProcessingError(error, 'OCR_FAILED');
+          }
+          const reading = useTsv
+            ? readLayout(output)
+            : {
+                text: normalizeExtractedText(output),
+                confidence: null,
+                columns: 1,
+              };
+          const quality = readingQuality(reading);
+          return {
+            ...reading,
+            ...quality,
+            rotation,
+            mode: [
+              psm,
+              reading.columns,
+              profile.noisy
+                ? 'degrain'
+                : profile.contrast
+                  ? 'contrast'
+                  : 'gray',
+            ].join('/'),
+          };
+        };
+        const sideways = profile.sideways;
+        let parsed = await read(sideways ? 90 : 0, 4);
+        if (
+          parsed.retry ||
+          (parsed.confidence !== null && parsed.confidence < 83)
+        ) {
+          const second = parsed.retry
+            ? await read(sideways ? 270 : 180, 4)
+            : await read(parsed.rotation, 11);
+          if (
+            second.score > parsed.score &&
+            second.text.length >= parsed.text.length * 0.55
+          )
+            parsed = second;
         }
-        const parsed = tsvConfigAvailable
-          ? parseTesseractTsv(tsv)
-          : { text: normalizeExtractedText(tsv), confidence: null };
-        if (!isUsableOcrPage(parsed.text, parsed.confidence))
-          throw new LocalDocumentProcessingError('OCR_LOW_QUALITY');
-
+        await rm(inputPath);
+        if (!isUsableOcrPage(parsed.text, parsed.confidence) || parsed.retry)
+          throw Object.assign(
+            new LocalDocumentProcessingError('OCR_LOW_QUALITY'),
+            { attempts },
+          );
         results.push({
           pageNumber,
+          attempts,
+          mode: parsed.mode,
+          rotation: parsed.rotation,
+          review: parsed.review,
           text: parsed.text,
           confidence: parsed.confidence,
           renderedImageSha256,
@@ -416,7 +491,6 @@ export class LocalPdfOcrProcessor {
             )
             .digest('hex'),
         });
-        await rm(imagePath, { force: true });
       }
       return {
         pages: results,
@@ -436,10 +510,16 @@ export class LocalPdfOcrProcessor {
             pageNumber: page.pageNumber,
             fingerprint: page.fingerprint,
             confidence: page.confidence,
+            attempts: page.attempts,
+            mode: page.mode,
+            rotation: page.rotation,
+            review: page.review,
             renderedImageSha256: page.renderedImageSha256,
           })),
           processedAt: new Date().toISOString(),
-          warnings: [],
+          warnings: results
+            .filter((p) => p.review)
+            .map((p) => 'OCR_REVIEW_PAGE:' + p.pageNumber),
         },
       };
     } finally {
@@ -515,7 +595,8 @@ export class LibreOfficeLegacyDocExtractor {
         throw new LocalDocumentProcessingError('DOC_OUTPUT_TOO_LARGE');
       const output = outputInfo ? await readFile(outputPath) : null;
       if (!output || output.byteLength === 0) {
-        const diagnostic = `${result.stdout}\n${result.stderr}`.toLowerCase();
+        const diagnostic =
+          `${result.stdout.toString('utf8')}\n${result.stderr}`.toLowerCase();
         if (/password|encrypted|encrypt|contraseñ|cifrad/u.test(diagnostic))
           throw new LocalDocumentProcessingError('ENCRYPTED_UNSUPPORTED');
         throw new LocalDocumentProcessingError('DOC_EXTRACTION_FAILED');
@@ -678,7 +759,7 @@ function runChild(
   maxStderrBytes: number,
   maxStdoutBytes = 1024 * 1024,
 ) {
-  return new Promise<{ stdout: string; stderr: string }>((resolve, reject) => {
+  return new Promise<{ stdout: Buffer; stderr: string }>((resolve, reject) => {
     let child: ChildProcess;
     try {
       child = spawn(executable, args, {
@@ -721,7 +802,7 @@ function runChild(
         void terminate();
         return;
       }
-      stdout.push(Buffer.from(chunk));
+      stdout.push(chunk);
     });
     stderrStream.on('data', (chunk: Buffer) => {
       if (stderrLength >= maxStderrBytes) return;
@@ -753,7 +834,7 @@ function runChild(
         );
       } else {
         resolve({
-          stdout: Buffer.concat(stdout).toString('utf8'),
+          stdout: Buffer.concat(stdout),
           stderr: Buffer.concat(stderr).toString('utf8'),
         });
       }
@@ -777,30 +858,7 @@ function terminateProcessTree(child: ChildProcess) {
 }
 
 export function parseTesseractTsv(tsv: string) {
-  const lineWords = new Map<string, string[]>();
-  const confidences: number[] = [];
-  for (const row of tsv.split(/\r?\n/u)) {
-    const columns = row.split('\t');
-    if (columns[0] !== '5' || columns.length < 12) continue;
-    const confidence = Number(columns[10]);
-    const word = columns.slice(11).join('\t').trim();
-    if (!word) continue;
-    const key = columns.slice(1, 5).join(':');
-    const words = lineWords.get(key) ?? [];
-    words.push(word);
-    lineWords.set(key, words);
-    if (Number.isFinite(confidence) && confidence >= 0)
-      confidences.push(confidence);
-  }
-  const text = [...lineWords.values()]
-    .map((words) => words.join(' '))
-    .join('\n')
-    .replace(/\n{3,}/gu, '\n\n')
-    .trim();
-  const confidence = confidences.length
-    ? confidences.reduce((total, value) => total + value, 0) /
-      confidences.length
-    : null;
+  const { text, confidence } = readLayout(tsv);
   return { text, confidence };
 }
 
