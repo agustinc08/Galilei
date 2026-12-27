@@ -8,6 +8,8 @@ import {
   MaxLength,
   Min,
   MinLength,
+  Matches,
+  ValidateIf,
 } from 'class-validator';
 
 export class CreateSumarioDto {
@@ -26,6 +28,7 @@ export class CreateSumarioDto {
   @ApiProperty({ example: 'Texto del sumario jurisprudencial.' })
   @IsString()
   @MinLength(1)
+  @Matches(/\S/u)
   texto!: string;
 
   @ApiPropertyOptional({ example: 'Palabras clave para búsqueda inicial' })
@@ -35,12 +38,12 @@ export class CreateSumarioDto {
   resumenBusqueda?: string;
 
   @ApiPropertyOptional({ example: false })
-  @IsOptional()
+  @ValidateIf((_record, value) => value !== undefined)
   @IsBoolean()
   publicado?: boolean;
 
   @ApiPropertyOptional({ example: true })
-  @IsOptional()
+  @ValidateIf((_record, value) => value !== undefined)
   @IsBoolean()
   activo?: boolean;
 

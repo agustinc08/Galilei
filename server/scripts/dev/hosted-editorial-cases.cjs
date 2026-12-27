@@ -133,7 +133,24 @@ module.exports = async function editorial({ run, get, post, patch, remove, call,
         texto: 'Sumario TEST de sentencia sintética',
       });
       const scope = { id: data.id };
-      await get('sumarios/{id}', actor, { params: scope });
+      if (actor === 'JURISPRUDENCIA') {
+        const entry = { texto: 'Versión de trabajo', publicado: true };
+        const denied = { deny: true, state: 'draft', membership: 'text editor' };
+        await call('POST /api/sumarios', actor, 403, { ...denied, body: { sentenciaId: id, ...entry } });
+        await call('PATCH /api/sumarios/{id}', actor, 403, { ...denied, params: scope, body: { publicado:true } });
+        await call('POST /api/sentencias/{id}/sumarios/lote', actor, 403, {
+          ...denied, params: {id}, body: {sumarios:[{texto:'Primero'},entry]},
+        });
+      }
+      if (actor !== admin) {
+        await call('PATCH /api/sumarios/{id}', actor, 403, {
+          params: scope, body: {activo:false}, deny:true, state:'active', membership:'non-administrator',
+        });
+      }
+      await call('PATCH /api/sumarios/{id}', actor, 400, {params:scope, body:{texto:'   '}});
+      const current = await get('sumarios/{id}', actor, { params: scope });
+      assert.equal(current.data.publicado,false);
+      assert.equal(current.data.activo,true);
       await patch('sumarios/{id}', actor, { tema: 'Daños' }, scope);
       if (actor !== 'JURISPRUDENCIA') await patch('sumarios/{id}/publicar', actor, {}, scope);
       if (actor !== 'JURISPRUDENCIA') await patch('sumarios/{id}/despublicar', actor, {}, scope);

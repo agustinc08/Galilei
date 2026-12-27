@@ -11,6 +11,8 @@ import type { SumarioFormValues } from '@/types/sumario';
 
 type SumarioFormProps = {
   initialValues: SumarioFormValues;
+  canPublish: boolean;
+  canDeactivate: boolean;
   submitLabel: string;
   onSubmit: (values: SumarioFormValues) => Promise<void>;
   onCancel?: () => void;
@@ -18,6 +20,8 @@ type SumarioFormProps = {
 
 export function SumarioForm({
   initialValues,
+  canPublish,
+  canDeactivate,
   submitLabel,
   onSubmit,
   onCancel,
@@ -91,16 +95,16 @@ export function SumarioForm({
       />
 
       <div className={styles.checkboxGrid}>
-        <Checkbox
+        {canPublish ? <Checkbox
           label="Publicado"
           checked={values.publicado}
           onChange={(event) => update('publicado', event.target.checked)}
-        />
-        <Checkbox
+        /> : null}
+        {canDeactivate ? <Checkbox
           label="Activo"
           checked={values.activo}
           onChange={(event) => update('activo', event.target.checked)}
-        />
+        /> : null}
       </div>
 
       <div className={styles.inlineActions}>

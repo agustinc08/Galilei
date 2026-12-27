@@ -17,6 +17,7 @@ import type { AuthenticatedUser } from '../auth/types/authenticated-user.type';
 import { CreateSumarioDto } from './dto/create-sumario.dto';
 import { QuerySumariosDto } from './dto/query-sumarios.dto';
 import { UpdateSumarioDto } from './dto/update-sumario.dto';
+import { allowedSumarioData } from './sumario-status';
 import { SumariosService } from './sumarios.service';
 
 @ApiTags('sumarios')
@@ -50,7 +51,10 @@ export class SumariosController {
     @Body() createSumarioDto: CreateSumarioDto,
     @CurrentUser() user: AuthenticatedUser,
   ) {
-    return this.sumariosService.create(createSumarioDto, user.id);
+    return this.sumariosService.create(
+      allowedSumarioData(createSumarioDto, user.rol.nombre),
+      user.id,
+    );
   }
 
   @Patch(':id')
@@ -60,7 +64,12 @@ export class SumariosController {
     @Body() updateSumarioDto: UpdateSumarioDto,
     @CurrentUser() user: AuthenticatedUser,
   ) {
-    return this.sumariosService.update(id, updateSumarioDto, user.id);
+    return this.sumariosService.update(
+      id,
+      updateSumarioDto,
+      user.id,
+      user.rol.nombre,
+    );
   }
 
   @Patch(':id/publicar')

@@ -1,3 +1,5 @@
+import type { RoleName } from '../auth/constants';
+import { allowedSumarioData } from './sumario-status';
 import {
   BadRequestException,
   ConflictException,
@@ -126,14 +128,16 @@ export class SumariosService {
 
   async update(
     id: number,
-    updateSumarioDto: UpdateSumarioDto,
-    usuarioId?: number,
+    input: UpdateSumarioDto,
+    usuarioId: number,
+    role: RoleName,
   ) {
     await this.ensureExists(id);
 
     const existing = await this.prisma.sumario.findUniqueOrThrow({
       where: { id },
     });
+    const updateSumarioDto = allowedSumarioData(input, role, existing);
     const data = {
       ...updateSumarioDto,
       ...buildSumarioSearchData({

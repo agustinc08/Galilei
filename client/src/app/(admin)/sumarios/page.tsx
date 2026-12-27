@@ -140,16 +140,16 @@ export default function SumariosPage() {
       tema: values.tema.trim() || undefined,
       texto: values.texto.trim(),
       resumenBusqueda: values.resumenBusqueda.trim() || undefined,
-      publicado: values.publicado,
-      activo: values.activo,
+      ...(canPublish ? { publicado: values.publicado } : {}),
+      ...(isAdmin ? { activo: values.activo } : {}),
     };
 
     if (editingId) {
       await api.patch(`/sumarios/${editingId}`, payload);
-      setFeedback(`Se actualizo el sumario #${editingId}.`);
+      setFeedback(`Se actualizó el sumario #${editingId}.`);
     } else {
       await api.post('/sumarios', payload);
-      setFeedback('Se creo el sumario.');
+      setFeedback('Se creó el sumario.');
     }
 
     resetForm();
@@ -168,11 +168,26 @@ export default function SumariosPage() {
     }
 
     await api.delete(`/sumarios/${sumario.id}`);
-    setFeedback(`Se desactivo el sumario #${sumario.id}.`);
+    setFeedback(`Se desactivó el sumario #${sumario.id}.`);
     await load();
   };
 
   const isAdmin = user?.rol.nombre === 'ADMIN';
+  const canPublish = isAdmin || user?.rol.nombre === 'OPERADOR';
+  const [changingState, setChangingState] = useState(false);
+  const changeState = async (operation: () => Promise<void>) => {
+    if (changingState) return;
+    setChangingState(true);
+    setError(null);
+    setFeedback(null);
+    try {
+      await operation();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'No se pudo confirmar el cambio. Revisá el estado del sumario.');
+    } finally {
+      setChangingState(false);
+    }
+  };
 
   return (
     <div className={styles.section}>
@@ -268,6 +283,8 @@ export default function SumariosPage() {
           ) : (
             <SumarioForm
               key={editingId ? `sumario-${editingId}` : 'sumario-new'}
+              canPublish={canPublish}
+              canDeactivate={isAdmin}
               initialValues={formValues}
               submitLabel={editingId ? 'Guardar cambios' : 'Crear sumario'}
               onSubmit={submitForm}
@@ -320,11 +337,11 @@ export default function SumariosPage() {
                       <Button variant="secondary" onClick={() => void loadForEdit(sumario.id)}>
                         Editar
                       </Button>
-                      <Button variant="secondary" onClick={() => void togglePublished(sumario)}>
+                      {canPublish ? <Button variant="secondary" disabled={changingState} onClick={() => void changeState(() => togglePublished(sumario))}>
                         {sumario.publicado ? 'Despublicar' : 'Publicar'}
-                      </Button>
+                      </Button> : null}
                       {isAdmin ? (
-                        <Button variant="danger" onClick={() => void removeSumario(sumario)}>
+                        <Button variant="danger" disabled={changingState} onClick={() => void changeState(() => removeSumario(sumario))}>
                           Desactivar
                         </Button>
                       ) : null}

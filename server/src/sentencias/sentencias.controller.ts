@@ -1,3 +1,4 @@
+import { allowedSumarioData } from '../sumarios/sumario-status';
 import {
   Body,
   Controller,
@@ -135,7 +136,14 @@ export class SentenciasController {
     @Body() dto: CrearSumariosLoteDto,
     @CurrentUser() user: AuthenticatedUser,
   ) {
-    return this.sentenciasService.agregarSumariosLote(id, dto, user.id);
+    const sumarios = dto.sumarios.map((item) =>
+      allowedSumarioData(item, user.rol.nombre),
+    );
+    return this.sentenciasService.agregarSumariosLote(
+      id,
+      { sumarios },
+      user.id,
+    );
   }
 
   @Get(':id/completa')
