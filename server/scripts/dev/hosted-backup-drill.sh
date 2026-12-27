@@ -125,8 +125,12 @@ cp scripts/dev/hosted-recovery-fixtures.cjs "$previous/server/scripts/dev/"
 smoke_rollback_app() (
   cd "$1/server"
   launch_trial_api() {
+    local -a options=()
+    if [[ "$1" == "$repo" ]]; then
+      options+=(--require "$repo/server/scripts/dev/hosted-outage-probe.cjs")
+    fi
     (cd "$1/server" && exec env PORT=4620 BJC_API_BIND_HOST=127.0.0.1 FRONTEND_URL=http://127.0.0.1:4621 \
-      node dist/src/main.js) >> "$drill/rollback-api.log" 2>&1 &
+      node "${options[@]}" dist/src/main.js) >> "$drill/rollback-api.log" 2>&1 &
     api_pid=$!
   }
   launch_trial_api "$1"
@@ -143,26 +147,39 @@ smoke_rollback_app() (
   if [[ "$1" == "$repo" ]]; then
     # Both children and the second database were created in this drill.
     endpoint=http://127.0.0.1:4620/api/health
-    [[ "$(sql "$dst" -c "SELECT current_setting('data_directory')")" == "$drill/pgdata" ]]
-    [[ "$(realpath "$drill/pgdata")" == "$root"/drill.*/pgdata ]]
-    db_start=$(now_ms)
-    "$pg/pg_ctl" -D "$drill/pgdata" -m fast -w stop
-    if ! kill -0 "$api_pid" 2>/dev/null; then
-      echo "HOSTED_DISRUPTION=FAIL API exited with the database" >&2
-      exit 1
-    fi
-    if grep -q 'SEARCH_IDLE_CONNECTION_LOST' "$drill/rollback-api.log"; then
-      echo "HOSTED_IDLE_POOL_EVENT=OBSERVED"
-    fi
-    unavailable=$(curl -sS --max-time 20 -o "$drill/health.json" -w '%{http_code}' "$endpoint/ready")
-    [[ "$unavailable" == 503 ]]
-    jq -e '.status=="not_ready" and .checks.database=="error" and .checks.api=="ok"' "$drill/health.json" >/dev/null
-    curl -fsS --max-time 5 "$endpoint/live" | jq -e '.status=="ok"' >/dev/null
-    "$pg/pg_ctl" -D "$drill/pgdata" -l "$drill/postgres.log" -o "-h 127.0.0.1 -p 55435 -k $drill" -w start
-    curl -fsS --retry 5 --retry-delay 1 --max-time 15 "$endpoint/ready" | jq -e '.checks.database=="ok"' >/dev/null
-    db_ms=$(( $(now_ms) - db_start ))
-    echo "HOSTED_DATABASE_RECONNECT=PASS ready_during=503 live_during=200"
-    node "$repo/client/scripts/hosted-rollback-smoke.cjs"
+    trap 'grep -E "^HOSTED_API_FATAL=[A-Z]+ code=[A-Z0-9]+ components=[a-z,/-]+$" "$drill/rollback-api.log" || true' ERR
+    timings=()
+    for round in 1 2 3; do
+      [[ "$(sql "$dst" -c "SELECT current_setting('data_directory')")" == "$drill/pgdata" ]]
+      [[ "$(realpath "$drill/pgdata")" == "$root"/drill.*/pgdata ]]
+      coproc SNAPSHOT { exec node "$repo/server/scripts/dev/hosted-outage-probe.cjs"; }
+      witness=$SNAPSHOT_PID
+      IFS= read -r -t 15 marker <&"${SNAPSHOT[0]}"
+      [[ "$marker" == SNAPSHOT_HELD ]]
+      db_start=$(now_ms)
+      "$pg/pg_ctl" -D "$drill/pgdata" -m fast -w stop
+      wait "$witness"
+      if ! kill -0 "$api_pid" 2>/dev/null; then
+        echo "HOSTED_DISRUPTION=FAIL API exited with the database" >&2
+        grep -E '^HOSTED_API_FATAL=[A-Z]+ code=[A-Z0-9]+ components=[a-z,/-]+$' "$drill/rollback-api.log" || true
+        exit 1
+      fi
+      if grep -q 'SEARCH_IDLE_CONNECTION_LOST' "$drill/rollback-api.log"; then
+        echo "HOSTED_IDLE_POOL_EVENT=OBSERVED"
+      fi
+      unavailable=$(curl -sS --max-time 20 -o "$drill/health.json" -w '%{http_code}' "$endpoint/ready")
+      [[ "$unavailable" == 503 ]]
+      jq -e '.status=="not_ready" and .checks.database=="error" and .checks.api=="ok"' "$drill/health.json" >/dev/null
+      curl -fsS --max-time 5 "$endpoint/live" | jq -e '.status=="ok"' >/dev/null
+      "$pg/pg_ctl" -D "$drill/pgdata" -l "$drill/postgres.log" -o "-h 127.0.0.1 -p 55435 -k $drill" -w start
+      curl -fsS --retry 5 --retry-delay 1 --max-time 15 "$endpoint/ready" | jq -e '.checks.database=="ok"' >/dev/null
+      db_ms=$(( $(now_ms) - db_start ))
+      timings+=("$db_ms")
+      echo "HOSTED_DATABASE_RECONNECT=PASS ready_during=503 live_during=200 round=$round elapsed_ms=$db_ms"
+      node "$repo/client/scripts/hosted-rollback-smoke.cjs"
+    done
+    db_series=$(printf '%s\n' "${timings[@]}" | jq -s '.')
+    db_ms=$(jq 'max' <<<"$db_series")
     [[ "$(realpath "/proc/$api_pid/cwd")" == "$repo/server" && "$(ps -o ppid= -p "$api_pid" | tr -d ' ')" == "$BASHPID" ]]
     api_start=$(now_ms)
     kill -KILL "$api_pid"
@@ -175,8 +192,8 @@ smoke_rollback_app() (
     curl -fsS --retry 15 --retry-delay 1 --retry-connrefused --max-time 10 "$endpoint/ready" | jq -e '.status=="ok"' >/dev/null
     api_ms=$(( $(now_ms) - api_start ))
     node "$repo/client/scripts/hosted-rollback-smoke.cjs"
-    jq -n --arg sha "$GITHUB_SHA" --argjson db "$db_ms" --argjson api "$api_ms" \
-      '{sha:$sha,postgresqlMs:$db,readyDuringDbOutage:503,liveDuringDbOutage:200,apiMs:$api,reauthenticated:true}' \
+    jq -n --arg sha "$GITHUB_SHA" --argjson db "$db_ms" --argjson dbSeries "$db_series" --argjson api "$api_ms" \
+      '{sha:$sha,postgresqlMs:$db,postgresqlTrialsMs:$dbSeries,readyDuringDbOutage:503,liveDuringDbOutage:200,apiMs:$api,reauthenticated:true}' \
       > "$RUNNER_TEMP/galilei-measurements/outages.json"
     echo "HOSTED_DISRUPTION=PASS postgres_ms=$db_ms api_ms=$api_ms"
   fi
