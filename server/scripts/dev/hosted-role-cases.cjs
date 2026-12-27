@@ -86,6 +86,22 @@ module.exports = async function roleCases({ identities, run, get, post, patch, c
       await get(url+'/access',role,{params:info,...asMember});
       await erase(url,info,{...asMember,body:{reason}});
     });
+    if (role !== 'ADMIN') {
+      await run('source management ' + role, () =>
+        require('./hosted-role-source.cjs')({workspaceId,role,post,patch,get,call}));
+      await run('workspace OCR ' + role, async () => {
+        const original = require('node:fs').readFileSync('src/corpus/fixtures/sprint154a1-image-only.pdf');
+        const bytes = Buffer.concat([original, Buffer.from('\n% Scoped image TEST ' + role + '\n')]);
+        const {results} = await post(w+'documents/upload',role,undefined,params,{
+          ...asMember,multipart:req=>req.attach('files',bytes,'Resolución escaneada.pdf'),
+        });
+        assert.ok(results[0].documentId);
+        const job = await post(w+'documents/{id}/ocr',role,{},{
+          workspaceId,id:results[0].documentId,
+        },asMember);
+        assert.ok(job.state && job.state!=='NOT_REQUIRED');
+      });
+    }
     await run('personal scope ' + role, async () => {
       const folders = 'personal/folders';
       const folder = await post(folders,role,{name:'Trabajo de ' + role},{},owner);

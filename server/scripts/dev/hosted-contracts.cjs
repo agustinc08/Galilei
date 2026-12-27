@@ -181,7 +181,7 @@ async function main() {
     await run('anonymous comparison syntax', () => call('GET /api/research/comparisons/resolve', null, 400));
     await run('stats inputs', async () => {
       await post('public/eventos', null, { tipoEvento: 'print_result' });
-      await post('estadisticas/eventos', admin, { tipoEvento: 'print_result' });
+      for(const actor of ['ADMIN','OPERADOR']) await post('estadisticas/eventos', actor, { tipoEvento: 'print_result' });
       await post('estadisticas/eventos/share-link', null, {});
       await call('GET /api/estadisticas/uso/resumen', admin, 400, { query: { fechaDesde: 'ayer' } });
     });
@@ -219,6 +219,10 @@ async function main() {
         await post(url + '/reset-password', admin, { newPassword: reset }, { id });
         await call('GET /api/auth/me', reader, 401, { deny: true, state: 'reset by admin' });
         await login(reset);
+        await patch(url, admin, {rolId:roles.find((role)=>role.nombre==='REVISOR').id},{id});
+        await call('GET /api/auth/me',reader,401,{deny:true,state:'role changed'});
+        await patch(url, admin, {rolId},{id});
+        await login(reset);
         await remove(url, admin, { id });
         await call('GET /api/auth/me', reader, 401, { deny: true, state: 'disabled' });
         await get(url + '/auditoria', admin, { params: { id } });
@@ -226,6 +230,30 @@ async function main() {
         tokens.set(reader, previous);
       }
     });
+    for (const role of identities.keys()) {
+      if (role === reader) continue; // Covered with reset and deactivation above.
+      await run('change own credential ' + role, async () => {
+        const { data: roles } = await get('roles', admin);
+        const email = 'session-' + role.toLowerCase() + '@example.invalid';
+        const password = randomUUID();
+        const {data:user} = await post('usuarios', admin, {
+          nombre:'Cuenta efímera TEST',email,password,rolId:roles.find((r)=>r.nombre===role).id,
+        });
+        const session = await post('auth/login', null, {email,password});
+        assert.equal(session.user.rol.nombre, role);
+        assert.equal(session.user.id, user.id);
+        const previous = tokens.get(role);
+        try {
+          tokens.set(role,session.accessToken);
+          await post('auth/change-password',role,{currentPassword:password,newPassword:randomUUID()}, {},
+            {membership:'self',state:'new temporary account'});
+          await call('GET /api/auth/me',role,401,{deny:true,state:'password changed'});
+        } finally {
+          tokens.set(role,previous);
+        }
+        await remove('usuarios/{id}',admin,{id:user.id});
+      });
+    }
     await run('saved search', async () => {
       const url = 'busquedas-guardadas/{id}';
       const { data: { id } } = await post('busquedas-guardadas', 'OPERADOR',
@@ -249,41 +277,44 @@ async function main() {
       const logs = await get('logs', admin);
       await get('logs/{id}', admin, { params: { id: logs.data[0].id } });
     });
-    await run('norms', async () => {
-      const route = 'normas/{id}';
-      const { data: first } = await post('normas', admin, { codigo: 'TEST', articulo: '123' });
-      const { data: second } = await post('normas', admin, { codigo: 'TEST', articulo: '456' });
-      const params = { id: first.id };
-      await get(route, admin, { params });
-      await patch(route, admin, { titulo: 'Artículo de prueba' }, params);
-      const relation = { articuloDestinoId: second.id, tipoRelacion: 'equivalente' };
-      const { data } = await post(route + '/equivalencias', admin, relation, params);
-      await get(route + '/equivalencias', admin, { params });
-      await call('POST /api/' + route + '/equivalencias', admin, 400, { body: relation, params });
-      await remove('equivalencias-normativas/{id}', admin, { id: data.id });
-      await remove(route, admin, params);
-    });
-    await run('vocabulary', async () => {
-      const institute = 'institutos-juridicos/{id}';
-      const synonym = 'sinonimos-juridicos/{id}';
-      const source = { fuente: 'Procedencia sintética', identificadorFuente: 'TEST-0123' };
-      const { data: item } = await post('institutos-juridicos', admin,
-        { nombre: 'Voz sintética de ensayo', materia: 'Civil', ...source });
-      const params = { id: item.id };
-      await patch(institute, admin, { descripcion: 'Ejemplo de prueba' }, params);
-      await call('POST /api/' + institute + '/activacion', admin, 400, { body: { activo: true }, params });
-      await post(institute + '/revision', admin, { estado: 'APROBADO' }, params);
-      await post(institute + '/activacion', admin, { activo: true }, params);
-      const { data } = await post(institute + '/sinonimos', admin,
-        { termino: 'Voz de prueba', ...source }, params);
-      await get(institute + '/sinonimos', admin, { params });
-      const syn = { id: data.id };
-      await patch(synonym, admin, { termino: 'Voz alterna TEST' }, syn);
-      await post(synonym + '/revision', admin, { estado: 'APROBADO' }, syn);
-      await post(synonym + '/activacion', admin, { activo: true }, syn);
-      await remove(synonym, admin, syn);
-      await remove(institute, admin, params);
-    });
+    for (const actor of ['ADMIN', 'OPERADOR']) {
+      await run('norms ' + actor, async () => {
+        const route = 'normas/{id}';
+        const { data: first } = await post('normas', actor, { codigo: 'TEST-' + actor, articulo: '123' });
+        const { data: second } = await post('normas', actor, { codigo: 'TEST-' + actor, articulo: '456' });
+        const params = { id: first.id };
+        await get(route, actor, { params });
+        await patch(route, actor, { titulo: 'Artículo de prueba' }, params);
+        const relation = { articuloDestinoId: second.id, tipoRelacion: 'equivalente' };
+        const { data } = await post(route + '/equivalencias', actor, relation, params);
+        await get(route + '/equivalencias', actor, { params });
+        await call('POST /api/' + route + '/equivalencias', actor, 400, { body: relation, params });
+        await remove('equivalencias-normativas/{id}', actor, { id: data.id });
+        await remove(route, actor, params);
+      });
+      await run('vocabulary ' + actor, async () => {
+        const institute = 'institutos-juridicos/{id}';
+        const synonym = 'sinonimos-juridicos/{id}';
+        const source = { fuente: 'Procedencia sintética', identificadorFuente: 'TEST-0123-' + actor };
+        const { data: item } = await post('institutos-juridicos', actor,
+          { nombre: 'Voz sintética de ensayo ' + actor, materia: 'Civil', ...source });
+        const params = { id: item.id };
+        await get(institute, actor, {params});
+        await patch(institute, actor, { descripcion: 'Ejemplo de prueba' }, params);
+        await call('POST /api/' + institute + '/activacion', admin, 400, { body: { activo: true }, params });
+        await post(institute + '/revision', admin, { estado: 'APROBADO' }, params);
+        await post(institute + '/activacion', admin, { activo: true }, params);
+        const { data } = await post(institute + '/sinonimos', actor,
+          { termino: 'Voz de prueba ' + actor, ...source }, params);
+        await get(institute + '/sinonimos', actor, { params });
+        const syn = { id: data.id };
+        await patch(synonym, actor, { termino: 'Voz alterna TEST ' + actor }, syn);
+        await post(synonym + '/revision', admin, { estado: 'APROBADO' }, syn);
+        await post(synonym + '/activacion', admin, { activo: true }, syn);
+        await remove(synonym, actor, syn);
+        await remove(institute, actor, params);
+      });
+    }
     for (const url of ['corpus/documents/admin/review','corpus/institutional-ingestions','ocr-human-review/queue',
       'personal/documents','personal/search','personal/search/names']) {
       await run('page zero ' + url, () => call('GET /api/' + url, admin, 400, { query: {page: '0'} }));
