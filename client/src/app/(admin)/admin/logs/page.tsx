@@ -258,6 +258,7 @@ export default function AdminLogsPage() {
           closeDetail();
         }}
       >
+        <div role="presentation" className={styles.drawerBackdrop} onClick={closeDetail} />
         <section className={styles.detailDrawer}>
           <header className={styles.detailHeader}>
             <div><p className={styles.eyebrow}>REGISTRO #{selectedId}</p><h2 id="audit-detail-title">Detalle de auditoría</h2></div>
@@ -287,7 +288,6 @@ export default function AdminLogsPage() {
                 </details>
               </div> : null}
         </section>
-        <button type="button" tabIndex={-1} className={styles.drawerBackdrop} aria-label="Cerrar detalle" onClick={closeDetail} />
       </dialog> : null}
     </div>
   );

@@ -182,6 +182,12 @@ test('audit detail failure leaves the list usable and retries only the detail @p
   await expect(page.getByRole('button', { name: 'Ver detalle del registro 17' })).toBeFocused();
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(page.getByText('Actualizó metadatos')).toBeVisible();
+  const opener = page.getByRole('button', { name: 'Ver detalle del registro 17' });
+  await opener.click();
+  await expect(drawer.getByRole('button', { name: /Cerrar/u })).toHaveCount(1);
+  await drawer.click({ position: { x: 2, y: 2 } });
+  await expect(drawer).toHaveCount(0);
+  await expect(opener).toBeFocused();
 });
 
 test('audit filters use day-first dates and send ISO values @product-polish @audit-dates', async ({ page }) => {
