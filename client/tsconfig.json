@@ -22,6 +22,7 @@
     "src/**/*.tsx",
     "vite.config.ts",
     "playwright.config.ts",
+    "playwright.certification.config.ts",
     "playwright.preprod.config.ts",
     "playwright.research.config.ts",
     "tests/**/*.ts",

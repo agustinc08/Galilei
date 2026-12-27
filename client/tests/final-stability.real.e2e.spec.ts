@@ -612,6 +612,48 @@ async function captureScreen(page: Page, key: string) {
   const name = key + '-' + page.viewportSize()?.width;
   await page.screenshot({ path: getE2eArtifactPath('screens', name + '.png'), animations: 'disabled' });
   const unnamedButtons = await page.getByRole('button', { name: '', exact: true }).count();
+  const unnamedForms = await Promise.all((['textbox', 'combobox', 'searchbox', 'checkbox', 'radio', 'spinbutton'] as const)
+    .map(async role => [role, await page.getByRole(role, {name:'',exact:true}).count()] as const));
+  const visual = await page.evaluate(() => {
+    const sample = (el: Element) => el.tagName.toLowerCase() + '.' + Array.from(el.classList).slice(0,2).join('.');
+    const levels = (css: string) => {
+      const rgb = /^rgb\((\d+), (\d+), (\d+)\)$/u.exec(css);
+      if (!rgb) return null;
+      const [r,g,b] = rgb.slice(1).map(channel => {
+        const x = Number(channel)/255;
+        return x <= 0.04045 ? x/12.92 : ((x+0.055)/1.055)**2.4;
+      });
+      return 0.2126*r + 0.7152*g + 0.0722*b;
+    };
+    const low = new Set<string>();
+    const nested = new Set<string>();
+    let measured = 0, excluded = 0, minimum = 22;
+    for (const el of document.querySelectorAll<HTMLElement>('a[href],button,label,summary,h1,h2,h3,p,th,td,span')) {
+      if (!el.getClientRects().length || el.closest('[hidden],[aria-hidden=true],:disabled,[aria-disabled=true]')) continue;
+      if (el.matches('a[href] button,button a[href]')) nested.add(sample(el.parentElement!) + ' > ' + sample(el));
+      if (!Array.from(el.childNodes).some(node => node.nodeType === Node.TEXT_NODE && node.textContent?.trim())) continue;
+      const style = getComputedStyle(el);
+      if (style.visibility !== 'visible') continue;
+      const fg = levels(style.color);
+      let bg: number|null = null, eligible = true;
+      for (let parent: HTMLElement|null = el; parent; parent=parent.parentElement) {
+        const c = getComputedStyle(parent);
+        if (c.opacity !== '1' || c.filter !== 'none') { eligible=false; break; }
+        if (bg !== null) continue;
+        if (c.backgroundImage !== 'none') { eligible=false; break; }
+        if (c.backgroundColor === 'rgba(0, 0, 0, 0)') continue;
+        bg = levels(c.backgroundColor);
+        if (bg === null) { eligible=false; break; }
+      }
+      if (!eligible || fg === null || bg === null) { excluded++; continue; }
+      const ratio = (Math.max(fg,bg)+0.05)/(Math.min(fg,bg)+0.05);
+      const large = parseFloat(style.fontSize)>=24 || (parseFloat(style.fontSize)>=18.67 && Number(style.fontWeight)>=700);
+      measured++;
+      minimum=Math.min(minimum,ratio);
+      if (ratio < (large ? 3 : 4.5)) low.add(sample(el) + ' ' + style.color + ' ' + ratio.toFixed(2));
+    }
+    return { measured, excluded, minimum:measured ? Number(minimum.toFixed(2)) : null, low:[...low], nested:[...nested] };
+  });
   const measurements = await page.evaluate((unnamedButtons) => ({
     client: document.documentElement.clientWidth,
     scroll: document.documentElement.scrollWidth,
@@ -625,7 +667,9 @@ async function captureScreen(page: Page, key: string) {
       element.clientWidth > 0 && element.scrollWidth > element.clientWidth + 2 &&
       ['hidden', 'clip'].includes(getComputedStyle(element).overflowX)).length,
   }), unnamedButtons);
-  writeFileSync(getE2eArtifactPath('screens', name + '.json'), JSON.stringify(measurements));
+  writeFileSync(getE2eArtifactPath('screens', name + '.json'), JSON.stringify({...measurements,visual,unnamedForms:Object.fromEntries(unnamedForms)}));
+  expect.soft(measurements.unnamedButtons, key).toBe(0);
+  expect.soft(measurements.clippedControls, key).toBe(0);
   expect.soft(measurements.chars, key).toBeGreaterThan(0);
   expect.soft(measurements.scroll, key).toBeLessThanOrEqual(measurements.client + 1);
 }
