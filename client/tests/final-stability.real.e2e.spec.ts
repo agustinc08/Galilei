@@ -950,6 +950,12 @@ test.describe('connected case file', () => {
           if (['consulta-detalle', 'sentencia-detalle', 'consulta-ficha'].includes(name)) {
             await expect.soft(page.locator('body')).toContainText(/1 mar.*2024/u);
           }
+          if (name === 'consulta-ficha' || name === 'sentencia-imprimir') {
+            await expect.soft(page.getByText('Sin sumarios disponibles en esta ficha.')).toBeVisible();
+            await expect.soft(page.getByText('Sin citas disponibles en esta ficha.')).toBeVisible();
+            await expect.soft(page.getByText('Sin archivos PDF disponibles en esta ficha.')).toHaveCount(0);
+            await expect.soft(page.getByText('Resolucion-TEST.pdf')).toBeVisible();
+          }
           if (name === 'consulta-detalle') await expect.soft(page.getByText('Jurisprudencia · Ficha del fallo')).toBeVisible();
           if (name === 'corpus-detalle') {
             await expect.soft(page.getByText('La revisión no está disponible para este documento.')).toBeVisible();

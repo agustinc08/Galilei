@@ -20,8 +20,8 @@ export function FichaSentenciaPrint({ ficha, publicView = false }: Props) {
     <main style={{ maxWidth: 980, margin: '0 auto', padding: 24, display: 'grid', gap: 20 }}>
       <header className={styles.section} style={{ borderBottom: '2px solid #dbe4ee', paddingBottom: 12 }}>
         <strong>Sistema Web de Consulta de Jurisprudencia</strong>
-        <span>Camara Nacional de Apelaciones en lo Civil</span>
-        <span>Fecha de generacion: {formatActivityDate(ficha.generatedAt)}</span>
+        <span>Cámara Nacional de Apelaciones en lo Civil</span>
+        <span>Fecha de generación: {formatActivityDate(ficha.generatedAt)}</span>
         <span>{publicView ? 'Ficha pública' : 'Ficha interna'}</span>
       </header>
 
@@ -41,7 +41,7 @@ export function FichaSentenciaPrint({ ficha, publicView = false }: Props) {
       <section className={styles.section}>
         <strong>Datos del fallo</strong>
         <p>Expediente: {ficha.sentencia.expediente ?? '-'}</p>
-        <p>Caratula: {caratula || '-'}</p>
+        <p>Carátula: {caratula || '-'}</p>
         <p>Magistrados: {ficha.sentencia.magistrados ?? '-'}</p>
         <p>Tipo de fallo: {ficha.sentencia.tipoFallo ?? '-'}</p>
         <p>Cita: {ficha.cita.citaCompleta}</p>
@@ -63,6 +63,7 @@ export function FichaSentenciaPrint({ ficha, publicView = false }: Props) {
 
       <section className={styles.section}>
         <strong>Sumarios</strong>
+        {!ficha.sumarios.length ? <p>Sin sumarios disponibles en esta ficha.</p> : null}
         <div className={styles.listGrid}>
           {ficha.sumarios.map((sumario) => (
             <article key={sumario.id} className={styles.listItem}>
@@ -75,13 +76,14 @@ export function FichaSentenciaPrint({ ficha, publicView = false }: Props) {
 
       <section className={styles.section}>
         <strong>Este fallo cita a</strong>
+        {!ficha.citasFallo?.length ? <p>Sin citas disponibles en esta ficha.</p> : null}
         <div className={styles.listGrid}>
           {(ficha.citasFallo ?? []).map((cita) => (
             <article key={cita.id} className={styles.listItem}>
               <strong>{cita.tipo} | {cita.referencia}</strong>
               {!publicView ? (
                 <span className={styles.mutedText}>
-                  {cita.confirmada ? 'Confirmada' : 'Pendiente de revision'}
+                  {cita.confirmada ? 'Confirmada' : 'Pendiente de revisión'}
                 </span>
               ) : null}
               {cita.contexto ? <p>{cita.contexto}</p> : null}
@@ -92,6 +94,7 @@ export function FichaSentenciaPrint({ ficha, publicView = false }: Props) {
 
       <section className={styles.section}>
         <strong>PDFs asociados</strong>
+        {!ficha.archivosPdf.length ? <p>Sin archivos PDF disponibles en esta ficha.</p> : null}
         <div className={styles.listGrid}>
           {ficha.archivosPdf.map((archivo) => (
             <article key={archivo.id} className={styles.listItem}>
