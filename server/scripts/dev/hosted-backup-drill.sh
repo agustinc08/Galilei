@@ -68,7 +68,7 @@ export OPENSEARCH_INDEX_ALIAS=galilei-ci-restore-active OPENSEARCH_INDEX_PREFIX=
 node scripts/dev/hosted-recovery-fixtures.cjs restored
 echo "HOSTED_FULL_RESTORE=PASS independent_postgres=true elapsed_seconds=$((SECONDS - started))"
 
-base=465a3f17716e4c3cc95481eb3c237979e53f7684
+base=264f1479f7bd147fcab82a6cfbe0b042e25046b1
 repo="$(git rev-parse --show-toplevel)"
 git -C "$repo" fetch --no-tags --depth=1 origin "$base"
 git -C "$repo" diff --exit-code "$base" HEAD -- server/prisma/schema.prisma server/prisma/migrations

@@ -1,0 +1,248 @@
+'use strict';
+// Hosted-only application tests. No target URL or externally supplied account list.
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { randomUUID } = require('node:crypto');
+const { Client } = require('pg');
+const request = require('supertest');
+const { NestFactory } = require('@nestjs/core');
+const { ValidationPipe } = require('@nestjs/common');
+
+async function main() {
+  const env = process.env;
+  assert.equal(env.RUNNER_ENVIRONMENT, 'github-hosted');
+  assert.equal(env.GITHUB_ACTIONS, 'true');
+  assert.equal(env.BJC_DEPLOYMENT_ENV, 'development');
+  assert.equal(env.OPENSEARCH_NODE, 'http://127.0.0.1:19239');
+  assert.equal(env.OPENSEARCH_INDEX_ALIAS, 'galilei-ci-browser-active');
+  assert.match(env.DATABASE_URL, /^postgresql:\/\/bjc_dev:[a-f0-9]+@127\.0\.0\.1:55435\/galilei_page_aware_suite9_from38$/u);
+  const root = fs.realpathSync(env.BJC_QA_ROOT);
+  assert.equal(path.dirname(root), fs.realpathSync(env.RUNNER_TEMP));
+  assert.equal(fs.realpathSync(env.BJC_CORPUS_STORAGE_PATH), path.join(root, 'browser-storage'));
+  assert.equal(fs.realpathSync(env.SPRINT10_CREDENTIALS_PATH), path.join(root, 'pilot-credentials.json'));
+  const db = new Client({ connectionString: env.DATABASE_URL });
+  await db.connect();
+  try {
+    const { rows: [identity] } = await db.query("SELECT current_setting('data_directory') AS dir");
+    assert.equal(fs.realpathSync(identity.dir), path.join(root, 'pgdata'));
+  } finally {
+    await db.end();
+  }
+  const { createApplicationAfterPreflight } = require('../../dist/src/config/runtime-bootstrap');
+  const { AppModule } = require('../../dist/src/app.module');
+  const { SafeExceptionFilter } = require('../../dist/src/safe-exception.filter');
+  const { LocalApiRateLimiter } = require('../../dist/src/rate-limit.middleware');
+  const { application: app } = await createApplicationAfterPreflight(env,
+    () => NestFactory.create(AppModule, { logger: ['error'] }));
+  const read = (file) => JSON.parse(fs.readFileSync(path.join(root, file), 'utf8'));
+  const { routes } = read('http-route-catalog.json');
+  const catalog = new Map(routes.map((r) => [r.method + ' ' + r.url, r]));
+  const { accounts } = read('pilot-credentials.json');
+  const roleKeys = {
+    ADMIN: 'admin', OPERADOR: 'operator', LECTOR: 'reader', REVISOR: 'reviewer',
+    DIGESTO: 'digesto', JURISPRUDENCIA: 'jurisprudencia',
+  };
+  const identities = new Map();
+  const tokens = new Map();
+  const failures = [];
+  let attempts = 0;
+  try {
+    const limiter = new LocalApiRateLimiter();
+    app.use(limiter.middleware());
+    app.useGlobalInterceptors(limiter.authenticated());
+    app.useGlobalFilters(new SafeExceptionFilter());
+    app.useGlobalPipes(new ValidationPipe({ whitelist: true, transform: true, forbidNonWhitelisted: true }));
+    app.setGlobalPrefix('api');
+    await app.listen(0, '127.0.0.1');
+    const server = app.getHttpServer();
+    const paths = app.getHttpAdapter().getInstance().router.stack.flatMap(({ route }) => {
+      if (!route || !route.path.startsWith('/api/')) return [];
+      return Object.keys(route.methods).map((method) =>
+        method.toUpperCase() + ' ' + route.path.replace(/:(\w+)/gu, '{$1}').replace(/\/$/u, ''));
+    });
+    assert.deepEqual(paths.sort(), [...catalog.keys()].sort());
+    console.log('HOSTED_REGISTERED_ROUTES_MATCH', paths.length);
+    const run = async (name, fn) => {
+      try {
+        await fn();
+      } catch (error) {
+        // Do not serialize response bodies, request arguments, headers, or tokens.
+        failures.push(name);
+        console.error('CONTRACT_FAILURE', name, error.code ?? error.name, error.stack?.split('\n').find((s) => s.includes('hosted-contracts.cjs:')));
+      }
+    };
+    const call = async (key, role, status, opts = {}) => {
+      const route = catalog.get(key);
+      assert.ok(route, 'Unknown operation');
+      const target = route.url.replace(/\{(\w+)\}/gu, (_, field) =>
+        encodeURIComponent(opts.params?.[field] ?? 'fixture-absent'));
+      const req = request(server)[route.method.toLowerCase()](target).timeout(12000);
+      if (role) {
+        assert.ok(tokens.has(role));
+        req.set('Authorization', 'Bearer ' + tokens.get(role));
+      }
+      if (opts.query) req.query(opts.query);
+      if (opts.body) req.send(opts.body);
+      if (opts.multipart) opts.multipart(req);
+      const res = await req;
+      attempts++;
+      if (res.status !== status) {
+        console.error('CONTRACT_STATUS', key, role ?? 'anonymous', opts.test ?? '', status, res.status);
+        throw new Error('Unexpected HTTP status');
+      }
+      if (opts.check) await opts.check(res);
+      const permission = opts.deny ? 'DENY' : !route.public && status < 300 && role ? 'ALLOW' : null;
+      const entry = {
+        id: (permission ? 'ACL-' : '') + 'SUPERTEST-' + attempts,
+        kind: 'http-integration', method: route.method, route: route.url,
+        environment: 'hosted-nest-appmodule-postgresql-v4', suite: 'scripts/dev/hosted-contracts.cjs',
+        test: opts.test ?? key, role: role ?? (opts.deny ? 'ANONYMOUS' : null),
+        membership: opts.membership ?? null, resourceState: opts.state ?? null,
+        permission, expected: [status], observed: res.status,
+      };
+      fs.appendFileSync(path.join(root, 'jest-http-evidence.ndjson'), JSON.stringify(entry) + '\n');
+      return res.body;
+    };
+    const get = (url, role, opts) => call('GET /api/' + url, role, 200, opts);
+    const post = (url, role, body, params, opts) => call('POST /api/' + url, role, 201, { body, params, ...opts });
+    const patch = (url, role, body, params, opts) => call('PATCH /api/' + url, role, 200, { body, params, ...opts });
+    const remove = (url, role, params) => call('DELETE /api/' + url, role, 200, { params });
+    const admin = 'ADMIN';
+    const reader = 'LECTOR';
+    for (const [role, key] of Object.entries(roleKeys)) {
+      const session = await post('auth/login', null, accounts[key], undefined, {
+        check: (res) => {
+          assert.ok(res.body.accessToken);
+          assert.equal(res.body.user.rol.nombre, role);
+        },
+      });
+      tokens.set(role, session.accessToken);
+      identities.set(role, session.user.id);
+      await get('auth/me', role, { check: (res) => assert.equal(res.body.id, session.user.id) });
+    }
+
+    // Only the session and global role policy is tested here. Resource decisions
+    // require separate fixtures with a known owner, membership and lifecycle.
+    for (const [key, route] of catalog) {
+      if (!route.public) {
+        await run('session ' + key, () => call(key, null, 401,
+          { deny: true, test: 'session required', state: 'before resource lookup' }));
+        for (const role of Object.keys(roleKeys)) {
+          if (!route.roles.length || route.roles.includes('ROLES.' + role)) continue;
+          await run('role ' + role + ' ' + key, () => call(key, role, 403,
+            { deny: true, test: 'role excluded', state: 'before resource lookup' }));
+        }
+      }
+      const actor = route.public ? null : route.roles[0]?.slice(6) ?? admin;
+      if (route.inputs.some((input) => input.kind === 'Param' && input.pipes.includes('ParseIntPipe'))) {
+        await run('integer ' + key, () => call(key, actor, 400, { test: 'non-numeric path parameter' }));
+      }
+      const dto = route.inputs.find((entry) =>
+        ['Body', 'Query'].includes(entry.kind) && entry.type?.endsWith('Dto'));
+      if (dto) {
+        await run('DTO ' + key, () => call(key, actor, 400, {
+          params: Object.fromEntries(route.inputs.filter((p) => p.kind === 'Param').map((p) => [p.field, 1])),
+          [dto.kind.toLowerCase()]: { campoFueraDelContrato: 'TEST' }, test: 'reject undeclared ' + dto.kind + ' property',
+        }));
+      }
+    }
+    for (const [key, route] of catalog) {
+      if (route.method !== 'GET' || route.url.includes('{')) continue;
+      const url = route.url.slice(5);
+      const actor = route.public ? null : route.roles[0]?.slice(6) ?? admin;
+      if (url === 'research/comparisons/resolve' || url === 'research/comparisons/notes') continue;
+      const query = {
+        'busqueda/simple': { query: 'responsabilidad civil' }, 'busqueda/cita': { q: 'daños' },
+        'busqueda/interpretar': { q: 'daños', operador: 'AND' },
+        'busqueda/avanzada/exportar': { q: 'daños', formato: 'csv' },
+        'public/busqueda/interpretacion': { q: 'daños' }, 'public/busqueda': { q: 'daños' },
+        'sentencias/buscar': { query: 'daños' }, 'sumarios/buscar': { query: 'daños' },
+        'personal/search': { q: 'daños' }, 'personal/search/names': { q: 'daños' },
+      }[url] ?? (url.includes('sugerencias') ? { q: 'daño' } : undefined);
+      await run('read ' + key, () => get(url, actor, { query, check: (res) => {
+        if (url === 'ia/health') assert.deepEqual(Object.keys(res.body).sort(), ['message', 'ok']);
+        if (url === 'usuarios') assert.ok(res.body.data.every((user) => !('passwordHash' in user)));
+        if (url === 'public/busqueda') assert.ok(Array.isArray(res.body.federated.results));
+      } }));
+    }
+    await run('own comparison notes', async () => {
+      await get('research/comparisons/notes', reader, { query: { slugs: 'test-uno,test-dos' } });
+      await call('GET /api/research/comparisons/notes', reader, 400);
+    });
+    await run('anonymous comparison syntax', () => call('GET /api/research/comparisons/resolve', null, 400));
+    await run('stats inputs', async () => {
+      await post('public/eventos', null, { tipoEvento: 'print_result' });
+      await post('estadisticas/eventos', admin, { tipoEvento: 'print_result' });
+      await post('estadisticas/eventos/share-link', null, {});
+      await call('GET /api/estadisticas/uso/resumen', admin, 400, { query: { fechaDesde: 'ayer' } });
+    });
+    await run('catalogs', async () => {
+      for (const name of ['salas', 'tipos-fallo', 'tribunales-origen']) {
+        const url = 'catalogos/' + name;
+        const { data } = await post(url, admin, { nombre: 'Sintético ' + name });
+        await patch(url + '/{id}', admin, { nombre: 'TEST ' + name }, { id: data.id });
+      }
+    });
+    await run('user lifecycle', async () => {
+      const { data: roles } = await get('roles', admin);
+      const rolId = roles.find((role) => role.nombre === reader).id;
+      const initial = randomUUID();
+      const email = 'synthetic-lifecycle@example.invalid';
+      const { data: { id } } = await post('usuarios', admin,
+        { nombre: 'TEST', password: initial, email, rolId });
+      const url = 'usuarios/{id}';
+      await get(url, admin, { params: { id } });
+      await patch(url, admin, { apellido: 'Sintético' }, { id });
+      const login = async (password) => {
+        const session = await post('auth/login', null, { email, password });
+        tokens.set(reader, session.accessToken);
+      };
+      const previous = tokens.get(reader);
+      try {
+        await login(initial);
+        const changed = randomUUID();
+        await post('auth/change-password', reader, { currentPassword: initial, newPassword: changed });
+        await call('GET /api/auth/me', reader, 401, { deny: true, state: 'password changed' });
+        await login(changed);
+        const reset = randomUUID();
+        await post(url + '/reset-password', admin, { newPassword: reset }, { id });
+        await call('GET /api/auth/me', reader, 401, { deny: true, state: 'reset by admin' });
+        await login(reset);
+        await remove(url, admin, { id });
+        await call('GET /api/auth/me', reader, 401, { deny: true, state: 'disabled' });
+        await get(url + '/auditoria', admin, { params: { id } });
+      } finally {
+        tokens.set(reader, previous);
+      }
+    });
+    await run('saved search', async () => {
+      const url = 'busquedas-guardadas/{id}';
+      const { data: { id } } = await post('busquedas-guardadas', reader,
+        { nombre: 'Daños sintéticos', queryJson: { q: 'daños' } });
+      await get(url, reader, { params: { id } });
+      await call('GET /api/' + url, admin, 404, { params: { id }, deny: true, membership: 'non-owner', state: 'saved' });
+      const { meta } = await get(url + '/novedades', reader, { params: { id } });
+      await post(url + '/novedades/vistas', reader, { viewedThrough: meta.evaluatedAt }, { id });
+      await remove(url, reader, { id });
+    });
+    await run('role lifecycle', async () => {
+      const { data: { id } } = await post('roles', admin, { nombre: 'SYNTHETIC_UNUSED' });
+      await get('roles/{id}', admin, { params: { id } });
+      await patch('roles/{id}', admin, { descripcion: 'TEST' }, { id });
+      await remove('roles/{id}', admin, { id });
+    });
+    await run('incident report', () => post('reportes-problemas', reader,
+      { tipo: 'FUNCIONAMIENTO', descripcion: 'Informe sintético de ensayo', ruta: '/personal' }));
+    console.log('HOSTED_CONTRACTS', JSON.stringify({ attempts, failures: failures.length }));
+    if (failures.length) process.exitCode = 1;
+  } finally {
+    await app.close();
+  }
+}
+
+main().catch((error) => {
+  console.error('Hosted contracts failed', error.code ?? error.name,
+    error.stack?.split('\n').find((s) => s.includes('hosted-contracts.cjs:')));
+  process.exitCode = 1;
+});
