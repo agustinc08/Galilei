@@ -70,6 +70,9 @@ async function main(){
       }
       return {visible,title,matchingMetadata:rows.length};
     };
+    report.recognition=[];
+    for(const suite of ['development'])report.recognition.push(await require('./hosted-ocr-index.cjs')(search,suite));
+    persist();
     report.before=await parity();
     app=await require('./hosted-test-app.cjs')();
     const server=app.getHttpServer();
