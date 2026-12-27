@@ -42,3 +42,5 @@ En 6b71cdd se contaron 589 archivos en src y 84 agrupaciones funcionales. Client
 En fe597aa la incorporación de la fábrica de pools y su regresión dejó el inventario en 591 archivos, 275 fuentes de servidor con 54.213 líneas y 123 pruebas bajo server/src. El cliente conservó 193 fuentes. Se mantuvieron 84 agrupaciones y cero ciclos detectados en el grafo estático. Es el corte usado para los CSV de fuentes.
 
 El corte 7c248d7 deja 592 archivos JS/TS versionados en src. Los [84 grupos](modulos.csv) abarcan 193 fuentes de cliente, 275 fuentes de servidor y 124 ficheros de prueba del servidor. También se revisaron los recorridos de navegador, pruebas de cliente y los scripts fuera de src, contabilizados en sus respectivas suites. Se conservan los datos de cortes anteriores para identificar diferencias entre versiones.
+
+Tras el ajuste de conexiones en 04c62a1 se repitió el barrido. El número de archivos analizados bajo src se mantuvo en 592 y el recuento de líneas de servidor sin pruebas pasó a 54.273. La sonda de interrupción sólo se ejecuta en el runner de TEST. No forma parte del arranque de la aplicación instalada.

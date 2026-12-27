@@ -80,11 +80,19 @@ El alta, el lote o el formulario general podían modificar publicación o activi
 
 ### G10 · Continuidad ante caída de PostgreSQL
 
-**Corregido** · [15d1aa3](https://github.com/agustinc08/Galilei/commit/15d1aa3) · `server/src/busqueda/search-pool.ts:14`
+**Pendiente de verificación completa** · [15d1aa3](https://github.com/agustinc08/Galilei/commit/15d1aa3) · `server/src/busqueda/search-pool.ts:14`
 
 Al detener el clúster restaurado en 52076233283 la API dejó de aceptar conexiones y no pudo informar el estado degradado. Interrumpe las consultas y requiere reinicio. Los tres pools de búsqueda dejaban sin capturar el evento error de una conexión ociosa. Se reprodujo en los tres. Se maneja ese evento con registro limitado sin datos privados. No se reintentan escrituras ni se ocultan errores de consulta.
 
 **Regresión** · Tres casos Jest rojos y luego verdes. En hosted-backup-drill.sh detener sólo PostgreSQL de la copia, exigir 503 de ready y 200 de live, recuperar conexión y login antes de interrumpir la API por separado. Véase `search-pool.spec.ts`.
+
+### G68 · Conexión activa entre sentencias SQL
+
+**Pendiente de verificación completa** · [04c62a1](https://github.com/agustinc08/Galilei/commit/04c62a1) · `server/src/busqueda/opensearch/opensearch-document.repository.ts:238`
+
+Al interrumpir una conexión reservada por el proyector mientras mantenía un bloqueo o una instantánea, un evento de error sin receptor podía terminar el proceso. Ambas regresiones fallaron con un error sin manejar. En 52081608447 la API se detuvo al interrumpir PostgreSQL, sin traza que permita atribuir exclusivamente ese episodio a esta ruta. El pool retira su receptor al prestar la conexión. Ahora se vigila hasta devolverla, se rechaza la operación si se perdió la conexión y se descarta la sesión fallida. Es una causa distinta de la conexión ociosa de G10.
+
+**Regresión** · Emitir el error durante el trabajo fuera de la consulta, tanto con bloqueo como en lectura repetible, y verificar rechazo, descarte y retiro del receptor. En TEST repetir la interrupción con una conexión real reservada por un proceso testigo. Véase `opensearch-document.repository.spec.ts`.
 
 ## P2
 
@@ -162,7 +170,7 @@ Solicitar página cero o un valor inválido devolvía de forma silenciosa la pri
 
 ### G20 · Resumen de carga
 
-**Corregido** · [098fd74](https://github.com/agustinc08/Galilei/commit/098fd74) · `server/src/corpus/workspace-administration.dto.ts:90`
+**Corregido** · [098fd74](https://github.com/agustinc08/Galilei/commit/098fd74) · `server/src/corpus/workspace-administration.dto.ts:96`
 
 Enviar rootFolderNames como cadena llegaba al tratamiento de arreglos y fallaba. Faltaban validación de nombres y cantidades y una defensa del servicio. Se agregaron ambas.
 
@@ -354,7 +362,7 @@ El control podía aceptar un resumen positivo sin casos de aplicación completa 
 
 ### G44 · Detalle de auditoría
 
-**Pendiente de verificación completa** · [661a23a](https://github.com/agustinc08/Galilei/commit/661a23a) · `client/src/app/(admin)/admin/logs/page.tsx:113`
+**Corregido** · [661a23a](https://github.com/agustinc08/Galilei/commit/661a23a) · `client/src/app/(admin)/admin/logs/page.tsx:113`
 
 Con teclado, al abrir el detalle el foco permanecía en los registros y Escape no lo cerraba. Se podía operar detrás de la capa. La sección sólo declaraba aria-modal. Se cambió a un diálogo nativo con showModal, cierre explícito y retorno de foco.
 
@@ -386,7 +394,7 @@ En ocho entradas había ayudas, estados o identificadores de difícil lectura. S
 
 ### G59 · Destinos de la sentencia
 
-**Pendiente de verificación completa** · [17f4be3](https://github.com/agustinc08/Galilei/commit/17f4be3) · `client/src/components/consulta/ConsultaResultadoCard.tsx:104`
+**Corregido** · [17f4be3](https://github.com/agustinc08/Galilei/commit/17f4be3) · `client/src/components/consulta/ConsultaResultadoCard.tsx:104`
 
 En un resultado publicado desde Corpus, dos enlaces consecutivos llamados «Ver fallo» llevaban a la ficha y al visor. Era imposible distinguir su destino por nombre. Se reutilizaba el rótulo en la acción de detalle y en el visor cuando había PDF. Se conserva el segundo y se nombra la ficha «Ver ficha del fallo».
 
@@ -402,7 +410,7 @@ Las dos citas de operator-published.png mostraban «Sala Sala H». Se reproducí
 
 ### G63 · Acción de cierre del panel
 
-**Pendiente de verificación completa** · [2bf5b08](https://github.com/agustinc08/Galilei/commit/2bf5b08) · `client/src/app/(admin)/admin/logs/page.tsx:261`
+**Corregido** · [2bf5b08](https://github.com/agustinc08/Galilei/commit/2bf5b08) · `client/src/app/(admin)/admin/logs/page.tsx:261`
 
 Al colocar el fondo dentro del diálogo se exponían dos controles accesibles para cerrar. Dos pruebas de la interfaz simulada de 52078981647 dejaron de poder identificar el botón de forma estricta. El fondo se había implementado como otro botón. Se conserva el clic de fondo como interacción opcional y un único botón visible operable por teclado. Escape sigue cerrando el diálogo.
 
@@ -410,7 +418,7 @@ Al colocar el fondo dentro del diálogo se exponían dos controles accesibles pa
 
 ### G64 · Bloqueo al solicitar un escaneo
 
-**Pendiente de verificación completa** · [5984140](https://github.com/agustinc08/Galilei/commit/5984140) · `server/src/corpus/document-source.service.ts:338`
+**Corregido** · [5984140](https://github.com/agustinc08/Galilei/commit/5984140) · `server/src/corpus/document-source.service.ts:338`
 
 Si fallaba la actualización de la fecha de inicio se conservaba una ejecución activa que impedía reintentar. En la prueba inicial quedó un bloqueo sin tarea programada. Se confirmaba el alta antes de guardar los metadatos. La creación, la fecha y el registro de la petición forman ahora una transacción. Se programa el trabajo sólo al confirmar. Al finalizar normalmente se actualizan juntos la ejecución y su fuente.
 
@@ -418,7 +426,7 @@ Si fallaba la actualización de la fecha de inicio se conservaba una ejecución 
 
 ### G65 · Estado al recuperar escaneos
 
-**Pendiente de verificación completa** · [5984140](https://github.com/agustinc08/Galilei/commit/5984140) · `server/src/corpus/document-source.service.ts:97`
+**Corregido** · [5984140](https://github.com/agustinc08/Galilei/commit/5984140) · `server/src/corpus/document-source.service.ts:97`
 
 Un trabajo que terminara entre la lectura y la recuperación de arranque podía acabar etiquetado como fallido. La prueba inicial modificó su fuente aun sin recuperar la tarea. La actualización se limitaba por identificador. Se comprueba el estado en la propia escritura y sólo se marca la fuente de las filas efectivamente recuperadas dentro de la transacción.
 
@@ -426,11 +434,19 @@ Un trabajo que terminara entre la lectura y la recuperación de arranque podía 
 
 ### G66 · Cierre de un escaneo sin bloqueo vigente
 
-**Pendiente de verificación completa** · [7c248d7](https://github.com/agustinc08/Galilei/commit/7c248d7) · `server/src/corpus/document-source.service.ts:732`
+**Corregido** · [7c248d7](https://github.com/agustinc08/Galilei/commit/7c248d7) · `server/src/corpus/document-source.service.ts:732`
 
 Si una tarea antigua fallaba podía sobrescribir el último estado de una fuente recuperada y dejar una señal de error incorrecta. Antes del cambio se registró una escritura en lugar de cero. Cada etapa daba por hecho que aún era propietaria. Se condicionan inicio, contadores y cierre al bloqueo vigente. Ante error, liberar la tarea y registrar el resultado de la fuente se confirman juntos sólo si la ejecución mantenía el bloqueo.
 
 **Regresión** · Hacer fallar la lectura de una fuente, con bloqueo ya liberado y con uno vigente. Comprobar en el primer caso que no se escribe y en el segundo que se libera el bloqueo y se marca la ejecución fallida. Véase `document-source-consistency.spec.ts`.
+
+### G69 · Bloqueo de proyección sin liberación confirmada
+
+**Pendiente de verificación completa** · [04c62a1](https://github.com/agustinc08/Galilei/commit/04c62a1) · `server/src/busqueda/opensearch/opensearch-document.repository.ts:451`
+
+Un error al liberar el bloqueo se ignoraba y la conexión podía volver al pool. También se podía reutilizar una sesión en la que el rollback no se había confirmado. Se descartaba el fallo del desbloqueo. Ahora se comprueba su resultado. Sólo se reutilizan sesiones que terminaron correctamente y se conserva el primer error si falla la reversión.
+
+**Regresión** · Simular error de desbloqueo, respuesta negativa y rollback rechazado. Verificar descarte de la sesión y propagación del error. Cuatro pruebas fallaron inicialmente. Pasaron las 15 de repositorio, sincronización y pool tras la corrección, incluida una comprobación nueva de unlock negativo. Véase `opensearch-document.repository.spec.ts`.
 
 ## P3
 
@@ -524,7 +540,7 @@ El JSON de OCR generado por Linux declaraba Edge Chromium sin usar ese canal. El
 
 ### G60 · Recuento público
 
-**Pendiente de verificación completa** · [17f4be3](https://github.com/agustinc08/Galilei/commit/17f4be3) · `client/src/components/consulta/ConsultaPaginacion.tsx:37`
+**Corregido** · [17f4be3](https://github.com/agustinc08/Galilei/commit/17f4be3) · `client/src/components/consulta/ConsultaPaginacion.tsx:37`
 
 La misma consulta mostraba «1 resultado» en cabecera y «1 resultados» al pie. La paginación usaba el plural invariable. Se mantiene el formato numérico y se escoge el singular con total uno.
 
@@ -532,7 +548,7 @@ La misma consulta mostraba «1 resultado» en cabecera y «1 resultados» al pie
 
 ### G61 · Evidencia del visor público
 
-**Pendiente de verificación completa** · [17f4be3](https://github.com/agustinc08/Galilei/commit/17f4be3) · `client/tests/jurisprudencia-j901.e2e.spec.ts:170`
+**Corregido** · [17f4be3](https://github.com/agustinc08/Galilei/commit/17f4be3) · `client/tests/jurisprudencia-j901.e2e.spec.ts:170`
 
 La captura de la prueba de publicación se obtenía con el encabezado visible, aun cuando el PDF no se había procesado. No acreditaba la búsqueda en el contenido. Se esperaba sólo el título. Ahora se espera el procesamiento de texto en el navegador y se verifica una frase de la primera página antes de guardar la captura.
 
@@ -540,11 +556,19 @@ La captura de la prueba de publicación se obtenía con el encabezado visible, a
 
 ### G67 · Aviso operativo de recuperación
 
-**Pendiente de verificación completa** · [7c248d7](https://github.com/agustinc08/Galilei/commit/7c248d7) · `server/src/corpus/document-source.service.ts:754`
+**Corregido** · [7c248d7](https://github.com/agustinc08/Galilei/commit/7c248d7) · `server/src/corpus/document-source.service.ts:754`
 
 Si PostgreSQL tampoco permitía registrar el fallo de la tarea se perdía el aviso de recuperación. La regresión inicial no recibió ninguna notificación. Se descartaban las excepciones del cierre. El fallo de persistencia y el de auditoría emiten señales distintas sin incluir el error original. El documento 16 explica el alcance y los controles del operador.
 
 **Regresión** · Interrumpir lectura y escritura con un error que contiene una ruta ficticia. Verificar exactamente una advertencia fija y ningún detalle privado. Pasaron los cinco casos unitarios del escáner. Véase `document-source-consistency.spec.ts`.
+
+### G70 · Evidencia visual de la hoja del PDF
+
+**Pendiente de verificación completa** · [d68768a](https://github.com/agustinc08/Galilei/commit/d68768a) · `client/tests/jurisprudencia-j901.e2e.spec.ts:188`
+
+En 316d5bd la búsqueda encontró la frase pero el área del PDF en la captura del navegador alojado fue blanca. Se midieron cero filas con tinta en el área central bajo la barra. El final de la extracción textual es independiente del dibujo del visor nativo. Se prueba ese recorrido con Chromium completo y se comprueba la presencia de trazos en la hoja. Se acomodó el texto sintético en cuatro líneas para evitar desbordar su ancho.
+
+**Regresión** · Abrir el fallo, consultar la frase, exigir la primera página, medir filas con tinta sobre fondo claro en el marco, guardar la captura y cotejar el PDF descargado por hash. Se conservan todas las comprobaciones anteriores. Véase `jurisprudencia-j901.e2e.spec.ts`.
 
 ## Riesgos y decisiones que no deben confundirse con defectos corregidos
 

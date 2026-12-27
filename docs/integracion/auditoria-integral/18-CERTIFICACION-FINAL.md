@@ -2,12 +2,12 @@
 
 **Resultado de la candidata · BLOCKED.** El requisito de autorización efectiva y respuesta 2xx sigue abierto en DELETE /api/archivos/{id}. [Decisión y consecuencias](01-AUDITORIA-EJECUTIVA.md). No se ejecutó integración a otra rama. No hay autorización para una beta ni para desplegar.
 
-Esta copia versionada es el corte de evidencia del **2026-12-27 08:39:40 UTC**. La base de las cifras de CI es [f674c3d · 52078981647](https://github.com/agustinc08/Galilei/actions/runs/52078981647). Los cambios posteriores a ese corte se identifican en el documento 17. El SHA del commit que incluye estos archivos sólo se conoce después de guardarlos. La verificación de la última ejecución, su SHA exacto, el estado del clon y los tiempos finales se entregan en el acta de cierre externa al commit y se pueden confrontar con [Actions de esta rama](https://github.com/agustinc08/Galilei/actions/workflows/ci.yml?query=branch%3Afeature%2Fgalilei-final-stability-certification).
+Esta copia versionada es el corte de evidencia del **2026-12-27 09:09:06 UTC**. La base de las cifras de CI es [316d5bd · 52081608447](https://github.com/agustinc08/Galilei/actions/runs/52081608447). Los cambios posteriores a ese corte se identifican en el documento 17. El SHA del commit que incluye estos archivos sólo se conoce después de guardarlos. La verificación de la última ejecución, su SHA exacto, el estado del clon y los tiempos finales se entregan en el acta de cierre externa al commit y se pueden confrontar con [Actions de esta rama](https://github.com/agustinc08/Galilei/actions/workflows/ci.yml?query=branch%3Afeature%2Fgalilei-final-stability-certification).
 
 ## Indicadores del corte
 
 ```text
-AUDIT_DURATION_MINUTES=184.15
+AUDIT_DURATION_MINUTES=213.58
 AUDIT_DURATION_REQUIREMENT=PASS
 ARCHITECTURE_REVIEW=PASS
 CODE_QUALITY=PARTIAL
@@ -15,15 +15,15 @@ SECURITY_CERTIFICATION=PARTIAL
 P0_FOUND=0
 P0_FIXED=0
 P0_OPEN=0
-P1_FOUND=10
-P1_FIXED=10
-P1_OPEN=0
-P2_FOUND=43
-P2_FIXED=37
-P2_OPEN=6
-P3_FOUND=14
-P3_FIXED=11
-P3_OPEN=3
+P1_FOUND=11
+P1_FIXED=9
+P1_OPEN=2
+P2_FOUND=44
+P2_FIXED=43
+P2_OPEN=1
+P3_FOUND=15
+P3_FIXED=14
+P3_OPEN=1
 HTTP_INVENTORY_TOTAL=335
 HTTP_INVENTORY_MATCH=YES
 HTTP_REAL_COVERAGE=335/335 (100%)
@@ -46,18 +46,18 @@ OCR_CERTIFICATION=PARTIAL
 SEARCH_CERTIFICATION=PARTIAL
 FRONTEND_CERTIFICATION=PARTIAL
 STORAGE_BEFORE=778596403 B
-STORAGE_AFTER=782342694 B
+STORAGE_AFTER=782470736 B
 STORAGE_SAVINGS=0 B
 STORAGE_OPTIMIZATION=PARTIAL
-POSTGRESQL_CERTIFICATION=PASS
+POSTGRESQL_CERTIFICATION=PARTIAL
 OPENSEARCH_CERTIFICATION=PASS
 BACKEND_TESTS=PARTIAL
 FRONTEND_TESTS=PASS
-REAL_INTEGRATION_TESTS=PASS
+REAL_INTEGRATION_TESTS=PARTIAL
 REAL_E2E_TESTS=PASS
 DEPENDENCY_AUDIT=PASS
 FULL_BACKUP_RESTORE_TEST=PASS
-SAFE_ROLLBACK_TEST=PASS
+SAFE_ROLLBACK_TEST=BLOCKED
 PERFORMANCE_CERTIFICATION=PARTIAL
 SERVER_SIZING_COMPLETED=PASS
 CAPACITY_500_USERS=NOT_CERTIFIED
@@ -80,11 +80,13 @@ OPEN_BETA_READINESS=BLOCKED
 
 ## Pruebas que respaldan la decisión
 
-En f674c3d se aprobaron cinco de siete trabajos. El instalador usó el lock congelado. Compilaron backend y cliente y pasaron typecheck y ESLint. La validación del servidor informó 845 pruebas Jest aprobadas. El cliente informó 11 y 56 casos de Node, 29 de investigación, 25 de flujos privados y 56 de 58 de UX simulada. El estado FRONTEND_TESTS indica el conjunto de pruebas unitarias. Los dos fallos del navegador simulado motivaron la corrección 2bf5b08. Permanecen en el resultado global de ese SHA. En Windows y Linux funcionó SQLite 3.52.0 precompilado y desde fuente. La auditoría de producción y del árbol completo devolvieron cero vulnerabilidades conocidas en ese corte.
+En 316d5bd aprobaron seis de siete trabajos. Pasaron los builds, lint, typecheck y la instalación con lock congelado, 855 pruebas Jest de backend, la prueba de orden de compilación y los bindings nativos de SQLite 3.52.0 en los dos sistemas. El cliente informó 11 y 57 pruebas de Node, 17 casos del mapeador PDF, 29 pruebas de investigación, 25 de flujos privados y 58 de interfaz simulada. Las dos auditorías de dependencias no informaron vulnerabilidades conocidas en ese corte.
 
-En el job de servicios se observaron 53 casos de integración, 8 de HTTP controlado y 9 del adaptador, uno de paridad histórica omitido. Pasaron 74/74 pruebas del conjunto de Chromium, que también incluye llamadas directas con su cliente HTTP. Las 3.032 solicitudes del ejecutor de contratos no registraron fallos de aserción. Se restauró la base en un clúster independiente, se verificó el índice después de reiniciar el nodo y se ensayó la interrupción de PostgreSQL y la API.
+Pasaron 53 casos de integración, ocho de HTTP controlado y nueve del adaptador con una comparación histórica omitida. La suite de fuentes incluyó la interrupción al crear una ejecución y el reintento. Los 74 casos de Chromium con servicios reales terminaron con éxito. Hubo 3.030 intentos de contrato sin errores de aserción. Las 119 observaciones de Playwright elevaron el total de la aplicación completa a 3.149. Se separaron 201 casos de módulo con PostgreSQL y otros 52 controlados.
 
-El ajuste de etiquetas del lector, la detección de texto en el PDF, la cita y las correcciones del diálogo y del escáner se incorporaron después de esa corrida. Los pendientes de regresión se identifican en 17. Las cifras de espacio local usan bfec352. El acta externa al commit vuelve a contrastar los siete trabajos y los resultados de estas correcciones.
+La restauración y el reinicio de OpenSearch se completaron. La API terminó al interrumpir la base y no se pudo confirmar el último paso de rollback. Se mantiene el resultado de rollback de la corrida anterior como antecedente. La repetición independiente del gate sobre el artefacto descargado falló por un permiso y un éxito ausentes. No se atribuye esa repetición al CI. Las matrices versionadas de HTTP, ACL, roles, navegación, tiempos e índices identifican su ejecución de origen, f674c3d. El acta externa incluye las matrices del último SHA.
+
+Quedaron pendientes de la repetición de CI los casos G10, G68, G69 y G70. El diagnóstico de cierre contempla tres cortes consecutivos de la copia de TEST, un proceso de lectura durante cada corte y una verificación visual adicional del PDF. No se considera acreditada una recuperación sistemática por una sola corrida satisfactoria.
 
 En las unidades del servidor se omiten diez pruebas. Seis pruebas de PostgreSQL se habilitan en la ejecución de integración, con validación adicional de búsqueda por campos, operadores y filtros. Las otras cuatro dependen del fixture histórico, tres de `legacy-sqlite-search.adapter.spec.ts` y la comparación con PostgreSQL de `postgres-jurisprudencia-search.adapter.spec.ts`. No se obtuvo ni inventó ese corpus. El smoke de SQLite con datos generados prueba el motor y sus bindings. No reproduce la aceptación histórica.
 

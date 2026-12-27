@@ -49,7 +49,7 @@
 "server/src/app.module.ts","1","0","77","0","0","0","0","0","Ensamblar los módulos y políticas globales de Nest"
 "server/src/archivos","5","1","813","1","1","0","0","0","Incorporar, localizar, entregar y preservar PDF de jurisprudencia"
 "server/src/auth","18","3","935","1","1","0","0","0","Identificar usuarios, verificar sesión, roles y revocación"
-"server/src/busqueda","68","33","20860","1","4","0","0","3","Procesar consultas, ranking y proyección en los motores habilitados"
+"server/src/busqueda","68","33","20973","1","4","0","0","3","Procesar consultas, ranking y proyección en los motores habilitados"
 "server/src/busquedas-guardadas","9","2","1128","1","1","0","0","0","Persistir criterios y novedades privados por titular"
 "server/src/catalogos","5","0","355","1","1","0","0","0","Proveer listas normalizadas para metadatos y filtros"
 "server/src/citas-fallo","6","0","564","1","1","0","0","0","Detectar y mantener citas de las sentencias"
