@@ -1,3 +1,4 @@
+import { persistWorkspaceVersion } from './workspace-file-version';
 import {
   personalArchives,
   changePersonalDocument,
@@ -3982,97 +3983,14 @@ export class WorkspaceDocumentService {
         },
         update: {},
       });
-      const documentData = {
-        documentType: 'PRIVATE_DOCUMENT',
-        title: name.replace(/\.(?:pdf|txt|rtf|docx?|odt)$/iu, ''),
-        jurisdiction: 'CIVIL',
-        visibility: 'RESTRICTED',
-        documentScope: 'PRIVATE_WORKSPACE' as const,
-        status:
-          extraction.status === 'OCR_REQUIRED'
-            ? ('OCR_REQUIRED' as const)
-            : ('INDEXED' as const),
-        searchText: extraction.text,
-      } satisfies Prisma.CorpusDocumentUncheckedCreateInput;
-      // Split legacy references lazily if paths that once shared a document
-      // diverge. The new reference must stay in the same ACL folder.
-      const updateId =
-        replaceDocumentId &&
-        sourceCommit &&
-        (await tx.sourceFile.count({
-          where: { documentId: replaceDocumentId },
-        })) > 1
-          ? undefined
-          : replaceDocumentId;
-      const doc = updateId
-        ? await tx.corpusDocument.update({
-            where: { id: updateId },
-            data: documentData,
-          })
-        : await tx.corpusDocument.create({ data: documentData });
-      const priorFile = updateId
-        ? await tx.corpusDocumentFile.findUnique({
-            where: {
-              documentId_sha256: { documentId: doc.id, sha256: stored.sha256 },
-            },
-          })
-        : null;
-      const currentVersion = updateId
-        ? await tx.corpusDocumentFile.aggregate({
-            where: { documentId: doc.id },
-            _max: { version: true },
-          })
-        : null;
-      const version = (currentVersion?._max.version ?? 0) + 1;
-      const storedFile = priorFile
-        ? await tx.corpusDocumentFile.update({
-            where: { id: priorFile.id },
-            data: {
-              // A → B → A reuses A's immutable bytes and promotes that file.
-              version,
-              storageKey: stored.storageKey,
-              originalFilename: name,
-              pageCount: extraction.pages.length,
-            },
-          })
-        : await tx.corpusDocumentFile.create({
-            data: {
-              documentId: doc.id,
-              storageKey: stored.storageKey,
-              sha256: stored.sha256,
-              sizeBytes: BigInt(stored.sizeBytes),
-              originalFilename: name,
-              mimeType: extraction.mimeDetected,
-              pageCount: extraction.pages.length,
-              version,
-            },
-          });
-      const extracted = await tx.corpusExtraction.create({
-        data: {
-          documentId: doc.id,
-          fileId: storedFile.id,
-          extractor: extraction.extractor,
-          extractorVersion: extraction.extractorVersion,
-          status: extraction.status,
-          text: extraction.text,
-          ...(extraction.provenance
-            ? {
-                provenance: extraction.provenance as Prisma.InputJsonValue,
-              }
-            : {}),
-          pages: {
-            create: extraction.pages.map((page) => ({
-              ...page,
-              textKind: 'NATIVE',
-              processingStatus:
-                extraction.formatDetected === 'PDF' &&
-                extraction.ocrRequiredPages.includes(page.pageNumber)
-                  ? 'OCR_REQUIRED'
-                  : 'TEXT_NATIVE',
-            })),
-          },
-        },
-      });
+      const { doc, storedFile, extracted, updateId } =
+        await persistWorkspaceVersion(tx, {
+          name,
+          stored,
+          extraction,
+          replaceDocumentId,
+          scanned: Boolean(sourceCommit),
+        });
       if (replaceDocumentId) {
         await tx.corpusOcrJob.updateMany({
           where: {
@@ -4111,6 +4029,7 @@ export class WorkspaceDocumentService {
       await tx.corpusDocument.update({
         where: { id: doc.id },
         data: { latestExtractionId: extracted.id, status: finalStatus },
+        select: { id: true },
       });
       const idempotencyKey =
         replaceDocumentId || sourceCommit
