@@ -1284,7 +1284,7 @@ test('review a real image inside a Sala and revoke access to the corrected page'
 });
 
 test('institutional intake renders a scanned original and indexes the human approval in V4', async ({page})=>{
-  await login(page,accounts.admin);
+  await login(page,accounts.jurisprudencia);
   await page.goto('/jurisprudencia/ingreso');
   const bytes=scannedCertificate('CORPUS BROWSER');
   await page.locator('#institutional-pdf').setInputFiles({name:'Recursolectura.pdf',mimeType:'application/pdf',buffer:bytes});

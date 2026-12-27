@@ -48,7 +48,7 @@ module.exports=async function review({get,post,patch,call,server,tokens,identiti
       await new Promise(resolve=>setTimeout(resolve,500));
     }while(performance.now()<deadline);
     assert.ok(found);
-    const general=await get('busqueda/avanzada','ADMIN',{query:{q:'cotejoprivado',fuenteDocumental:'CORPUS'}});
+    const general=await get('busqueda/avanzada','JURISPRUDENCIA',{query:{q:'cotejoprivado',fuenteDocumental:'CORPUS'}});
     assert.ok(!general.federated.results.some(r=>r.sourceId===id));
     if(role!=='ADMIN'){
       await grant(role,'EDITOR',false);
