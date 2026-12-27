@@ -72,5 +72,21 @@ describe('DocumentSourceScanner', () => {
         root,
       ),
     ).toBe(createHash('sha256').update(content).digest('hex'));
+    const snapshot = files.find((entry) => entry.fileName === 'A.pdf')!;
+    const sha = await scanner.hash(snapshot, root);
+    expect(await scanner.readVerified(snapshot, root, sha)).toEqual(content);
+    await expect(scanner.readVerified(snapshot, root, 'wrong')).rejects.toThrow(
+      'SOURCE_FILE_CHANGED_DURING_READ',
+    );
+    await expect(
+      scanner.hash({ ...snapshot, sizeBytes: 20 * 1024 * 1024 + 1 }, root),
+    ).rejects.toThrow('FILE_EXCEEDS_20MB');
+    await expect(
+      scanner.readVerified(snapshot, path.join(root, 'sub'), sha),
+    ).rejects.toThrow('SOURCE_FILE_OUTSIDE_ROOT');
+    await writeFile(snapshot.absolutePath, 'New fixture');
+    await expect(scanner.readVerified(snapshot, root, sha)).rejects.toThrow(
+      'SOURCE_FILE_CHANGED_DURING_READ',
+    );
   });
 });

@@ -24,8 +24,6 @@ import {
   WorkspaceRole,
 } from '../generated/prisma/client';
 import type { SourceScanRun, Prisma } from '../generated/prisma/client';
-import { createHash } from 'node:crypto';
-import { readFile, stat } from 'node:fs/promises';
 import type { AuthenticatedUser } from '../auth/types/authenticated-user.type';
 import { PrismaService } from '../prisma/prisma.service';
 import { WorkspaceDocumentService } from './workspace-document.service';
@@ -35,7 +33,6 @@ import {
   type SourceFileSnapshot,
 } from './document-source-scanner';
 
-const MAX_SOURCE_FILE_BYTES = 20 * 1024 * 1024;
 const SUPPORTED_EXTENSIONS = new Set([
   '.pdf',
   '.txt',
@@ -710,19 +707,11 @@ export class DocumentSourceService implements OnModuleInit, OnModuleDestroy {
           }),
         );
         try {
-          if (pending.snapshot.sizeBytes > MAX_SOURCE_FILE_BYTES)
-            throw new Error('FILE_EXCEEDS_20MB');
-          const beforeRead = await stat(pending.snapshot.absolutePath);
-          const content = await readFile(pending.snapshot.absolutePath);
-          const afterRead = await stat(pending.snapshot.absolutePath);
-          if (
-            beforeRead.size !== afterRead.size ||
-            beforeRead.mtimeMs !== afterRead.mtimeMs ||
-            content.byteLength !== pending.snapshot.sizeBytes ||
-            createHash('sha256').update(content).digest('hex') !==
-              pending.sha256
-          )
-            throw new Error('SOURCE_FILE_CHANGED_DURING_READ');
+          const content = await this.scanner.readVerified(
+            pending.snapshot,
+            root,
+            pending.sha256,
+          );
           check();
           await this.workspaceDocuments.ingestFromSource(
             workspaceId,

@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
-import { createReadStream } from 'node:fs';
-import { lstat, opendir, realpath, stat } from 'node:fs/promises';
+import { constants } from 'node:fs';
+import { open, lstat, opendir, realpath, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { Injectable } from '@nestjs/common';
 
@@ -99,26 +99,77 @@ export class DocumentSourceScanner {
   }
 
   async hash(snapshot: SourceFileSnapshot, root: string) {
+    return (await this.readSnapshot(snapshot, root, false)).sha256;
+  }
+
+  async readVerified(
+    snapshot: SourceFileSnapshot,
+    root: string,
+    expected: string,
+  ) {
+    const { chunks, sha256 } = await this.readSnapshot(snapshot, root, true);
+    if (sha256 !== expected) throw new Error('SOURCE_FILE_CHANGED_DURING_READ');
+    return Buffer.concat(chunks, snapshot.sizeBytes);
+  }
+
+  private async readSnapshot(
+    snapshot: SourceFileSnapshot,
+    root: string,
+    materialize: boolean,
+  ) {
+    const limit = 20 * 1024 * 1024;
+    if (snapshot.sizeBytes > limit) throw new Error('FILE_EXCEEDS_20MB');
     const rootReal = await realpath(root);
     const before = await lstat(snapshot.absolutePath);
     if (!before.isFile() || before.isSymbolicLink())
       throw new Error('SOURCE_FILE_UNSAFE');
-    const realFile = await realpath(snapshot.absolutePath);
-    if (!isWithinRoot(rootReal, realFile))
+    const resolved = await realpath(snapshot.absolutePath);
+    if (!isWithinRoot(rootReal, resolved))
       throw new Error('SOURCE_FILE_OUTSIDE_ROOT');
-    const hash = createHash('sha256');
-    await new Promise<void>((resolve, reject) => {
-      const stream = createReadStream(snapshot.absolutePath);
-      stream.on('data', (chunk: string | Buffer) => {
+    const handle = await open(
+      resolved,
+      constants.O_RDONLY |
+        (process.platform === 'win32' ? 0 : constants.O_NOFOLLOW),
+    );
+    try {
+      const verify = async () => {
+        const current = await handle.stat();
+        if (
+          !current.isFile() ||
+          current.dev !== before.dev ||
+          current.ino !== before.ino ||
+          current.size !== snapshot.sizeBytes ||
+          current.mtimeMs !== before.mtimeMs ||
+          current.mtime.getTime() !== snapshot.modifiedAt.getTime()
+        )
+          throw new Error('SOURCE_FILE_CHANGED_DURING_READ');
+      };
+      await verify();
+      const hash = createHash('sha256');
+      let bytes = 0;
+      const chunks: Buffer[] = [];
+      for await (const part of handle.createReadStream({ autoClose: false })) {
+        const chunk = part as Buffer;
+        bytes += chunk.length;
+        if (bytes > limit || bytes > snapshot.sizeBytes)
+          throw new Error('SOURCE_FILE_CHANGED_DURING_READ');
         hash.update(chunk);
-      });
-      stream.on('error', reject);
-      stream.on('end', resolve);
-    });
-    const after = await stat(snapshot.absolutePath);
-    if (after.size !== before.size || after.mtimeMs !== before.mtimeMs)
-      throw new Error('SOURCE_FILE_CHANGED_DURING_READ');
-    return hash.digest('hex');
+        if (materialize) chunks.push(chunk);
+      }
+      await verify();
+      const after = await lstat(snapshot.absolutePath);
+      if (
+        bytes !== snapshot.sizeBytes ||
+        after.isSymbolicLink() ||
+        after.dev !== before.dev ||
+        after.ino !== before.ino ||
+        (await realpath(snapshot.absolutePath)) !== resolved
+      )
+        throw new Error('SOURCE_FILE_CHANGED_DURING_READ');
+      return { chunks, sha256: hash.digest('hex') };
+    } finally {
+      await handle.close();
+    }
   }
 }
 
