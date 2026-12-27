@@ -1,3 +1,4 @@
+import { parsePageNumbers, verifiedOcrPages } from './ocr-page-contract';
 import {
   Inject,
   Injectable,
@@ -324,7 +325,10 @@ export class CorpusOcrWorkerService implements OnModuleInit, OnModuleDestroy {
     ocrPages: OcrPageResult[],
     provenance: Record<string, unknown>,
   ) {
-    const ocrByPage = new Map(ocrPages.map((page) => [page.pageNumber, page]));
+    const ocrByPage = verifiedOcrPages(
+      parsePageNumbers(job.pageNumbers),
+      ocrPages,
+    );
     const mergedPages = sourcePages.map((page) => {
       const ocr = ocrByPage.get(page.pageNumber);
       return ocr
@@ -344,11 +348,6 @@ export class CorpusOcrWorkerService implements OnModuleInit, OnModuleDestroy {
             ocrConfidence: null,
           };
     });
-    if (
-      ocrByPage.size !== ocrPages.length ||
-      ocrPages.length !== parsePageNumbers(job.pageNumbers).length
-    )
-      throw new LocalDocumentProcessingError('FILE_INVALID');
     const mergedText = mergedPages
       .map((page) => page.text)
       .filter(Boolean)
@@ -512,16 +511,6 @@ export class CorpusOcrWorkerService implements OnModuleInit, OnModuleDestroy {
     });
     if (!retry) this.logger.warn(`OCR job ${job.id} failed: ${errorCode}`);
   }
-}
-
-function parsePageNumbers(value: Prisma.JsonValue) {
-  if (!Array.isArray(value)) return [];
-  return value
-    .filter(
-      (item): item is number =>
-        typeof item === 'number' && Number.isInteger(item) && item > 0,
-    )
-    .sort((left, right) => left - right);
 }
 
 function isJsonObject(

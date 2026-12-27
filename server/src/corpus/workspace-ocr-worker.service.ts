@@ -1,3 +1,4 @@
+import { parsePageNumbers, verifiedOcrPages } from './ocr-page-contract';
 import {
   Inject,
   Injectable,
@@ -265,13 +266,7 @@ export class WorkspaceOcrWorkerService
     pages: OcrPageResult[],
     provenance: Record<string, unknown>,
   ) {
-    const pageByNumber = new Map(pages.map((page) => [page.pageNumber, page]));
-    if (
-      pageByNumber.size !== pages.length ||
-      pages.length !== requestedPages.length ||
-      requestedPages.some((pageNumber) => !pageByNumber.has(pageNumber))
-    )
-      throw new LocalDocumentProcessingError('FILE_INVALID');
+    const pageByNumber = verifiedOcrPages(requestedPages, pages);
 
     await this.prisma.$transaction(async (tx) => {
       const current = await tx.corpusDocument.findFirst({
@@ -440,16 +435,6 @@ export class WorkspaceOcrWorkerService
       },
     });
   }
-}
-
-function parsePageNumbers(value: Prisma.JsonValue) {
-  if (!Array.isArray(value)) return [];
-  return value
-    .filter(
-      (item): item is number =>
-        typeof item === 'number' && Number.isInteger(item) && item > 0,
-    )
-    .sort((left, right) => left - right);
 }
 
 function safeFilename(value: string) {
