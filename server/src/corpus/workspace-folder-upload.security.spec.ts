@@ -228,3 +228,33 @@ describe('Workspace folder upload membership and path security', () => {
     );
   });
 });
+
+describe('document names', () => {
+  it('does not silently truncate the extension or split Unicode when the name exceeds 255 characters', async () => {
+    const put = jest.fn();
+    const service = new WorkspaceDocumentService(
+      { $queryRaw: resolvedMock([]) } as unknown as PrismaService,
+      {} as BusquedaService,
+      {} as CorpusDocumentAccessService,
+      { put } as unknown as DocumentStorageAdapter,
+    );
+    const buffer = Buffer.from('Contenido de prueba');
+    const result = await service.uploadPersonal(editor, [
+      {
+        originalname: 'a'.repeat(252) + '.txt',
+        mimetype: 'text/plain',
+        size: buffer.length,
+        buffer,
+      },
+      {
+        originalname: 'a'.repeat(251) + '📁' + '.txt',
+        mimetype: 'text/plain',
+        size: buffer.length,
+        buffer,
+      },
+    ]);
+    expect(result.results.map((r) => r.status)).toEqual(['ERROR', 'ERROR']);
+    expect(result.results.every((r) => r.message?.includes('255'))).toBe(true);
+    expect(put).not.toHaveBeenCalled();
+  });
+});

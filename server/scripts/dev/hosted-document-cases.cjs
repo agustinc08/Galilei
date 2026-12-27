@@ -266,6 +266,33 @@ module.exports = async function documents({ run, get, post, patch, call, server,
     const result = await post(current + '/ocr', admin, {}, scope);
     assert.ok(result.state && result.state !== 'NOT_REQUIRED');
   });
+  await run('long unicode names and nearly full multipart budget', async () => {
+    const role = 'DIGESTO';
+    const text = 'Prueba de nombre largo sintética.';
+    const name = '📁' + 'ñ'.repeat(250) + '.txt';
+    const files = [entry(name, text),entry('X' + name, text + ' Prueba de rechazo.')];
+    const endpoint = 'personal/documents/upload';
+    const details = {membership:'owner',state:'private'};
+    const {results} = await post(endpoint, role, undefined, {}, { multipart:attach(files), ...details });
+    assert.ok(results[0].documentId && results[1].status === 'ERROR' && results[1].message.includes('255'));
+    const response = await get('personal/documents/{id}', role, {
+      ...details,params: { id:results[0].documentId },
+    });
+    assert.equal(response.file.filename, name);
+    const bytes = require('./hosted-ocr-quality.cjs').pdf(
+      ('% ' + 'A'.repeat(120) + '\n').repeat(8000) + 'BT /F 12 Tf 54 682 Td (Sentencia TEST documento extenso) Tj ET',
+      '/Font << /F 5 0 R >>','<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>');
+    assert.ok(bytes.length > 950*1024 && bytes.length < 1024*1024);
+    const large = await post(endpoint,role,undefined,{},{
+      multipart:req=>req.attach('files',bytes,'Expediente grande.pdf'),...details,
+    });
+    assert.ok(large.results[0].documentId);
+    await get('personal/documents/{id}/file',role,{
+      ...details,params:{id:large.results[0].documentId},
+      check:r=>assert.ok(bytes.equals(r.body)),
+    });
+    console.log('HOSTED_MULTIPART_BOUNDARY',JSON.stringify({accepted:255,rejected:256,pdfBytes:bytes.length}));
+  });
   await run('partial rejection', async () => {
     await upload([entry('cero.txt', ''), entry('dañado.pdf', '%PDF-bad'),
       entry('no-admitido.test', 'invalid'), entry('válido.txt', 'Lote válido de control sintético.')],

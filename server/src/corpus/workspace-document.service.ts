@@ -3740,10 +3740,12 @@ export class WorkspaceDocumentService {
     personalFolderUpload = false,
     folderImportId?: string,
   ) {
-    const name = path
-      .basename(file.originalname)
-      .replace(/[\r\n]/gu, '_')
-      .slice(0, 255);
+    const name = path.basename(file.originalname).replace(/[\r\n]/gu, '_');
+    if (Array.from(name).length > 255) {
+      throw new BadRequestException(
+        'El nombre supera los 255 caracteres. Acortalo sin cambiar la extensión y volvé a subir el archivo.',
+      );
+    }
     if (file.buffer.byteLength > MAX_FILE_BYTES || file.size > MAX_FILE_BYTES) {
       throw new BadRequestException('El archivo supera el límite de 20 MiB.');
     }
