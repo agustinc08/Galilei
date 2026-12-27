@@ -15,7 +15,7 @@ export JWT_EXPIRES_IN=20s
 export API_RATE_LIMIT_AUTH_MAX=60
 export BJC_DOCUMENT_UPLOAD_BATCH_MIB=1 API_RATE_LIMIT_DOWNLOAD_MAX=8
 node scripts/dev/hosted-search-rebuild.cjs browser
-node dist/src/main.js > "$root/browser-api.log" 2>&1 &
+OCR_ENABLED=true BJC_OCR_QUEUE_NAME=hosted-ocr-browser node dist/src/main.js > "$root/browser-api.log" 2>&1 &
 api_pid=$!
 trap 'kill "$api_pid" 2>/dev/null || true; wait "$api_pid" 2>/dev/null || true' EXIT
 if ! curl --retry 30 --retry-delay 1 --retry-connrefused --max-time 5 --fail --silent --show-error http://127.0.0.1:4618/api/health/ready >/dev/null; then
