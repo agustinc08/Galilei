@@ -1,6 +1,6 @@
 ﻿"ruta","capa","archivo","lineas"
 "/admin/jurisprudencia/ocr","sesión","client/src/app/(admin)/admin/jurisprudencia/ocr/page.tsx","590"
-"/admin/logs","admin","client/src/app/(admin)/admin/logs/page.tsx","279"
+"/admin/logs","admin","client/src/app/(admin)/admin/logs/page.tsx","294"
 "/admin/reportes-problemas","admin","client/src/app/(admin)/admin/reportes-problemas/page.tsx","369"
 "/admin/usuarios","admin","client/src/app/(admin)/admin/usuarios/page.tsx","373"
 "/archivos","sesión","client/src/app/(admin)/archivos/page.tsx","146"

@@ -26,3 +26,18 @@ Se suman 16.714 ms de incorporación de lotes de hasta 250 registros con refresh
 ## Límites de relevancia
 
 Las pruebas de volumen usan una estructura corta repetida que favorece la compresión y fuerza muchos aciertos. No miden precisión de ranking, preferencias entre Salas, recuerdo de homónimos, I/O frío, coincidencias entre cuerpos muy largos ni tiempos de red. La suite editorial agrega casos de metadatos, cita y resolución de enlaces. La comprobación del corpus histórico y la pertinencia de un conjunto de consultas calificadas por abogados siguen pendientes. No usar 232 B por documento para presupuestar expedientes.
+
+## Segunda medición del proceso de búsqueda
+
+En [52073871136](https://github.com/agustinc08/Galilei/actions/runs/52073871136) se contrastó el PID del único nodo con el proceso lanzado por TEST. La tabla usa el archivo `v4.json`. El tiempo de incorporación de cada tramo incluye bulk y refresh. La CPU e I/O de preparación se miden desde el inicio del tramo hasta antes de la primera serie, por lo que incluyen también conteo, dos páginas de muestra y medición de disco.
+
+|Acumulado de documentos|Altas del tramo|Incorporación ms|CPU de preparación ms|Escrituras de proceso B|Índice primario B|p95 a 25 ms|
+|---:|---:|---:|---:|---:|---:|---:|
+|1.000|1.000|296|700|1.966.080|317.215|16,17|
+|5.000|4.000|891|1.940|7.163.904|1.199.168|25,76|
+|10.000|5.000|1.228|2.870|9.072.640|2.367.991|46,72|
+|25.000|15.000|2.613|2.950|27.123.712|5.849.974|41,32|
+|50.000|25.000|4.196|3.660|45.142.016|11.634.746|53,82|
+|100.000|50.000|8.224|6.200|90.169.344|23.172.122|46,92|
+
+Total de incorporación por etapas de 17.448 ms, no repetirlo por cada nivel de concurrencia. Las 100 búsquedas del último bloque con 25 simultáneas emplearon 660 ms de CPU de JVM en 184 ms de reloj, 1.439.199.232 B de RSS al cierre y heap al 37 %. Se observaron p50 de 40,36 ms, p99 de 47,55 ms, máximo de 47,84 ms y 543,51 consultas/s. Lecturas de proceso nulas durante esa ventana son compatibles con caché y no prueban ausencia de I/O del dispositivo. Se verificó acento agudo, ñ, orden y Sala. La reconstrucción del alias de restauración tardó 169 ms para tres documentos y logró paridad de identificadores. No equivale a reconstruir 100.000 documentos procedentes de PostgreSQL.

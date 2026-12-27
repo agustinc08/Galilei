@@ -34,3 +34,9 @@ Un único pnpm-lock.yaml fija el árbol del workspace. Los archivos de entorno r
 ## Dictamen
 
 La separación actual permite mantenimiento incremental. Los riesgos principales son coordinar base, archivos e índice, y la concentración de lógica en unos pocos servicios y pantallas. Mantener PostgreSQL como autoridad, repetir conciliación tras incidentes y aislar por pruebas cada extracción de código. Una división en microservicios agregaría problemas de consistencia que no se justifican con estas mediciones.
+
+## Actualización del inventario
+
+En 6b71cdd se contaron 589 archivos en src y 84 agrupaciones funcionales. Cliente 193 fuentes con 29.596 líneas. Servidor 274 fuentes con 54.189 líneas y 122 archivos de pruebas. Se mantuvieron las 52 rutas de pantalla, incluidos los dos alias. Sin ciclos locales resueltos estáticamente, siete grupos de cuerpos repetidos y 57 nombres de exportación que requieren distinguir usos externos o por defecto. La variación de líneas incluye las 591 retiradas del servicio de búsqueda además de las incorporaciones y pruebas. Los CSV permiten actualizar los totales si el cierre posterior modifica las fuentes.
+
+En fe597aa la incorporación de la fábrica de pools y su regresión dejó el inventario en 591 archivos, 275 fuentes de servidor con 54.213 líneas y 123 pruebas bajo server/src. El cliente conservó 193 fuentes. Se mantuvieron 84 agrupaciones y cero ciclos detectados en el grafo estático. Es el corte usado para los CSV de fuentes.
