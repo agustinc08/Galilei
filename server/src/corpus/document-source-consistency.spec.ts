@@ -15,6 +15,89 @@ function service(prisma: unknown) {
 }
 
 describe('document source run consistency', () => {
+  it.each(['interrupted', 'skipped', 'complete'])(
+    'requires a complete inventory to infer a rename (%s)',
+    async (mode) => {
+      const file = {
+        absolutePath: 'copy.txt',
+        relativePath: 'copy.txt',
+        normalizedPath: 'copy.txt',
+        fileName: 'copy.txt',
+        extension: '.txt',
+        sizeBytes: 7,
+        modifiedAt: new Date(0),
+      };
+      const sha256 = 'a'.repeat(64);
+      class PartialScanner extends DocumentSourceScanner {
+        override validateNetworkPath(value: string) {
+          return value;
+        }
+        override async *enumerate(
+          ...[, issue]: Parameters<DocumentSourceScanner['enumerate']>
+        ) {
+          yield await Promise.resolve(file);
+          if (mode === 'interrupted')
+            throw Object.assign(new Error(), { code: 'ENETDOWN' });
+          if (mode === 'skipped')
+            issue({ code: 'REPARSE_POINT', relativePath: 'sub' });
+        }
+        override hash() {
+          return Promise.resolve(sha256);
+        }
+      }
+      const rename = jest.fn(() => Promise.resolve({}));
+      const upsert = jest.fn(() => Promise.resolve({}));
+      const finish = jest.fn<(args: unknown) => Promise<object>>(() =>
+        Promise.resolve({}),
+      );
+      const db = {
+        $queryRaw: () => Promise.resolve([{ attempt: 1, authorized: true }]),
+        $transaction: (fn: (tx: unknown) => Promise<unknown>) => fn(db),
+        documentSource: {
+          findUnique: () => ({
+            enabled: true,
+            path: 'fixture',
+            workspaceId: 'workspace',
+          }),
+          update: () => Promise.resolve({}),
+        },
+        sourceFile: {
+          findMany: () => [
+            {
+              id: 'prior',
+              documentId: 'doc',
+              normalizedPath: 'original.txt',
+              status: 'INDEXED',
+              sha256,
+            },
+          ],
+          update: rename,
+          upsert,
+          count: () => Promise.resolve(1),
+        },
+        sourceScanRun: { update: finish },
+        accionLog: { create: () => Promise.resolve({}) },
+      };
+      const api = new DocumentSourceService(
+        db as unknown as PrismaService,
+        {} as WorkspaceDocumentService,
+        new PartialScanner(),
+      );
+      await api.executeScan('run', 'source', 'workspace', 1);
+      const complete = mode === 'complete';
+      expect(rename).toHaveBeenCalledTimes(complete ? 1 : 0);
+      expect(upsert).not.toHaveBeenCalled();
+      expect(finish.mock.calls.at(-1)?.[0]).toMatchObject({
+        data: {
+          status: complete ? 'COMPLETED' : 'PARTIAL',
+          scanComplete: complete,
+          renamedCount: complete ? 1 : 0,
+          missingCount: 0,
+        },
+      });
+    },
+  );
+
   it('rolls back the active lock if source metadata cannot be persisted', async () => {
     const active: string[] = [];
     const prisma = {

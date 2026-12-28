@@ -6,7 +6,11 @@ type Word = {
   height: number;
   text: string;
 };
-type OcrReading = { text: string; confidence: number | null };
+type OcrReading = {
+  text: string;
+  confidence: number | null;
+  layoutNeedsReview?: boolean;
+};
 
 function render(words: Word[]) {
   const lines = new Map<string, string[]>();
@@ -57,8 +61,74 @@ function proseColumns(words: Word[]) {
   return groups;
 }
 
+type LayoutWord = Word & { confidence: number };
+
+function widestProseGutter(words: LayoutWord[], em: number) {
+  const ordered = [...words].sort((a, b) => a.left - b.left);
+  const letterWords = ordered.map((word) => /\p{L}{2}/u.test(word.text));
+  const total = letterWords.filter(Boolean).length;
+  let widest: { left: number; right: number } | undefined;
+  let leftWords = 0;
+  let rightEdge = -Infinity;
+  for (const [index, word] of ordered.entries()) {
+    const width = word.left - rightEdge;
+    if (
+      leftWords >= 2 &&
+      total - leftWords >= 2 &&
+      width > 4 * em &&
+      (!widest || width > widest.right - widest.left)
+    ) {
+      widest = { left: rightEdge, right: word.left };
+    }
+    leftWords += Number(letterWords[index]);
+    rightEdge = Math.max(rightEdge, word.right);
+  }
+  return widest;
+}
+
+function layoutNeedsReview(words: LayoutWord[], reconstructed: boolean) {
+  if (words.length < 10 || words.length > 20000) return false;
+  const rows = new Map<string, LayoutWord[]>();
+  for (const word of words) {
+    const row = rows.get(word.line) ?? [];
+    row.push(word);
+    rows.set(word.line, row);
+  }
+  // Averages can hide severely uncertain spans in otherwise confident OCR.
+  const rowsWithUncertainSpans = [...rows.values()].filter((row) =>
+    row.some(
+      (word) =>
+        word.confidence >= 0 &&
+        word.confidence < 50 &&
+        (word.text.match(/\p{L}/gu)?.length ?? 0) >= 14,
+    ),
+  ).length;
+  if (rowsWithUncertainSpans >= 2) return true;
+  if (reconstructed) return false;
+
+  // An isolated heading can cross the gutter and defeat the global split.
+  // Repeated gaps inside engine rows are an advisory signal, not a new order.
+  const heights = words
+    .map((word) => word.height)
+    .filter((value) => value > 0)
+    .sort((a, b) => a - b);
+  const em = heights[Math.floor(heights.length / 2)];
+  if (!em) return false;
+  const events: [number, number][] = [];
+  for (const row of rows.values()) {
+    const gap = widestProseGutter(row, em);
+    if (gap) events.push([gap.left + em / 2, 1], [gap.right - em / 2, -1]);
+  }
+  let overlap = 0;
+  for (const [, change] of events.sort((a, b) => a[0] - b[0] || a[1] - b[1])) {
+    overlap += change;
+    if (overlap >= 3) return true;
+  }
+  return false;
+}
+
 export function readLayout(tsv: string) {
-  const words: Word[] = [];
+  const words: LayoutWord[] = [];
   let sum = 0,
     count = 0;
   for (const row of tsv.split(/\r?\n/u)) {
@@ -77,6 +147,7 @@ export function readLayout(tsv: string) {
       right: Number(c[6]) + Number(c[8]),
       top: Number(c[7]),
       height: Number(c[9]),
+      confidence,
       text,
     });
   }
@@ -85,12 +156,23 @@ export function readLayout(tsv: string) {
     text: columns ? columns.map(render).join('\n') : render(words),
     confidence: count ? sum / count : null,
     columns: columns?.length ?? 1,
+    layoutNeedsReview: layoutNeedsReview(words, Boolean(columns)),
   };
 }
 
 /** Advisory only. Moderately confident photocopies still lost whole words. */
 export function needsOcrComparison(confidence: number | null) {
   return confidence === null || !Number.isFinite(confidence) || confidence < 90;
+}
+
+// Punctuation inside a case number or a split currency fraction can be lost
+// even on confident pages. Keep the original reading, score and retry policy.
+function ambiguousNumbers(text: string) {
+  const splitFraction =
+    /[$€£][ \t]{0,8}\d[\d.,]{0,30}[.,][ \t]{1,8}\d{2}(?!\d)/u;
+  const ambiguousYear =
+    /(?:^|[^\p{L}\d])\p{L}{1,12}[-–]\d{2,12}[,.](?:19|20|21)\d{2}(?!\d)/u;
+  return splitFraction.test(text) || ambiguousYear.test(text);
 }
 
 export function readingQuality(reading: OcrReading) {
@@ -108,7 +190,11 @@ export function readingQuality(reading: OcrReading) {
     ratio * 16 -
     (risk ? 15 : 0);
   const retry = (confidence !== null && confidence < 65) || !alnum || doubtful;
-  const review = retry || needsOcrComparison(confidence);
+  const review =
+    retry ||
+    needsOcrComparison(confidence) ||
+    Boolean(reading.layoutNeedsReview) ||
+    ambiguousNumbers(text);
   return { score, retry, review };
 }
 

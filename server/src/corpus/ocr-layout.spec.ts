@@ -47,6 +47,107 @@ describe('Reading order in derivative OCR images', () => {
     expect(table.columns).toBe(1);
     expect(table.text.split('\n')).toHaveLength(2);
   });
+  it('marks unresolved gutters with a heading across otherwise parallel prose', () => {
+    const words = (
+      line: number,
+      text: string,
+      x: number,
+      y: number,
+      width = 49,
+    ) =>
+      text
+        .split(' ')
+        .map((word, i) =>
+          [5, 1, 1, 1, line, i + 1, x + i * 52, y, width, 18, 98, word].join(
+            '\t',
+          ),
+        );
+    const heading = words(1, 'Acta', 155, 0, 244);
+    const body = [1, 2, 3, 4].flatMap((i) => [
+      ...words(i + 1, 'Vistos los antecedentes', 25, i * 40),
+      ...words(i + 1, 'Siguen los fundamentos', 360, i * 40),
+    ]);
+    const reading = readLayout([...heading, ...body].join('\n'));
+    expect(reading).toMatchObject({
+      columns: 1,
+      confidence: 98,
+      layoutNeedsReview: true,
+    });
+    expect(readingQuality(reading)).toMatchObject({
+      review: true,
+      retry: false,
+    });
+    expect(reading.text.split('\n')).toHaveLength(5);
+    const table = readLayout(
+      body.map((line) => line.replace(/\p{L}+$/u, '351')).join('\n'),
+    );
+    expect(table.layoutNeedsReview).toBe(false);
+  });
+
+  it('marks severely uncertain spans on distinct rows even with high mean confidence', () => {
+    const body = Array.from({ length: 4 }, (_, row) =>
+      [
+        'Se',
+        'agrega',
+        'constancia',
+        'interjurisdiccional',
+        'en',
+        'el',
+        'cuaderno',
+      ].map((word, i) =>
+        [
+          5,
+          1,
+          1,
+          1,
+          row + 1,
+          i + 1,
+          i * 54,
+          row * 35,
+          50,
+          18,
+          i === 3 && row < 2 ? 42 : 98,
+          word,
+        ].join('\t'),
+      ),
+    );
+    const reading = readLayout(body.flat().join('\n'));
+    expect(reading.confidence).toBeGreaterThan(90);
+    expect(readingQuality(reading)).toMatchObject({
+      review: true,
+      retry: false,
+    });
+    expect(readLayout(body.slice(1).flat().join('\n')).layoutNeedsReview).toBe(
+      false,
+    );
+  });
+
+  it.each([
+    'Expediente AX-9472,2025',
+    'Causa NT–592.1998',
+    'Monto de $ 123.567, 84.',
+    'Total € 321. 34',
+  ])('flags ambiguous numeric punctuation in %s', (text) => {
+    const reading = Object.freeze({ text, confidence: 96 });
+    const quality = readingQuality(reading);
+    expect(quality).toMatchObject({ review: true, retry: false });
+    expect(reading.text).toEqual(text);
+  });
+
+  it.each([
+    'Expediente AX-9472/2025',
+    'Importe $ 12.234,89.',
+    'Monto € 12,345.66.',
+    'Se admiten los artículos 123, 86 y 2.',
+    'Valor $ 310.\n23 de abril.',
+    'Registro AB-2, 2020.',
+  ])('leaves a confident reading unchanged for %s', (text) => {
+    expect(readingQuality({ text, confidence: 96 })).toMatchObject({
+      review: false,
+      retry: false,
+    });
+  });
+
   it('caps attempts and preserves coverage when a short alternative scores highly', async () => {
     const first = {
       rotation: 0,

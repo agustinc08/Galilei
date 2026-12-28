@@ -671,7 +671,9 @@ export class DocumentSourceService implements OnModuleInit, OnModuleDestroy {
         seenPaths,
       );
       const renamedIds = new Set<string>();
-      for (const candidate of renameCandidates) {
+      // An unseen original may still exist in an inaccessible directory.
+      // Defer both moving its link and ingesting the possible duplicate.
+      for (const candidate of scanComplete ? renameCandidates : []) {
         const { prior, pending } = candidate;
         await write((tx) =>
           tx.sourceFile.update({
@@ -693,13 +695,13 @@ export class DocumentSourceService implements OnModuleInit, OnModuleDestroy {
         renamedIds.add(prior.id);
         counters.renamedCount += 1;
       }
-      const renamedNewPaths = new Set(
+      const renameCandidatePaths = new Set(
         renameCandidates.map(({ pending }) => pending.snapshot.normalizedPath),
       );
 
       const processingStarted = Date.now();
       for (const pending of hashed) {
-        if (renamedNewPaths.has(pending.snapshot.normalizedPath)) continue;
+        if (renameCandidatePaths.has(pending.snapshot.normalizedPath)) continue;
         await write((tx) =>
           this.persistSnapshot(tx, sourceId, pending.snapshot, {
             status: SourceFileStatus.PROCESSING,
