@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
+node server/scripts/dev/hosted-certification-guard.cjs
 [[ "${GITHUB_ACTIONS:-}" == true && "${RUNNER_ENVIRONMENT:-}" == github-hosted ]]
 if [[ "$#" -gt 0 ]]; then
   [[ "$#" == 1 && ( "$1" == pilot || "$1" == soak ) ]]
-  [[ "$GITHUB_REF" == refs/heads/feature/galilei-final-stability-certification ]]
   export GALILEI_TEST_PROFILE="$1"
 else
   unset GALILEI_TEST_PROFILE

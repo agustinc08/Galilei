@@ -294,11 +294,52 @@ test('an owner can move a personal document into a Sala once and a viewer receiv
   const sharedFile = await request.get(`${workspace}/documents/${documentId}/file`, { headers: viewer.headers });
   await recordContract('ACL-shared-download', 'GET', '/api/workspaces/{workspaceId}/documents/{id}/file', 'LECTOR', 'viewer', sharedFile, [200]);
   expect(await sharedFile.text()).toBe(content);
+  const roomB = await request.post('/api/workspaces', { headers: admin.headers, data: {
+    code: 'HOSTED-ACL-SECOND', name: 'Sala sintética de contraste', type: 'SALA',
+  } });
+  expect(roomB.status()).toBe(201);
+  const second = '/api/workspaces/' + (await roomB.json() as { id: string }).id;
+  expect(second).not.toEqual(workspace);
+  const member = await request.post(`${second}/members`, {
+    headers: admin.headers, data: { userId: viewer.id, role: 'VIEWER' },
+  });
+  expect(member.status()).toBe(201);
+  const otherText = 'segundasalatestigoprivado';
+  const otherUpload = await request.post(`${second}/documents/upload`, {
+    headers: admin.headers,
+    multipart: { files: { name: 'segunda-sala.txt', mimeType: 'text/plain', buffer: Buffer.from(otherText) } },
+  });
+  expect(otherUpload.status()).toBe(201);
+  const { results: [{ documentId: otherId }] } = await otherUpload.json() as { results: { documentId: string }[] };
+  expect(otherId).toBeTruthy();
+  expect(otherId).not.toEqual(documentId);
   await expect.poll(async () => {
     const response = await request.get(`${workspace}/search`, { headers: viewer.headers, params: { q: content } });
     expect(response.status()).toBe(200);
     return (await response.json() as { total: number }).total;
   }, { timeout: 8000 }).toBe(1);
+  const count = async (base: string, q: string) => {
+    const response = await request.get(`${base}/search`, { headers: viewer.headers, params: { q } });
+    expect(response.status()).toBe(200);
+    return (await response.json() as { total: number }).total;
+  };
+  await expect.poll(() => count(second, otherText), { timeout: 8000 }).toBe(1);
+  expect(await Promise.all([count(workspace, otherText), count(second, content)])).toEqual([0, 0]);
+  for (const [base, foreign] of [[workspace, otherId], [second, documentId]]) {
+    const response = await request.get(`${base}/documents/${foreign}`, { headers: viewer.headers });
+    expect(response.status()).toBe(404);
+  }
+  const revoke = await request.post(`${workspace}/members`, {
+    headers: admin.headers, data: { userId: viewer.id, role: 'VIEWER', active: false },
+  });
+  expect(revoke.status()).toBe(201);
+  const stale = await request.get(`${workspace}/documents/${documentId}/file`, { headers: viewer.headers });
+  expect(stale.status()).toBe(404);
+  expect(await count(second, otherText)).toBe(1);
+  const retained = await request.get(`${second}/documents/${otherId}/file`, { headers: viewer.headers });
+  expect(retained.status()).toBe(200);
+  expect(await retained.text()).toBe(otherText);
+  console.log('TWO_SALAS=PASS crossed=404 revoked=404 retained=200');
 });
 
 test('upload, byte ranges and the bounded download quota preserve the document contract', async ({ request }) => {

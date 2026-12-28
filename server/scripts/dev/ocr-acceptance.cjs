@@ -25,3 +25,7 @@ for(const field of ['cer','wer']){
   console.log('OCR_COMPARISON',partition,field,baseline,candidate);
   assert.ok(candidate<baseline*0.6,'insufficient relative improvement');
 }
+if(partition==='reserved'&&process.platform==='linux'){
+  const {verifyReservedLinux}=require('./ocr-maintenance-gate.cjs');
+  console.log('OCR_CERTIFIED_RESERVE',JSON.stringify(verifyReservedLinux(after)));
+}

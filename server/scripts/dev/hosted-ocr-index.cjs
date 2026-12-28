@@ -60,5 +60,9 @@ module.exports=async function evaluate(client,suite,version){
   }
   const hits=rows.filter(r=>r.phraseHit).length;
   console.log('HOSTED_OCR_INDEX',suite,version,indexed,hits,'/40');
+  if (suite==='reserved' && version==='candidate') {
+    assert.equal(indexed,38,'the certified reservation indexes exactly 38 legible pages');
+    assert.ok(hits>=37,'phrase recall fell below the certified 37/40');
+  }
   return {suite,version,indexed,hits,pages:rows};
 };

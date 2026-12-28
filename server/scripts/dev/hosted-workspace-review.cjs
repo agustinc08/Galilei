@@ -17,6 +17,21 @@ module.exports=async function review({get,post,patch,call,server,tokens,identiti
     await new Promise(resolve=>setTimeout(resolve,250));
   }while(Date.now()<until);
   assert.match(page.text,/OCRTESTTOKENXYZ/iu);
+  const waitForHit=async(role,q)=>{
+    const deadline=performance.now()+8000;
+    do{
+      const search=await get('workspaces/{workspaceId}/search',role,{params:scope,query:{q}});
+      if(search.results.some(r=>r.sourceId===id))return;
+      await new Promise(resolve=>setTimeout(resolve,500));
+    }while(performance.now()<deadline);
+    assert.fail('Workspace search did not return the expected OCR document for '+q);
+  };
+  await waitForHit('ADMIN','ocrtesttokenxyz');
+  const reopened=(await read()).selectedPage;
+  assert.equal(reopened.pageNumber,1);
+  assert.equal(reopened.ocrRevision,0);
+  assert.equal(reopened.processingStatus,'WORKSPACE_OCR_COMPLETE');
+  assert.equal(reopened.text,page.text);
   const original=fs.readFileSync('src/corpus/fixtures/sprint154a1-image-only.pdf');
   const verifyFile=()=>get(resource+'/file','ADMIN',{params:scope,check:r=>assert.ok(original.equals(r.body))});
   await verifyFile();
@@ -32,6 +47,14 @@ module.exports=async function review({get,post,patch,call,server,tokens,identiti
       .set('Authorization','Bearer '+tokens.get(role)).send(payload).timeout(10000)));
   assert.deepEqual(race.map(r=>r.status).sort(),[200,409]);
   await call('PATCH /api/'+route,'ADMIN',409,{body:payload,params:scope,state:'stale'});
+  await waitForHit('ADMIN','constanciaoriginal');
+  const approved=(await read()).selectedPage;
+  assert.equal(approved.ocrRevision,1);
+  assert.equal(approved.processingStatus,'WORKSPACE_OCR_APPROVED');
+  assert.equal(approved.text,payload.text.trim());
+  assert.ok(approved.reviewedAt);
+  const old=await get('workspaces/{workspaceId}/search','ADMIN',{params:scope,query:{q:'ocrtesttokenxyz'}});
+  assert.ok(!old.results.some(r=>r.sourceId===id),'obsolete machine reading remained searchable');
   let revision=1;
   for(const role of identities.keys()){
     if(!['ADMIN','LECTOR'].includes(role))await grant(role,'EDITOR',true);
@@ -40,14 +63,7 @@ module.exports=async function review({get,post,patch,call,server,tokens,identiti
     const updated=await patch(route,role,{...payload,revision,text:payload.text+' cotejoprivado '+revision},scope,
       {membership:role==='ADMIN'?'ADMIN':'EDITOR',state:'reviewed'});
     assert.equal(updated.revision,++revision);
-    const deadline=performance.now()+8000;
-    let found=false;
-    do{
-      const search=await get('workspaces/{workspaceId}/search',role,{params:scope,query:{q:'cotejoprivado'}});
-      if(search.results.some(r=>r.sourceId===id)){found=true;break;}
-      await new Promise(resolve=>setTimeout(resolve,500));
-    }while(performance.now()<deadline);
-    assert.ok(found);
+    await waitForHit(role,'cotejoprivado');
     const general=await get('busqueda/avanzada','JURISPRUDENCIA',{query:{q:'cotejoprivado',fuenteDocumental:'CORPUS'}});
     assert.ok(!general.federated.results.some(r=>r.sourceId===id));
     if(role!=='ADMIN'){
@@ -58,7 +74,9 @@ module.exports=async function review({get,post,patch,call,server,tokens,identiti
   }
   const after=await read();
   assert.equal(after.selectedPage.ocrRevision,revision);
+  assert.equal(after.selectedPage.processingStatus,'WORKSPACE_OCR_APPROVED');
+  assert.equal(after.selectedPage.text,(payload.text+' cotejoprivado '+(revision-1)).trim());
   assert.ok(!JSON.stringify(after).includes('machineText'));
   await verifyFile();
-  console.log('HOSTED_WORKSPACE_REVIEW=PASS revisions='+revision+' race=200,409 revoked=404 original=equal');
+  console.log('HOSTED_WORKSPACE_REVIEW=PASS revisions='+revision+' race=200,409 revoked=404 original=equal search=machine,approved staleHit=false');
 };

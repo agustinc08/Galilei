@@ -6,6 +6,7 @@ const { Client } = require('pg');
 
 async function main() {
   const env = process.env;
+  require('./hosted-certification-guard.cjs').requireCertification();
   if (env.GITHUB_ACTIONS !== 'true' || env.RUNNER_ENVIRONMENT !== 'github-hosted' ||
       env.BJC_DEPLOYMENT_ENV !== 'development' ||
       env.OPENSEARCH_NODE !== 'http://127.0.0.1:19239' ||
@@ -39,8 +40,7 @@ async function main() {
   run('node_modules/prisma/build/index.js', ['migrate', 'deploy']);
   run('scripts/dev/hosted-test-seed.cjs', []);
   if (env.GALILEI_TEST_PROFILE) {
-    if (!['pilot','soak'].includes(env.GALILEI_TEST_PROFILE) ||
-        env.GITHUB_REF !== 'refs/heads/feature/galilei-final-stability-certification') throw new Error('Hosted profile mismatch');
+    if (!['pilot','soak'].includes(env.GALILEI_TEST_PROFILE)) throw new Error('Hosted profile mismatch');
     const fixture=new Client({ connectionString: env.DATABASE_URL });
     await fixture.connect();
     try {

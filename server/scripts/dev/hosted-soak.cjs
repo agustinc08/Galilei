@@ -17,7 +17,7 @@ const profileSize=12;
 async function main(){
   const env=process.env;
   assert.equal(env.GITHUB_ACTIONS,'true');
-  assert.equal(env.GITHUB_REF,'refs/heads/feature/galilei-final-stability-certification');
+  require('./hosted-certification-guard.cjs').requireCertification();
   assert.equal(env.RUNNER_ENVIRONMENT,'github-hosted');
   assert.equal(env.BJC_DEPLOYMENT_ENV,'development');
   assert.match(env.DATABASE_URL,/^postgresql:\/\/bjc_dev:[a-f0-9]+@127\.0\.0\.1:55435\/galilei_page_aware_suite9_fresh$/u);

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
+node server/scripts/dev/hosted-certification-guard.cjs
 [[ "${GITHUB_ACTIONS:-}" == true && "${RUNNER_ENVIRONMENT:-}" == github-hosted && "${RUNNER_OS:-}" == Linux ]]
-[[ "$GITHUB_REF" == refs/heads/feature/galilei-final-stability-certification ]]
 root="$(mktemp -d "${RUNNER_TEMP:?}/galilei-recognition.XXXXXXXX")"
 out="$RUNNER_TEMP/galilei-recognition"
 mkdir "$root/ocr" "$out"
