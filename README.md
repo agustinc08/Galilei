@@ -1,48 +1,31 @@
-# Galilei — Buscador Jurídico Civil
+# Galilei — archivo histórico de ramas (2026-12-28)
 
-Galilei reúne jurisprudencia, corpus documental, Digesto y espacios de trabajo privados en una aplicación web. El repositorio contiene dos paquetes dentro de un workspace pnpm: `client/` (React, Vite y TypeScript) y `server/` (NestJS, Prisma y PostgreSQL).
+Este árbol es un índice de archivo, no una versión ejecutable ni un despliegue. La rama test conserva exactamente el Sprint A certificado. Los padres adicionales conservan los commits exclusivos históricos, sin incorporarlos al código de test. main y dev permanecen intactas. No hacer merge de este archivo a ramas operativas.
 
-## Stack y estructura
+| Rama original | SHA exacto |
+|---|---|
+| `chore/pre-office-root-cleanup1` | `57550e0cece6f8e57fefe21fcdf43285378d8292` |
+| `dev` | `b8cafc47a1fc0129466ad3b4474158477415ccc8` |
+| `feature/copernic` | `71c2670e3c5f40869a737ce23df658d9257762b3` |
+| `feature/galilei-final-stability-certification` | `3b23815e75a10e37f29ad7ab1d5609de98b75159` |
+| `feature/galilei-maintenance-sprint-a` | `0e2980be40fc09954d60ba8ac9fe1886f09efa43` |
+| `feature/open-beta-privacy-search-p1-20261211` | `a75a8c6596d1055599eadb1cf6e55db6930eb3e3` |
+| `feature/open-beta-workspace-hardening-20261211` | `e9862ef8ffa8a6235f95d21715b91500b8c57960` |
+| `feature/ux-prep` | `da75ae98eb25684fc7c24b49f32779426a02275e` |
+| `feature/ux-qa-harness` | `64a29bf7049275bb6daf5d2320ceed3ac346f2ad` |
+| `fix/pre-office-final-gates1` | `1ba18d69b548f6cee915478229b9cd168ee0096d` |
+| `fix/pre-office-hardening1` | `1ba18d69b548f6cee915478229b9cd168ee0096d` |
+| `fix/pre-office-rc-finalize1` | `2eba98996b4dc6f3ef7438d01e1a1ff31341a220` |
+| `fix/pre-office-release-closure1` | `1ba18d69b548f6cee915478229b9cd168ee0096d` |
+| `main` | `83947656420a9d6f6c3cfb12b353eb7f2c293a28` |
+| `office-beta-009-validation-20261103` | `d25d63f8ed09ab1276e7ba4981f3418ffb4acbc6` |
+| `office-beta-010-validation-20261103` | `861106c20ee784f9b6506601414ece2562931cf4` |
+| `office-beta-011-validation-20261103` | `6bb1139bd309bc36ac0e95eaf7853f9b3a022298` |
+| `office-beta-012-validation-20261103` | `7a55cdf51b5e80fdbcdc9b0812c3dc075fb4ecd9` |
+| `office-beta-013-validation-20261103` | `660372d872226bd18049e80b1e5a9fc2dfe749dc` |
+| `office-beta-026-workspace-ocr` | `6d17b75575b45452c3fd23c92e71bad52aea0c5f` |
+| `office-folder-layout-validation-20261102` | `473c3f9d2a2f48afff04f8a5ba0016713fea2c0b` |
+| `office-ux-functional-sprint-validation-20261029` | `6719613ea42e4b853c3a18359413610187f8d288` |
+| `preserve/main-pc-source-2026-10-13` | `99981c321ef1d28c854c6ed618bc9a55e25f8440` |
 
-- Runtime: Node.js 24 LTS; el entorno validado usa 24.22.1.
-- Gestor: pnpm 12.15.0, fijado en el manifiesto raíz.
-- Cliente: React 19, Vite 8 y React Router 7; genera una SPA en `client/dist`.
-- Visor PDF: `react-pdf` 11 con `pdfjs-dist` 6.3.289 y worker empaquetado por Vite en el mismo origen.
-- API: NestJS 12 y Prisma 7.
-- Search: PostgreSQL es la fuente de verdad; OpenSearch 2.19.6 sirve el read model. V4 es activa, V3 se conserva para rollback y V1/V2 históricas están retiradas.
-- `docs/`: guías técnicas, historial de migración y runbooks BJC.
-
-Ver [stack técnico](docs/stack-tecnico.md), [migración 2026](docs/migracion-stack-2026.md) y [estructura del proyecto](docs/estructura-proyecto.md).
-
-## Requisitos e instalación
-
-Usá Node `>=24.15.0 <25` y pnpm `12.15.0`.
-
-```powershell
-pnpm install --frozen-lockfile
-pnpm dev
-```
-
-El comando raíz levanta el backend en `http://127.0.0.1:4000` y Vite en `http://localhost:4001`. El backend necesita PostgreSQL 16 y OpenSearch 2.19.6 locales; la configuración de desarrollo vive en `server/.env.development.local` y no se versiona. La UI usa `VITE_API_URL=/api` y el proxy de Vite apunta al backend local. Revisá [el runbook local](docs/uat/technical-runbook.md) para preparar, comprobar y detener los servicios.
-
-Comandos raíz disponibles: `pnpm dev`, `pnpm build`, `pnpm test`, `pnpm lint`, `pnpm typecheck` y `pnpm e2e`. Para operar un paquete por separado, usá `pnpm --filter front ...` o `pnpm --filter back ...`.
-
-## Investigación reproducible
-
-Las colecciones propias se pueden exportar como dossiers ZIP verificables; las búsquedas guardadas muestran fallos nuevos desde su publicación en Galilei, y las fichas públicas enlazan decisiones del mismo expediente con normalización determinística. Alcance, ACL, límites y pruebas: [dossiers](docs/research-bundles.md), [novedades](docs/saved-search-novelties.md) y [gobierno del repositorio](docs/repo-governance.md).
-
-Las pruebas backend predeterminadas ejecutan suites unitarias y omiten `*.integration.spec.ts`; esas suites requieren una base y servicios QA explícitos. No apuntes pruebas o migraciones a producción ni a servidores institucionales.
-
-## Datos locales
-
-El corpus DEV real vive en `_dev-corpus-storage/`; contiene blobs referenciados por PostgreSQL y se conserva fuera de Git. PostgreSQL y OpenSearch principales, backups, credenciales y evidencia operativa también viven fuera del repositorio.
-
-Antes de una operación Prisma que escriba, ejecutá la acción protegida correspondiente mediante `server/scripts/with-dev-db-guard.cjs`. El guard exige `127.0.0.1:55432/buscador_juridico_civil_dev`, rol `bjc_dev`. No imprimas ni copies `.env` o secretos.
-
-La política de índices, recuperación y retiro de generaciones históricas está en [operación de Search](docs/integracion/123-SEARCH-MIGRATION-OPERATIONS.md). El cleanup rutinario sólo considera la generación configurada; V3 debe conservarse como rollback mientras V4 sea la activa.
-
-Las carpetas históricas `JurisprudenciaN/back/data`, `JurisprudenciaN/back/uploads` y `digesto/server/pdfs` pertenecen a checkout/source legado. La configuración institucional del backend las trata como orígenes read-only; un clon limpio debe configurar sus propios roots antes de inventariar o ingerir.
-
-## Pruebas de usuarios
-
-La [guía UAT](docs/uat/guia-prueba-usuarios.md) y la [plantilla de feedback](docs/uat/feedback-usuarios.md) son para testers no técnicos. El [inventario de superficies](docs/uat/product-surface-inventory.json) enumera rutas, perfiles, dependencias, APIs y evidencia de cobertura.
+Para recuperar una rama, crear una referencia al SHA correspondiente. Todos los commits de la tabla quedan alcanzables desde esta referencia histórica.

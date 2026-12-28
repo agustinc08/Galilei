@@ -1,3 +1,0 @@
-* text=auto
-*.md whitespace=-trailing-space
-*.pdf -text -diff
