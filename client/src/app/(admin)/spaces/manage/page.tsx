@@ -1,12 +1,14 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Link } from "@/lib/router-compat";
+import { Link, useRouter, useSearchParams } from "@/lib/router-compat";
 import { api, ApiError } from "@/lib/api";
 import { documentUploadRetryDelay, normalizeDocumentUploadPolicy, waitForDocumentUploadRetry } from "@/lib/document-upload-policy";
 import { corpusDocumentStatusLabel } from "@/lib/corpus-document-status";
 import { downloadUploadIssues } from "@/lib/upload-issues-report";
+import { formatAuditAction } from "@/lib/utils";
 import { useAuth } from "@/hooks/use-auth";
+import { useDialogFocus } from "@/hooks/use-dialog-focus";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { Card } from "@/components/ui/Card";
 import { LineIcon } from "@/components/ui/LineIcon";
@@ -204,8 +206,21 @@ function roleLabel(role?: WorkspaceRole) {
 function typeLabel(type: string) {
   return TYPE_LABEL[type] ?? "Dependencia";
 }
+const OCR_GUIDANCE = "Abrí el documento para consultar el estado del OCR. Si hace falta, un editor o administrador puede iniciarlo.";
+const NAME_COLLISION = "Se agregó sin reemplazar el anterior. En esta carpeta ya había un archivo con el mismo nombre y distinto contenido.";
 function statusLabel(status?: string) {
-  return corpusDocumentStatusLabel(status);
+  // La lista informa el estado del original. El visor consulta el OCR de la dependencia.
+  return status === "OCR_REQUIRED" ? "OCR del original" : corpusDocumentStatusLabel(status);
+}
+function uploadMessage(result: { status: string; nameCollision?: boolean }, processingMessage: string) {
+  if (result.status === "OCR_REQUIRED") {
+    return result.nameCollision ? `${NAME_COLLISION} ${OCR_GUIDANCE}` : OCR_GUIDANCE;
+  }
+  if (result.nameCollision) return NAME_COLLISION;
+  return result.status === "OCR_PROCESSING" ? processingMessage : "Documento incorporado.";
+}
+function countLabel(count: number, singular: string, plural = singular + "s") {
+  return `${count} ${count === 1 ? singular : plural}`;
 }
 function formatBytes(size: number) {
   return size >= 1024 * 1024
@@ -270,26 +285,92 @@ function highlightedSnippet(snippet: string, query: string) {
 }
 
 export default function PrivateSpacesPage() {
+  const directory = useWorkspaceDirectory();
+  const params = useSearchParams();
+  const requested = params.get("workspaceId");
+  const workspaceId = directory.workspaces.find(item => item.id === requested)?.id
+    ?? directory.workspaces[0]?.id ?? "";
+  // Scope pending files, form drafts and in-flight callbacks to their original location.
+  return <WorkspaceLocation
+    key={JSON.stringify([workspaceId, params.toString()])}
+    directory={directory}
+    workspaceId={workspaceId}
+  />;
+}
+
+function useWorkspaceDirectory() {
   const { user } = useAuth();
   const globalAdmin = user?.rol.nombre === "ADMIN";
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
   const [adminWorkspaces, setAdminWorkspaces] = useState<AdminWorkspace[]>([]);
-  const [workspaceId, setWorkspaceId] = useState("");
+  const router = useRouter();
+  const [loading, setLoading] = useState(true);
+  const [directoryError, setDirectoryError] = useState("");
+  const [initialNotice, setInitialNotice] = useState("");
+
+  useEffect(() => {
+    let active = true;
+    void Promise.all([
+      api.get<Workspace[]>("/workspaces/mine"),
+      globalAdmin
+        ? api.get<AdminWorkspace[]>("/workspaces/admin/list")
+        : Promise.resolve([]),
+    ])
+      .then(([mine, administered]) => {
+        if (!active) return;
+        setWorkspaces(mine);
+        setAdminWorkspaces(administered);
+        setDirectoryError("");
+      })
+      .catch((cause: unknown) => {
+        if (active) setDirectoryError(friendlyError(cause, "No se pudieron cargar las dependencias."));
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => { active = false; };
+  }, [globalAdmin]);
+
+  function navigate(id: string, folder = "", message = "") {
+    const params = new URLSearchParams();
+    if (id) params.set("workspaceId", id);
+    if (folder) params.set("folderId", folder);
+    setInitialNotice(message);
+    router.replace(params.size ? `/spaces/manage?${params}` : "/spaces/manage");
+  }
+
+  return {
+    user, globalAdmin, loading, directoryError, navigate, initialNotice,
+    workspaces, setWorkspaces, adminWorkspaces, setAdminWorkspaces,
+  };
+}
+
+function WorkspaceLocation({ directory, workspaceId }: {
+  directory: ReturnType<typeof useWorkspaceDirectory>;
+  workspaceId: string;
+}) {
+  const {
+    user, globalAdmin, loading, directoryError, navigate, initialNotice,
+    workspaces, setWorkspaces, adminWorkspaces, setAdminWorkspaces,
+  } = directory;
+  const params = useSearchParams();
+  const requested = params.get("workspaceId");
+  const sameWorkspace = !requested || requested === workspaceId;
+  const folderId = (sameWorkspace && params.get("folderId")) || "";
+  const [contentState, setContentState] = useState<"pending" | "ready" | "failed">("pending");
   const [folders, setFolders] = useState<Folder[]>([]);
   const [documents, setDocuments] = useState<WorkspaceDocument[]>([]);
-  const [folderId, setFolderId] = useState("");
   const [searchFolderMode, setSearchFolderMode] = useState<"ALL" | "CURRENT">(
-    "ALL",
+    sameWorkspace && params.get("searchFolderMode") === "CURRENT" ? "CURRENT" : "ALL",
   );
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useState((sameWorkspace && params.get("q")) || "");
   const [searchPage, setSearchPage] = useState<SearchPage | null>(null);
   const [nameSearch, setNameSearch] = useState<NameSearch | null>(null);
-  const restoreSearch = useRef(false);
+  const restoreSearch = useRef(Boolean(query.trim()));
   const refreshSequence = useRef(0);
-  const [pageNumber, setPageNumber] = useState(1);
+  const [pageNumber, setPageNumber] = useState(Math.max(1, Number(params.get("page")) || 1));
   const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
-  const [loading, setLoading] = useState(true);
+  const [notice, setNotice] = useState(initialNotice);
   const [busy, setBusy] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [dragActive, setDragActive] = useState(false);
@@ -307,6 +388,7 @@ export default function PrivateSpacesPage() {
   const [folderImportId, setFolderImportId] = useState("");
   const folderImportCancelRef = useRef(false);
   const [newFolder, setNewFolder] = useState("");
+  const [newFolderError, setNewFolderError] = useState("");
   const [newFolderScope, setNewFolderScope] = useState<"INHERIT" | "DEPENDENCY_SHARED" | "RESTRICTED">("DEPENDENCY_SHARED");
   const [restrictedMemberQuery, setRestrictedMemberQuery] = useState("");
   const [restrictedCandidates, setRestrictedCandidates] = useState<MemberCandidate[]>([]);
@@ -331,6 +413,7 @@ export default function PrivateSpacesPage() {
   const [sourcePath, setSourcePath] = useState("");
   const [sourceTestStatus, setSourceTestStatus] = useState("");
   const [sourceBusy, setSourceBusy] = useState(false);
+  const locationLocked = busy || uploading || sourceBusy;
   const [memberQuery, setMemberQuery] = useState("");
   const [memberCandidates, setMemberCandidates] = useState<MemberCandidate[]>(
     [],
@@ -344,10 +427,6 @@ export default function PrivateSpacesPage() {
   >({});
   const [pendingConfirmation, setPendingConfirmation] =
     useState<PendingConfirmation | null>(null);
-  const confirmationDialogRef = useRef<HTMLElement | null>(null);
-  const confirmationCancelRef = useRef<HTMLButtonElement | null>(null);
-  const confirmationReturnFocusRef = useRef<HTMLElement | null>(null);
-  const busyRef = useRef(false);
   const [pendingMoveConfirmation, setPendingMoveConfirmation] =
     useState<PendingMoveConfirmation | null>(null);
   const [showCreateWorkspace, setShowCreateWorkspace] = useState(false);
@@ -363,48 +442,14 @@ export default function PrivateSpacesPage() {
       ? "INHERIT"
       : newFolderScope;
   const folderForAccessModal = folders.find((folder) => folder.id === manageAccessFolderId);
-  useEffect(() => {
-    busyRef.current = busy;
-  }, [busy]);
-  useEffect(() => {
-    if (!pendingConfirmation) return;
-    confirmationReturnFocusRef.current =
-      document.activeElement instanceof HTMLElement
-        ? document.activeElement
-        : null;
-    confirmationCancelRef.current?.focus();
-
-    const handleConfirmationKeys = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        event.preventDefault();
-        if (!busyRef.current) setPendingConfirmation(null);
-        return;
-      }
-      if (event.key !== "Tab") return;
-      const focusable = Array.from(
-        confirmationDialogRef.current?.querySelectorAll<HTMLElement>(
-          'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])',
-        ) ?? [],
-      );
-      const first = focusable[0];
-      const last = focusable[focusable.length - 1];
-      if (event.shiftKey && document.activeElement === first) {
-        event.preventDefault();
-        last?.focus();
-      } else if (!event.shiftKey && document.activeElement === last) {
-        event.preventDefault();
-        first?.focus();
-      }
-    };
-    window.addEventListener("keydown", handleConfirmationKeys);
-    return () => {
-      window.removeEventListener("keydown", handleConfirmationKeys);
-      const returnTarget = confirmationReturnFocusRef.current;
-      window.requestAnimationFrame(() => {
-        if (returnTarget?.isConnected) returnTarget.focus();
-      });
-    };
-  }, [pendingConfirmation]);
+  const { dialogRef: confirmationDialogRef, cancelRef: confirmationCancelRef } = useDialogFocus({
+    open: Boolean(pendingConfirmation || pendingMoveConfirmation),
+    busy,
+    onDismiss: () => {
+      setPendingConfirmation(null);
+      setPendingMoveConfirmation(null);
+    },
+  });
   useEffect(() => {
     const frame = window.requestAnimationFrame(() => {
       setDirectoryPickerSupported(
@@ -465,6 +510,7 @@ export default function PrivateSpacesPage() {
       if (requestSequence !== refreshSequence.current) return;
       setFolders(nextFolders);
       setDocuments(nextDocuments);
+      setContentState("ready");
       const selected = workspaces.find((workspace) => workspace.id === nextId);
       if (selected?.role === "ADMIN") {
         const [nextMembers, nextActivity] = await Promise.all([
@@ -492,78 +538,21 @@ export default function PrivateSpacesPage() {
     [folderId, workspaces],
   );
 
-  useEffect(() => {
-    let active = true;
-    void Promise.all([
-      api.get<Workspace[]>("/workspaces/mine"),
-      globalAdmin
-        ? api.get<AdminWorkspace[]>("/workspaces/admin/list")
-        : Promise.resolve([]),
-    ])
-      .then(([mine, administered]) => {
-        if (!active) return;
-        const searchParams = new URLSearchParams(window.location.search);
-        setWorkspaces(mine);
-        setAdminWorkspaces(administered);
-        const requestedId = searchParams.get("workspaceId");
-        const preferred =
-          requestedId && mine.some((workspace) => workspace.id === requestedId)
-            ? requestedId
-            : (mine[0]?.id ?? "");
-        setWorkspaceId(preferred);
-        setFolderId(searchParams.get("folderId") ?? "");
-        setQuery(searchParams.get("q") ?? "");
-        setSearchFolderMode(
-          searchParams.get("searchFolderMode") === "CURRENT"
-            ? "CURRENT"
-            : "ALL",
-        );
-        const restoredQuery = searchParams.get("q") ?? "";
-        setPageNumber(Math.max(1, Number(searchParams.get("page") ?? 1)));
-        restoreSearch.current = restoredQuery.trim().length > 0;
-      })
-      .catch((cause: unknown) => {
-        if (active)
-          setError(
-            friendlyError(
-              cause,
-              "No se pudieron cargar las dependencias.",
-            ),
-          );
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, [globalAdmin]);
-
-  useEffect(() => {
+  const loadLocation = useCallback(async () => {
     if (!workspaceId || loading) return;
-    // The refresh synchronizes this view with the selected workspace and folder.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    void refresh(workspaceId, folderId).catch((cause: unknown) =>
-      setError(
-        friendlyError(cause, "No se pudo cargar este espacio documental."),
-      ),
-    );
+    try {
+      await refresh(workspaceId, folderId);
+    } catch (cause) {
+      setError(friendlyError(cause, "No se pudo cargar este espacio documental."));
+      setContentState(current => current === "pending" ? "failed" : current);
+    }
   }, [workspaceId, folderId, loading, refresh]);
 
   useEffect(() => {
-    if (!globalAdmin) return;
-    void api
-      .get<AdminWorkspace[]>("/workspaces/admin/list")
-      .then(setAdminWorkspaces)
-      .catch((cause: unknown) =>
-        setError(
-          friendlyError(
-            cause,
-            "No se pudo cargar la administración de espacios.",
-          ),
-        ),
-      );
-  }, [globalAdmin]);
+    // Synchronize this location with the workspace API.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    void loadLocation();
+  }, [loadLocation]);
 
   useEffect(() => {
     if (
@@ -669,14 +658,7 @@ export default function PrivateSpacesPage() {
         ...items.filter((item) => item.id !== created.id),
         created,
       ]);
-      setWorkspaceId(created.id);
-      setFolderId("");
-      setDepCode("");
-      setDepName("");
-      setNotice(
-        "Espacio creado. Ya figurás como administrador de esta dependencia.",
-      );
-      setShowCreateWorkspace(false);
+      navigate(created.id, "", "Espacio creado. Ya figurás como administrador de esta dependencia.");
       if (globalAdmin)
         setAdminWorkspaces(
           await api.get<AdminWorkspace[]>("/workspaces/admin/list"),
@@ -701,16 +683,14 @@ export default function PrivateSpacesPage() {
       setAdminWorkspaces(next);
       const mine = await api.get<Workspace[]>("/workspaces/mine");
       setWorkspaces(mine);
+      const message = active
+        ? "Espacio reactivado."
+        : "Espacio desactivado. Sus miembros ya no pueden acceder.";
       if (workspaceId === workspace.id && !active) {
-        setWorkspaceId(mine[0]?.id ?? "");
-        setFolderId("");
-        clearSearch();
+        navigate(mine[0]?.id ?? "", "", message);
+      } else {
+        setNotice(message);
       }
-      setNotice(
-        active
-          ? "Espacio reactivado."
-          : "Espacio desactivado. Sus miembros ya no pueden acceder.",
-      );
     } catch (cause) {
       setError(
         friendlyError(cause, "No se pudo actualizar el estado del espacio."),
@@ -722,9 +702,10 @@ export default function PrivateSpacesPage() {
   }
 
   async function addFolder() {
-    if (!newFolder.trim() || !workspaceId) return;
+    if (busy || !newFolder.trim() || !workspaceId) return;
     setBusy(true);
     setError("");
+    setNewFolderError("");
     setNotice("");
     try {
       await api.post(`/workspaces/${workspaceId}/folders`, {
@@ -738,10 +719,10 @@ export default function PrivateSpacesPage() {
       setSelectedRestrictedUsers([]);
       setRestrictedCandidates([]);
       setRestrictedMemberQuery("");
-      await refresh(workspaceId, folderId);
       setNotice("Carpeta creada.");
+      await loadLocation();
     } catch (cause) {
-      setError(friendlyError(cause, "No se pudo crear la carpeta."));
+      setNewFolderError(friendlyError(cause, "No se pudo crear la carpeta."));
     } finally {
       setBusy(false);
     }
@@ -949,21 +930,14 @@ export default function PrivateSpacesPage() {
             status: "Ya estaba cargado",
             message: "Este archivo ya existe en esta carpeta; no se agregó otra copia.",
           });
-        } else if (result.nameCollision) {
-          updateBatchRow(row.id, {
-            status: "Listo para buscar",
-            message: "Se agregó sin reemplazar el anterior. En esta carpeta ya había un archivo con el mismo nombre y distinto contenido.",
-          });
         } else {
           updateBatchRow(row.id, {
-            status:
-              result.status === "OCR_PROCESSING" || result.status === "OCR_REQUIRED"
+            status: result.status === "OCR_REQUIRED"
+              ? "Documento guardado"
+              : result.status === "OCR_PROCESSING" && !result.nameCollision
                 ? "Procesando documento…"
                 : "Listo para buscar",
-            message:
-              result.status === "OCR_PROCESSING" || result.status === "OCR_REQUIRED"
-                ? "El documento ya se puede abrir. La búsqueda se actualizará cuando termine el procesamiento."
-                  : "Documento incorporado.",
+            message: uploadMessage(result, "El documento ya se puede abrir. La búsqueda se actualizará cuando termine el procesamiento."),
           });
         }
       } catch (cause) {
@@ -983,9 +957,15 @@ export default function PrivateSpacesPage() {
     const duplicates = finishedRows.filter(
       (row) => row.status === "Ya estaba cargado",
     ).length;
-    setNotice(
-      `${finished} archivo(s) procesado(s).${duplicates ? ` ${duplicates} ya existían en este espacio.` : ""}${errors ? ` ${errors} requieren atención; el resto de la tanda continuó.` : ""}`,
-    );
+    const summary = [`${countLabel(finished, "archivo procesado", "archivos procesados")}.`];
+    if (duplicates) {
+      summary.push(`${duplicates} ${duplicates === 1 ? "ya existía" : "ya existían"} en este espacio.`);
+    }
+    if (errors) {
+      summary.push(`${errors} ${errors === 1 ? "requiere" : "requieren"} atención.`);
+      if (errors < finished) summary.push("La carga de los demás archivos continuó.");
+    }
+    setNotice(summary.join(" "));
   }
 
   function selectWorkspaceFolder(files: File[]) {
@@ -1164,19 +1144,10 @@ export default function PrivateSpacesPage() {
               message:
                 "El mismo contenido ya existe en esta carpeta; no se movió ni reemplazó.",
             });
-          } else if (result.nameCollision) {
-            updateOutcome(row.id, {
-              status: "Completado",
-              message: "Se agregó sin reemplazar el anterior. En esta carpeta ya había un archivo con el mismo nombre y distinto contenido.",
-            });
           } else {
             updateOutcome(row.id, {
               status: "Completado",
-              message:
-                result.status === "OCR_PROCESSING" ||
-                result.status === "OCR_REQUIRED"
-                  ? "El documento quedó guardado y sigue el procesamiento habitual."
-                  : "Documento incorporado.",
+              message: uploadMessage(result, "El documento quedó guardado y sigue el procesamiento habitual."),
             });
           }
         } catch (cause) {
@@ -1456,9 +1427,9 @@ export default function PrivateSpacesPage() {
         title="Mi Sala / Juzgado"
         description="Buscá documentos compartidos de las dependencias a las que tenés acceso. La visibilidad depende de las autorizaciones de cada carpeta."
       />
-      {error && (
+      {(error || directoryError) && (
         <p role="alert" className={styles.inlineError}>
-          {error}
+          {error || directoryError}
         </p>
       )}
       {notice && (
@@ -1504,12 +1475,8 @@ export default function PrivateSpacesPage() {
                   <select
                     aria-label="Dependencia"
                     value={workspaceId}
-                    onChange={(event) => {
-                      setWorkspaceId(event.target.value);
-                      setFolderId("");
-                      clearSearch();
-                      setUploadRows([]);
-                    }}
+                    disabled={locationLocked}
+                    onChange={(event) => navigate(event.target.value)}
                   >
                     {workspaces.map((workspace) => (
                       <option key={workspace.id} value={workspace.id}>
@@ -1526,7 +1493,7 @@ export default function PrivateSpacesPage() {
               </p>
             )}
             <nav aria-label="Ruta de carpetas" className={styles.breadcrumb}>
-              <button type="button" onClick={() => setFolderId("")}>
+              <button type="button" disabled={locationLocked} onClick={() => navigate(workspaceId)}>
                 Documentos compartidos
               </button>
               <span>›</span>
@@ -1536,7 +1503,8 @@ export default function PrivateSpacesPage() {
                   <span>›</span>
                   <button
                     type="button"
-                    onClick={() => setFolderId(folder.id)}
+                    disabled={locationLocked}
+                    onClick={() => navigate(workspaceId, folder.id)}
                     aria-current={folder.id === folderId ? "page" : undefined}
                   >
                     {folder.name}
@@ -1546,6 +1514,20 @@ export default function PrivateSpacesPage() {
             </nav>
           </Card>
 
+          {contentState === "pending" ? (
+            <Card><p className={styles.muted} role="status">Cargando carpetas y documentos…</p></Card>
+          ) : contentState === "failed" ? (
+            <Card>
+              <div className={styles.toolbar}>
+                <button type="button" className={styles.primaryButton} onClick={() => {
+                  setError("");
+                  setContentState("pending");
+                  void loadLocation();
+                }}>Reintentar</button>
+              </div>
+            </Card>
+          ) : (
+          <>
           <Card className={styles.searchCard}>
             <div>
               <p className={styles.eyebrow}>Buscar documentos</p>
@@ -1600,8 +1582,8 @@ export default function PrivateSpacesPage() {
               {searchPage && (
                 <p className={styles.muted}>
                   {searchPage.totalExact === false
-                    ? `${searchPage.total} resultados en la ventana analizada (total parcial)`
-                    : `${searchPage.total} resultado(s) por contenido`}
+                    ? `${countLabel(searchPage.total, "resultado")} en la ventana analizada (total parcial)`
+                    : `${countLabel(searchPage.total, "resultado")} por contenido`}
                   {searchPage.partial ? " · búsqueda parcial" : ""}
                 </p>
               )}
@@ -1823,9 +1805,9 @@ export default function PrivateSpacesPage() {
                           : `${folderSelection.rootFolders.length} carpetas raíz`}
                       </strong>
                       <br />
-                      {folderSelection.folderCount} carpetas ·{" "}
-                      {folderSelection.files.length} archivos admitidos ·{" "}
-                      {folderSelection.omitted.length} omitidos ·{" "}
+                      {countLabel(folderSelection.folderCount, "carpeta")} ·{" "}
+                      {countLabel(folderSelection.files.length, "archivo admitido", "archivos admitidos")} ·{" "}
+                      {countLabel(folderSelection.omitted.length, "omitido")} ·{" "}
                       {folderSelection.errors.length} con error previo ·{" "}
                       {formatBytes(folderSelection.totalBytes)}
                     </p>
@@ -1964,8 +1946,8 @@ export default function PrivateSpacesPage() {
                                 aria-label="Progreso de carga de carpeta"
                               />
                               <span>
-                                {processed} de {folderImportRows.length} archivos
-                                procesados · {failed} fallidos
+                                {processed} de {countLabel(folderImportRows.length, "archivo procesado", "archivos procesados")} ·{" "}
+                                {countLabel(failed, "fallido")}
                               </span>
                             </>
                           );
@@ -1973,7 +1955,7 @@ export default function PrivateSpacesPage() {
                       </div>
                     ) : null}
                     {!folderImportRunning && (folderSelection.errors.length > 0 || folderSelection.omitted.length > 0 || folderImportRows.some((row) => row.status === "Error" || row.status === "No enviado")) ? (
-                      <button type="button" onClick={() => downloadUploadIssues([
+                      <button type="button" className={styles.issuesButton} onClick={() => downloadUploadIssues([
                         ...folderSelection.errors.map((item) => ({ name: item.name, status: "Error previo", reason: item.reason })),
                         ...folderSelection.omitted.map((item) => ({ name: item.name, status: "Omitido", reason: item.reason })),
                         ...folderImportRows.filter((row) => row.status === "Error" || row.status === "No enviado").map((row) => ({ name: row.displayPath, status: row.status, reason: row.message ?? "Pendiente de revisión" })),
@@ -2042,12 +2024,22 @@ export default function PrivateSpacesPage() {
                     void addFolder();
                   }}
                 >
+                  {newFolderError && (
+                    <p id="new-folder-error" role="alert" className={styles.inlineError}>
+                      {newFolderError}
+                    </p>
+                  )}
                   <label>
                     Nueva carpeta
                     <input
                       aria-label="Nombre de carpeta"
+                      aria-invalid={newFolderError ? true : undefined}
+                      aria-describedby={newFolderError ? "new-folder-error" : undefined}
                       value={newFolder}
-                      onChange={(event) => setNewFolder(event.target.value)}
+                      onChange={(event) => {
+                        setNewFolder(event.target.value);
+                        setNewFolderError("");
+                      }}
                       placeholder={
                         currentFolder
                           ? "Nombre de subcarpeta"
@@ -2152,14 +2144,15 @@ export default function PrivateSpacesPage() {
                         <button
                           className={styles.folderOpen}
                           data-testid="workspace-folder-open"
-                          onClick={() => {
-                            setFolderId(folder.id);
-                            clearSearch();
-                          }}
+                          disabled={locationLocked}
+                          onClick={() => navigate(workspaceId, folder.id)}
                         >
                           <strong><LineIcon name="folder" className={styles.folderIcon} /><span>{folder.name}</span></strong>
                           <small>
-                          {folder.visibilityLabel}{folder.effectiveVisibilityScope === "RESTRICTED" && folder.authorizedCount !== undefined ? ` · ${folder.authorizedCount} personas elegidas; creador y administradores también acceden` : ""} · {folder._count.documents} documentos · {folder._count.children} subcarpetas
+                            {folder.visibilityLabel}
+                            {folder.effectiveVisibilityScope === "RESTRICTED" && folder.authorizedCount !== undefined
+                              ? ` · ${countLabel(folder.authorizedCount, "persona elegida", "personas elegidas")} · creador y administradores también acceden`
+                              : ""} · {countLabel(folder._count.documents, "documento")} · {countLabel(folder._count.children, "subcarpeta")}
                           </small>
                         </button>
                         <div
@@ -2277,7 +2270,7 @@ export default function PrivateSpacesPage() {
                         <span>{statusLabel(item.document.status)}</span>
                         <span>{item.visibilityLabel ?? item.folder?.visibilityLabel ?? "Compartido"}</span>
                         <span>
-                          {item.document.extraction?.pageCount ?? 0} páginas
+                          {countLabel(item.document.extraction?.pageCount ?? 0, "página")}
                         </span>
                         <span>
                           {formatBytes(item.document.file?.sizeBytes ?? 0)}
@@ -2299,9 +2292,7 @@ export default function PrivateSpacesPage() {
                         </p>
                       )}
                       {item.document.status === "OCR_REQUIRED" && (
-                        <p className={styles.muted}>
-                          Procesando documento… El texto todavía no está disponible para buscar.
-                        </p>
+                        <p className={styles.muted}>{OCR_GUIDANCE}</p>
                       )}
                       {item.document.status === "OCR_FAILED" && (
                         <p className={styles.muted}>
@@ -2420,11 +2411,15 @@ export default function PrivateSpacesPage() {
                           <strong>{source.name}</strong>
                           <code>{source.path}</code>
                           <small>
-                            Estado: {source.status.replaceAll("_", " ").toLowerCase()} · {source.enabled ? "Activa" : "Pausada"} · {source.fileCount} registros
+                            Estado: {source.status.replaceAll("_", " ").toLowerCase()} · {source.enabled ? "Activa" : "Pausada"} · {countLabel(source.fileCount, "registro")}
                           </small>
                           {run && (
                             <small>
-                              Último run: {run.status.toLowerCase()} · {run.filesSeen} vistos · {run.indexedCount} disponibles · {run.newCount} nuevos · {run.modifiedCount} modificados · {run.unchangedCount} sin cambios · {run.missingCount} ausentes · {run.errorCount} errores · {run.hashCount} hashes · {run.totalDurationMs} ms
+                              Última ejecución: {run.status.toLowerCase()} · {countLabel(run.filesSeen, "visto")} ·{" "}
+                              {countLabel(run.indexedCount, "disponible")} · {countLabel(run.newCount, "nuevo")} ·{" "}
+                              {countLabel(run.modifiedCount, "modificado")} · {run.unchangedCount} sin cambios ·{" "}
+                              {countLabel(run.missingCount, "ausente")} · {countLabel(run.errorCount, "error", "errores")} ·{" "}
+                              {countLabel(run.hashCount, "hash", "hashes")} · {run.totalDurationMs} ms
                             </small>
                           )}
                           {source.lastError && <small className={styles.sourceError}>{source.lastError}</small>}
@@ -2621,8 +2616,7 @@ export default function PrivateSpacesPage() {
                         {item.nombre} {item.apellido ?? ""}
                       </strong>{" "}
                       ·{" "}
-                      {item.descripcion ??
-                        item.accion.replaceAll("_", " ").toLowerCase()}
+                      {item.descripcion?.trim() || formatAuditAction(item.accion)}
                       <time dateTime={item.createdAt}>
                         {formatDate(item.createdAt)}
                       </time>
@@ -2635,6 +2629,8 @@ export default function PrivateSpacesPage() {
                 </p>
               )}
             </Card>
+          )}
+          </>
           )}
         </>
       ) : (
@@ -2921,6 +2917,7 @@ export default function PrivateSpacesPage() {
       {pendingMoveConfirmation && (
         <div className={styles.modalBackdrop} role="presentation">
           <section
+            ref={confirmationDialogRef}
             className={styles.modal}
             role="alertdialog"
             aria-modal="true"
@@ -2931,7 +2928,7 @@ export default function PrivateSpacesPage() {
             <p id="move-access-description">{pendingMoveConfirmation.consequence}</p>
             <p>Este movimiento cambia quién puede encontrar, ver y descargar el documento.</p>
             <div className={styles.modalActions}>
-              <button type="button" disabled={busy} onClick={() => setPendingMoveConfirmation(null)}>
+              <button ref={confirmationCancelRef} type="button" disabled={busy} onClick={() => setPendingMoveConfirmation(null)}>
                 Cancelar
               </button>
               <button type="button" className={styles.primaryButton} disabled={busy} onClick={() => void confirmDocumentMove()}>

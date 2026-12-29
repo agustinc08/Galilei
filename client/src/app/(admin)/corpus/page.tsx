@@ -93,7 +93,7 @@ export default function CorpusAdminPage() {
     </Card>
     </> : null}
     <Card>
-      <div className={styles.reviewHeader}><div><h2>Pendientes de revisión</h2><p>{review?.total.toLocaleString('es-AR') ?? '—'} documentos</p></div>
+      <div className={styles.reviewHeader}><div><h2>Pendientes de revisión</h2><p>{review?.total.toLocaleString('es-AR') ?? '—'} {review?.total === 1 ? 'documento' : 'documentos'}</p></div>
         <div className={styles.filterRow}>{filters.map(([value, label]) => <button key={value} type="button" aria-pressed={filter === value} onClick={() => { if (filter !== value || page !== 1) setReview(null); setFilter(value); setPage(1); }}>{label}</button>)}</div>
       </div>
       {review?.total === 0 ? <p role="status">No hay documentos para este filtro.</p> : null}

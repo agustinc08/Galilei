@@ -48,7 +48,11 @@
 .destination:focus-visible {
   border-color: #4278a5;
   box-shadow: 0 8px 24px rgba(15, 61, 102, 0.1);
-  outline: none;
+}
+
+.destination:focus-visible {
+  outline: 3px solid var(--focus-ring);
+  outline-offset: 3px;
 }
 
 .destinationIcon {

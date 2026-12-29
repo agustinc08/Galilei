@@ -1,11 +1,10 @@
 'use client';
 
 import { ButtonLink } from '@/components/ui/ButtonLink';
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import styles from '@/components/sentencias/sentencias.module.css';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
-import { Checkbox } from '@/components/ui/Checkbox';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { Input } from '@/components/ui/Input';
 import { LoadingSpinner } from '@/components/ui/LoadingSpinner';
@@ -47,8 +46,6 @@ type CargaRapidaSumarioValues = {
   numeroSumario: string;
   tema: string;
   texto: string;
-  publicado: boolean;
-  activo: boolean;
 };
 
 const initialSentenciaValues: CargaRapidaSentenciaValues = {
@@ -73,8 +70,6 @@ const initialSumarioValues: CargaRapidaSumarioValues = {
   numeroSumario: '',
   tema: '',
   texto: '',
-  publicado: false,
-  activo: true,
 };
 
 function buildObservacionesLink(currentLink: string) {
@@ -84,6 +79,7 @@ function buildObservacionesLink(currentLink: string) {
 
 export default function CargaRapidaPage() {
   const { user } = useAuth();
+  const canAttachPdf = user?.rol.nombre === 'ADMIN' || user?.rol.nombre === 'OPERADOR';
   const searchPath = jurisprudenceSearchPathForRole(user?.rol.nombre);
   const searchLabel = user?.rol.nombre === 'JURISPRUDENCIA'
     ? 'Búsqueda avanzada'
@@ -97,6 +93,11 @@ export default function CargaRapidaPage() {
   const [sumarios, setSumarios] = useState<Sumario[]>([]);
   const [currentSumarioIndex, setCurrentSumarioIndex] = useState(-1);
   const [pdfFile, setPdfFile] = useState<File | null>(null);
+  const pdfInput = useRef<HTMLInputElement>(null);
+  const clearPdf = () => {
+    setPdfFile(null);
+    if (pdfInput.current) pdfInput.current.value = '';
+  };
   const [isSearching, setIsSearching] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -107,7 +108,7 @@ export default function CargaRapidaPage() {
     [currentSumarioIndex, sumarios],
   );
 
-  const hydrateFromSentencia = (data: SentenciaCompleta) => {
+  const hydrateFromSentencia = (data: SentenciaCompleta, savedId?: number) => {
     setExistingSentencia(data);
     setSentencia({
       numeroSentencia: data.numeroSentencia ?? '',
@@ -129,15 +130,18 @@ export default function CargaRapidaPage() {
     const activeSumarios = data.sumarios ?? [];
     setSumarios(activeSumarios);
     if (activeSumarios.length > 0) {
-      setCurrentSumarioIndex(0);
-      const first = activeSumarios[0];
+      const index = savedId ? activeSumarios.findIndex((item) => item.id === savedId) : 0;
+      if (index < 0) {
+        setCurrentSumarioIndex(-1);
+        return;
+      }
+      setCurrentSumarioIndex(index);
+      const selected = activeSumarios[index];
       setSumario({
-        id: first.id,
-        numeroSumario: first.numeroSumario ?? '',
-        tema: first.tema ?? '',
-        texto: first.texto,
-        publicado: first.publicado,
-        activo: first.activo,
+        id: selected.id,
+        numeroSumario: selected.numeroSumario ?? '',
+        tema: selected.tema ?? '',
+        texto: selected.texto,
       });
     } else {
       setCurrentSumarioIndex(-1);
@@ -146,6 +150,7 @@ export default function CargaRapidaPage() {
   };
 
   const resetForNewSentencia = (numeroSentencia: string) => {
+    clearPdf();
     setExistingSentencia(null);
     setSumarios([]);
     setCurrentSumarioIndex(-1);
@@ -171,6 +176,7 @@ export default function CargaRapidaPage() {
       const response = await api.get<ApiResponse<SentenciaCompleta>>(
         `/sentencias/por-numero/${encodeURIComponent(numero)}`,
       );
+      clearPdf();
       hydrateFromSentencia(response.data);
       setFeedback(`Se cargó la sentencia ${response.data.numeroSentencia ?? `#${response.data.id}`}.`);
     } catch (error) {
@@ -232,8 +238,8 @@ export default function CargaRapidaPage() {
           numeroSumario: sumario.numeroSumario || undefined,
           tema: sumario.tema || undefined,
           texto: sumario.texto,
-          publicado: sumario.publicado,
-          activo: sumario.activo,
+          publicado: false,
+          activo: true,
         },
       };
 
@@ -246,27 +252,36 @@ export default function CargaRapidaPage() {
         }>
       >('/sentencias/carga-rapida', payload);
 
-      if (pdfFile) {
+      // El sumario ya se guardó. Un reintento del PDF no debe crear otro.
+      const savedId = response.data.sumario.id;
+      setSumario((current) => ({ ...current, id: savedId }));
+      if (canAttachPdf && pdfFile) {
         const formData = new FormData();
         formData.append('file', pdfFile);
-        await api.post(`/archivos/upload/sentencia/${response.data.sentencia.id}`, formData);
-        setPdfFile(null);
+        try {
+          await api.post(`/archivos/upload/sentencia/${response.data.sentencia.id}`, formData);
+          clearPdf();
+        } catch {
+          setError('Se guardó el sumario, pero no se adjuntó el PDF. Volvé a grabar para reintentar con el mismo sumario.');
+        }
       }
 
-      const refreshed = await api.get<ApiResponse<SentenciaCompleta>>(
-        `/sentencias/${response.data.sentencia.id}/completa`,
-      );
-      hydrateFromSentencia(refreshed.data);
-      setSearchNumero(refreshed.data.numeroSentencia ?? '');
-      const savedSumarioId = response.data.sumario.id;
-      const nextIndex = refreshed.data.sumarios.findIndex((item) => item.id === savedSumarioId);
-      setCurrentSumarioIndex(nextIndex);
+      try {
+        const refreshed = await api.get<ApiResponse<SentenciaCompleta>>(
+          `/sentencias/${response.data.sentencia.id}/completa`,
+        );
+        hydrateFromSentencia(refreshed.data, savedId);
+        setSearchNumero(refreshed.data.numeroSentencia ?? '');
+      } catch {
+        setError((previous) => previous ?? 'Se guardó el sumario, pero no se pudo actualizar el detalle. Buscá la sentencia de nuevo.');
+        return;
+      }
       setFeedback(
         response.data.createdSentencia
-          ? 'Se creo la sentencia y se guardo el sumario.'
+          ? 'Se creó la sentencia y se guardó el sumario.'
           : response.data.updatedSumario
-            ? 'Se actualizo el sumario de la sentencia.'
-            : 'Se agrego un nuevo sumario a la sentencia.',
+            ? 'Se actualizó el sumario de la sentencia.'
+            : 'Se agregó un nuevo sumario a la sentencia.',
       );
     } catch (error) {
       setError(error instanceof Error ? error.message : 'No se pudo guardar la carga rápida.');
@@ -277,7 +292,7 @@ export default function CargaRapidaPage() {
 
   const removeCurrentSumario = async () => {
     if (!sumario.id) {
-      if (window.confirm('Se limpiara el sumario actual no guardado.')) {
+      if (window.confirm('Se limpiará el sumario actual sin guardar.')) {
         setSumario(initialSumarioValues);
       }
       return;
@@ -315,8 +330,6 @@ export default function CargaRapidaPage() {
       numeroSumario: target.numeroSumario ?? '',
       tema: target.tema ?? '',
       texto: target.texto,
-      publicado: target.publicado,
-      activo: target.activo,
     });
   };
 
@@ -336,8 +349,8 @@ export default function CargaRapidaPage() {
         }
       />
 
-      {error ? <StatusMessage variant="error" title="No se pudo completar la operacion" message={error} /> : null}
-      {feedback ? <StatusMessage variant="success" title="Operacion realizada" message={feedback} /> : null}
+      {error ? <StatusMessage variant="error" title="No se pudo completar la operación" message={error} /> : null}
+      {feedback && !error ? <StatusMessage variant="success" title="Operación realizada" message={feedback} /> : null}
 
       <Card>
         <div className={styles.inlineActions}>
@@ -345,7 +358,7 @@ export default function CargaRapidaPage() {
             Sumarios
           </Button>
           <Button variant={tab === 'busquedas' ? 'primary' : 'secondary'} onClick={() => setTab('busquedas')}>
-            Busquedas
+          Búsquedas
           </Button>
         </div>
       </Card>
@@ -373,7 +386,7 @@ export default function CargaRapidaPage() {
                 value={searchNumero}
                 onChange={(event) => setSearchNumero(event.target.value)}
               />
-              <Button onClick={() => void buscarSentencia()} disabled={isSearching}>
+              <Button onClick={() => void buscarSentencia()} disabled={isSearching || isSaving}>
                 {isSearching ? 'Buscando...' : 'Buscar'}
               </Button>
             </div>
@@ -446,20 +459,24 @@ export default function CargaRapidaPage() {
                       <Input label="N° de expediente" value={sentencia.expediente} onChange={(event) => setSentencia((current) => ({ ...current, expediente: event.target.value }))} />
                       <Input label="Link" value={sentencia.link} onChange={(event) => setSentencia((current) => ({ ...current, link: event.target.value }))} />
                     </div>
-                    <div className={styles.inlineActions}>
-                      <label className={styles.quickLinkCard}>
+                    {canAttachPdf ? <div className={styles.inlineActions}>
+                      <label className={styles.quickLinkCard} style={{ minWidth: 0, maxWidth: '100%', overflowWrap: 'anywhere' }}>
                         <strong>Fallo completo PDF</strong>
                         <span className={styles.mutedText}>
                           {pdfFile ? pdfFile.name : archivos[0]?.nombreOriginal ?? 'Sin archivo seleccionado'}
                         </span>
                         <input
+                          ref={pdfInput}
                           type="file"
                           accept="application/pdf"
-                          hidden
+                          style={{ minWidth: 0, width: '100%' }}
+                          disabled={isSaving || isSearching}
                           onChange={(event) => setPdfFile(event.target.files?.[0] ?? null)}
                         />
                       </label>
-                    </div>
+                    </div> : <p className={styles.mutedText}>
+                      {archivos[0]?.nombreOriginal ? <>PDF asociado al fallo · {archivos[0].nombreOriginal}</> : 'Tu perfil permite guardar sin adjuntar un PDF en esta pantalla.'}
+                    </p>}
                   </div>
                 </Card>
 
@@ -475,33 +492,27 @@ export default function CargaRapidaPage() {
                       value={sumario.texto}
                       onChange={(event) => setSumario((current) => ({ ...current, texto: event.target.value }))}
                     />
-                    <div className={styles.checkboxGrid}>
-                      <Checkbox
-                        label="Publicado"
-                        checked={sumario.publicado}
-                        onChange={(event) => setSumario((current) => ({ ...current, publicado: event.target.checked }))}
-                      />
-                      <Checkbox
-                        label="Activo"
-                        checked={sumario.activo}
-                        onChange={(event) => setSumario((current) => ({ ...current, activo: event.target.checked }))}
-                      />
-                    </div>
+                    <p className={styles.mutedText}>
+                      La carga rápida guarda la sentencia como borrador y el sumario activo, sin publicar.
+                    </p>
                     <div className={styles.inlineActions}>
-                      <Button onClick={() => void saveCargaRapida()} disabled={isSaving}>
+                      <Button onClick={() => void saveCargaRapida()} disabled={isSaving || isSearching}>
                         {isSaving ? 'Grabando...' : 'Grabar'}
                       </Button>
-                      <Button variant="danger" onClick={() => void removeCurrentSumario()}>
-                        Eliminar
-                      </Button>
+                      {!sumario.id || user?.rol.nombre === 'ADMIN' ? (
+                        <Button variant="danger" onClick={() => void removeCurrentSumario()} disabled={isSaving}>
+                          {sumario.id ? 'Eliminar' : 'Limpiar sumario'}
+                        </Button>
+                      ) : null}
                       <Button
                         variant="secondary"
+                        disabled={isSaving || isSearching}
                         onClick={() => {
                           setCurrentSumarioIndex(-1);
                           setSumario(initialSumarioValues);
                         }}
                       >
-                        Nueva
+                        Nuevo sumario
                       </Button>
                       <Button
                         variant="secondary"
@@ -518,9 +529,6 @@ export default function CargaRapidaPage() {
                         Siguiente
                       </Button>
                     </div>
-                    <p className={styles.mutedText}>
-                      Operador: {user?.nombre} {user?.apellido ?? ''}. Puede guardar sin PDF y sin publicar.
-                    </p>
                   </div>
                 </Card>
               </div>
@@ -558,14 +566,14 @@ export default function CargaRapidaPage() {
                   <div className={styles.section}>
                     <strong>Sumarios existentes</strong>
                     {sumarios.length === 0 ? (
-                      <EmptyState title="Sin sumarios" description="La sentencia aun no tiene sumarios cargados." />
+                      <EmptyState title="Sin sumarios" description="La sentencia aún no tiene sumarios cargados." />
                     ) : (
                       <div className={styles.listGrid}>
                         {sumarios.map((item, index) => (
                           <article key={item.id} className={styles.listItem}>
                             <strong>{item.numeroSumario ?? `Sumario #${item.id}`}</strong>
                             <span className={styles.mutedText}>{item.tema ?? 'Sin tema'}</span>
-                            <p>{item.texto.slice(0, 180)}...</p>
+                            <p>{item.texto.length > 180 ? `${item.texto.slice(0, 180)}…` : item.texto}</p>
                             <Button variant="secondary" onClick={() => goToSumario(index)}>
                               Editar en carga rápida
                             </Button>

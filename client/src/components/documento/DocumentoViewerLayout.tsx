@@ -7,6 +7,7 @@ import ui from '@/components/ui/ui.module.css';
 import styles from './documento.module.css';
 
 type Props = {
+  as?: 'main' | 'div';
   title: string;
   subtitle?: string;
   backHref: string;
@@ -18,6 +19,7 @@ type Props = {
 };
 
 export function DocumentoViewerLayout({
+  as: Shell = 'div',
   title,
   subtitle,
   backHref,
@@ -33,7 +35,7 @@ export function DocumentoViewerLayout({
   );
 
   return (
-    <div
+    <Shell
       className={styles.shell}
       style={{ '--document-viewer-offset': `${viewportOffset}px` } as React.CSSProperties}
     >
@@ -59,11 +61,11 @@ export function DocumentoViewerLayout({
       </header>
 
       <div className={panelOpen ? styles.body : `${styles.body} ${styles.bodyPanelClosed}`}>
-        <aside id={panelId} className={panelOpen ? styles.sidePanel : styles.sidePanelHidden}>
+        <aside id={panelId} aria-label="Información del documento" className={panelOpen ? styles.sidePanel : styles.sidePanelHidden}>
           {sidePanel}
         </aside>
         <section className={styles.viewerArea} aria-label="Visor del documento">{viewer}</section>
       </div>
-    </div>
+    </Shell>
   );
 }

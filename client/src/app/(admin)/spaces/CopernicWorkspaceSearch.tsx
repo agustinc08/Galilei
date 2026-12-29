@@ -680,7 +680,7 @@ export function CopernicWorkspaceSearch() {
       setNamePage(null);
       setWorkspaceListPage(null);
       setSearching(false);
-      setSearchError(dateFilterError);
+      setSearchError("");
       return;
     }
     const controller = new AbortController();
@@ -1075,6 +1075,7 @@ export function CopernicWorkspaceSearch() {
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented) return;
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "f") {
         event.preventDefault();
         queryInputRef.current?.focus();
@@ -1082,6 +1083,15 @@ export function CopernicWorkspaceSearch() {
         return;
       }
       if (event.key === "Escape") {
+        const actions = event.target instanceof Element
+          ? event.target.closest<HTMLDetailsElement>('details[name="workspace-result-actions"][open]')
+          : null;
+        if (actions) {
+          event.preventDefault();
+          actions.open = false;
+          actions.querySelector("summary")?.focus();
+          return;
+        }
         if (selectedId) {
           event.preventDefault();
           setSelection(null);
@@ -1336,56 +1346,73 @@ export function CopernicWorkspaceSearch() {
                     <span aria-hidden="true">▣</span>
                     <span>{workspace?.name ?? "Todos los documentos"}</span>
                   </button>
-                  <div className={styles.folderTree} role="tree" aria-label={`Carpetas de ${workspace?.name ?? "la dependencia"}`}>
-                    {folderTreeRows.map(({ folder, fullName, depth }) => {
-                      const hasChildren = folder._count.children > 0;
-                      const expanded = !collapsedFolderIds.has(folder.id);
-                      return (
-                        <div className={styles.folderTreeRow} key={folder.id}>
-                          {hasChildren ? (
-                            <button
-                              type="button"
-                              className={styles.folderDisclosure}
-                              aria-label={`${expanded ? "Contraer" : "Expandir"} ${folder.name}`}
-                              aria-expanded={expanded}
-                              onClick={() => setCollapsedFolderIds((current) => {
-                                const next = new Set(current);
-                                if (next.has(folder.id)) next.delete(folder.id);
-                                else next.add(folder.id);
-                                return next;
-                              })}
-                            >
-                              {expanded ? "▾" : "▸"}
-                            </button>
-                          ) : <span className={styles.folderDisclosurePlaceholder} aria-hidden="true" />}
+                  {folderTreeRows.length > 0 && (
+                    <div className={styles.folderTree} role="tree" aria-label={`Carpetas de ${workspace?.name ?? "la dependencia"}`}>
+                      {folderTreeRows.map(({ folder, fullName, depth }, index) => {
+                        const hasChildren = folder._count.children > 0;
+                        const expanded = !collapsedFolderIds.has(folder.id);
+                        const toggle = () => setCollapsedFolderIds(current => {
+                          const next = new Set(current);
+                          if (next.has(folder.id)) next.delete(folder.id);
+                          else next.add(folder.id);
+                          return next;
+                        });
+                        return (
                           <button
                             type="button"
+                            key={folder.id}
                             role="treeitem"
                             aria-level={depth + 1}
                             aria-expanded={hasChildren ? expanded : undefined}
                             aria-selected={activeFolderId === folder.id}
-                            className={`${styles.treeItem} ${activeFolderId === folder.id ? styles.treeItemActive : ""}`}
+                            className={`${styles.treeItem} ${styles.folderTreeRow} ${activeFolderId === folder.id ? styles.treeItemActive : ""}`}
+                            style={{ "--depth": depth } as React.CSSProperties}
                             title={fullName}
                             onKeyDown={(event) => {
-                              if (!hasChildren || (event.key !== "ArrowLeft" && event.key !== "ArrowRight")) return;
+                              const focusRow = (target: number) => {
+                                const tree = event.currentTarget.closest('[role="tree"]');
+                                tree?.querySelectorAll<HTMLButtonElement>('[role="treeitem"]')[target]?.focus();
+                              };
+                              switch (event.key) {
+                                case "ArrowUp": focusRow(index - 1); break;
+                                case "ArrowDown": focusRow(index + 1); break;
+                                case "Home": focusRow(0); break;
+                                case "End": focusRow(folderTreeRows.length - 1); break;
+                                case "ArrowLeft":
+                                  if (hasChildren && expanded) toggle();
+                                  else focusRow(folderTreeRows.findIndex(row => row.folder.id === folder.parentId));
+                                  break;
+                                case "ArrowRight":
+                                  if (hasChildren && !expanded) toggle();
+                                  else focusRow(folderTreeRows.findIndex(row => row.folder.parentId === folder.id));
+                                  break;
+                                default: return;
+                              }
                               event.preventDefault();
-                              setCollapsedFolderIds((current) => {
-                                const next = new Set(current);
-                                if (event.key === "ArrowLeft") next.add(folder.id);
-                                else next.delete(folder.id);
-                                return next;
-                              });
                             }}
-                            onClick={() => selectFolder(folder.id)}
+                            onClick={event => {
+                              if (hasChildren && event.target instanceof Element && event.target.closest("[data-folder-disclosure]")) toggle();
+                              else selectFolder(folder.id);
+                            }}
                           >
+                            {hasChildren ? (
+                              <span
+                                data-folder-disclosure=""
+                                className={styles.folderDisclosure}
+                                aria-hidden="true"
+                                title={`${expanded ? "Contraer" : "Expandir"} ${folder.name}`}
+                              >
+                                {expanded ? "▾" : "▸"}
+                              </span>
+                            ) : <span className={styles.folderDisclosurePlaceholder} aria-hidden="true" />}
                             <span aria-hidden="true">▣</span>
                             <span>{folder.name}</span>
                             <small>{folder._count.documents}</small>
                           </button>
-                        </div>
-                      );
-                    })}
-                  </div>
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
 
                 <div className={styles.scopeGroup}>
@@ -1446,7 +1473,7 @@ export function CopernicWorkspaceSearch() {
             )}
           </aside>
 
-          <main className={styles.centerPanel} aria-label="Búsqueda y resultados">
+          <section className={styles.centerPanel} aria-label="Búsqueda y resultados">
             <div className={styles.searchSticky}>
               <p className={styles.scopeLine}>
                 <span>Buscando en</span>
@@ -1523,16 +1550,18 @@ export function CopernicWorkspaceSearch() {
                   <>
                     <label>
                       <span>Desde</span>
-                      <input aria-label="Fecha desde" type="date" value={activeDateFrom} onChange={(event) => setCustomDate("dateFrom", event.target.value)} />
+                    <input aria-label="Fecha desde" type="date" value={activeDateFrom} onChange={(event) => setCustomDate("dateFrom", event.target.value)}
+                      aria-invalid={dateFilterError ? true : undefined} aria-describedby={dateFilterError ? "workspace-date-error" : undefined} />
                     </label>
                     <label>
                       <span>Hasta</span>
-                      <input aria-label="Fecha hasta" type="date" value={activeDateTo} onChange={(event) => setCustomDate("dateTo", event.target.value)} />
+                    <input aria-label="Fecha hasta" type="date" value={activeDateTo} onChange={(event) => setCustomDate("dateTo", event.target.value)}
+                      aria-invalid={dateFilterError ? true : undefined} aria-describedby={dateFilterError ? "workspace-date-error" : undefined} />
                     </label>
                   </>
                 )}
               </div>
-              {dateFilterError && <p className={styles.filterValidation} role="alert">{dateFilterError}</p>}
+              {dateFilterError && <p id="workspace-date-error" className={styles.filterValidation} role="alert">{dateFilterError}</p>}
               <div className={styles.searchTools}>
                 <details className={styles.syntaxHelp}>
                   <summary>Ayuda de búsqueda</summary>
@@ -1638,7 +1667,11 @@ export function CopernicWorkspaceSearch() {
                   ) : (
                     <>
                       <h2>{activeType || hasDateFilter || activeFolderId || activeSourceId ? "No encontramos documentos con estos filtros." : "Todavía no hay documentos."}</h2>
-                      <p>Probá otras palabras, cambiá de carpeta o limpiá los filtros de {activeScope}.</p>
+                      {activeType || hasDateFilter || activeFolderId || activeSourceId ? (
+                        <p>Probá otras palabras, cambiá de carpeta o limpiá los filtros de {activeScope}.</p>
+                      ) : (
+                        <p>Cuando haya documentos compartidos con esta dependencia, aparecerán acá.</p>
+                      )}
                     </>
                   )}
                 </div>
@@ -1664,13 +1697,13 @@ export function CopernicWorkspaceSearch() {
                         <button
                           type="button"
                           className={styles.resultSelect}
-                          aria-label={`Vista previa de ${hit.filename}`}
                           aria-pressed={selected}
                           onKeyDown={onResultsKeyDown}
                           onClick={() => setSelection(hit.documentId)}
                           onDoubleClick={() => openFullViewer(hit)}
                         >
-                          <span className={styles.resultTopline}>
+                        <span className={styles.visuallyHidden}>Vista previa de </span>
+                        <span className={styles.resultTopline}>
                             <span className={styles.fileGlyph} aria-hidden="true">{hit.fileType}</span>
                             <strong title={hit.filename}>{hit.filename}</strong>
                             <span className={styles.resultPage}>{resultMatchLabel(hit)}</span>
@@ -1687,7 +1720,7 @@ export function CopernicWorkspaceSearch() {
                             <span>{formattedDate(hit.uploadedAt)}</span>
                           </span>
                         </button>
-                        <details className={styles.resultMenu}>
+                      <details className={styles.resultMenu} name="workspace-result-actions">
                           <summary aria-label={`Acciones para ${hit.filename}`} title="Acciones">⋮</summary>
                           <div className={styles.actionMenu}>
                             <button type="button" onClick={() => openFullViewer(hit)}>Abrir completo</button>
@@ -1735,7 +1768,7 @@ export function CopernicWorkspaceSearch() {
               )}
               <p className={styles.visuallyHidden} aria-live="polite">{resultsAnnouncement}</p>
             </div>
-          </main>
+          </section>
 
           <aside className={styles.previewPanel} aria-label="Vista previa del documento">
             <button type="button" className={styles.previewBackButton} onClick={() => setSelection(null)}>

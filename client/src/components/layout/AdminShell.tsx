@@ -7,6 +7,8 @@ import { useAuth } from "@/hooks/use-auth";
 import { cn } from "@/lib/utils";
 import { Button } from "../ui/Button";
 import { LineIcon } from "../ui/LineIcon";
+import { ComparisonTray } from "@/components/comparison/ComparisonSelection";
+import { EvolutionTray } from "@/components/evolution/EvolutionSelection";
 import styles from "./layout.module.css";
 
 const mainDestinations = [
@@ -35,6 +37,26 @@ const mainDestinations = [
     icon: "collections",
   },
 ] as const;
+
+const sectionTitles: Record<string, string> = {
+  "/admin/logs": "Registros",
+  "/admin/usuarios": "Usuarios",
+  "/admin/jurisprudencia/ocr": "Revisión de OCR",
+  "/archivos": "Archivos PDF",
+  "/citas-pendientes": "Revisión de citas",
+  "/corpus": "Documentos del repositorio",
+  "/dashboard": "Panel técnico",
+  "/digesto": "Digesto",
+  "/estadisticas": "Estadísticas",
+  "/favoritos": "Favoritos",
+  "/institutos-juridicos": "Catálogo de voces jurídicas",
+  "/jurisprudencia/ingreso": "Ingreso de jurisprudencia",
+  "/normas": "Normas y artículos",
+  "/perfil": "Mi perfil",
+  "/revision": "Revisar pendientes",
+  "/sentencias": "Sentencias",
+  "/sumarios": "Sumarios",
+};
 
 function activeDestination(pathname: string) {
   if (pathname.startsWith("/reportar-problema")) return "report-problem";
@@ -133,7 +155,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
   const menuButtonRef = useRef<HTMLButtonElement>(null);
   const sidebarRef = useRef<HTMLElement>(null);
   const active = activeDestination(pathname);
-  const breadcrumb = breadcrumbLabel(active);
+  const breadcrumb = sectionTitles[pathname] ?? breadcrumbLabel(active);
   const hasWorkContext = ["spaces", "personal", "collections"].includes(
     active ?? "",
   );
@@ -160,18 +182,40 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (!menuOpen) return;
     const menuButton = menuButtonRef.current;
-    const focusFirstLink = window.setTimeout(() => {
-      sidebarRef.current
-        ?.querySelector<HTMLElement>("#galilei-primary-navigation a")
-        ?.focus();
-    }, 200);
-    const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setMenuOpen(false);
+    const sidebar = sidebarRef.current;
+    const desktop = window.matchMedia("(min-width: 981px)");
+    const closeOnDesktop = () => {
+      if (desktop.matches) setMenuOpen(false);
     };
-    window.addEventListener("keydown", closeOnEscape);
+    // Focus only after the drawer is visible, including with reduced motion.
+    let frame = window.requestAnimationFrame(() => {
+      frame = window.requestAnimationFrame(() => {
+        if (!sidebar?.contains(document.activeElement)) {
+          sidebar?.querySelector<HTMLElement>("#galilei-primary-navigation a")?.focus();
+        }
+      });
+    });
+    const handleKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setMenuOpen(false);
+      if (event.key !== "Tab" || !sidebar) return;
+      // WebKit can omit links from the default Tab sequence. Include every
+      // visible destination in both directions while the drawer is open.
+      const links = Array.from(
+        sidebar.querySelectorAll<HTMLElement>("a[href],button:enabled"),
+      ).filter((item) => item.getClientRects().length > 0);
+      if (!links.length || event.altKey || event.ctrlKey || event.metaKey) return;
+      const current = links.findIndex((item) => item === document.activeElement);
+      const start = current < 0 && event.shiftKey ? 0 : current;
+      const next = (start + (event.shiftKey ? -1 : 1) + links.length) % links.length;
+      event.preventDefault();
+      links[next]?.focus();
+    };
+    desktop.addEventListener("change", closeOnDesktop);
+    window.addEventListener("keydown", handleKey);
     return () => {
-      window.clearTimeout(focusFirstLink);
-      window.removeEventListener("keydown", closeOnEscape);
+      window.cancelAnimationFrame(frame);
+      desktop.removeEventListener("change", closeOnDesktop);
+      window.removeEventListener("keydown", handleKey);
       menuButton?.focus();
     };
   }, [menuOpen]);
@@ -182,24 +226,35 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
         <button
           className={styles.drawerBackdrop}
           type="button"
-          aria-label="Cerrar menú"
+          tabIndex={-1}
+          aria-hidden="true"
           onClick={() => setMenuOpen(false)}
         />
       ) : null}
       <aside
         ref={sidebarRef}
+        aria-label="Navegación de Galilei"
         className={`${styles.sidebar} ${menuOpen ? styles.sidebarOpen : ""}`}
       >
         <Link
           className={styles.brand}
           href="/galilei"
-          aria-label="Galilei, inicio"
+          title="Ir al inicio de Galilei"
           onClick={() => setMenuOpen(false)}
         >
           <strong>Galilei</strong>
           <span>Jurisprudencia · Mi Sala / Juzgado · Mis documentos</span>
         </Link>
 
+        {menuOpen ? (
+          <button
+            type="button"
+            className={styles.closeMenu}
+            onClick={() => setMenuOpen(false)}
+          >
+            Cerrar menú
+          </button>
+        ) : null}
         <nav
           id="galilei-primary-navigation"
           className={styles.nav}
@@ -224,6 +279,18 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
         </nav>
 
         <div className={styles.sidebarFooter}>
+          {user?.rol.nombre === "DIGESTO" ? (
+            <nav className={styles.managementNav} aria-label="Gestión">
+              <p className={styles.footerSectionLabel}>GESTIÓN</p>
+              <Link
+                className={styles.footerLink}
+                href="/digesto"
+                onClick={() => setMenuOpen(false)}
+              >
+                Digesto
+              </Link>
+            </nav>
+          ) : null}
           {user?.rol.nombre === "ADMIN" ||
           ["OPERADOR", "JURISPRUDENCIA", "REVISOR"].includes(
             user?.rol.nombre ?? "",
@@ -267,17 +334,13 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
                   </Link>
                 </>
               ) : null}
-              {["ADMIN", "OPERADOR", "JURISPRUDENCIA"].includes(
-                user?.rol.nombre ?? "",
-              ) ? (
-                <Link
-                  className={styles.footerLink}
-                  href="/jurisprudencia/ingreso"
-                  onClick={() => setMenuOpen(false)}
-                >
-                  Ingreso de jurisprudencia
-                </Link>
-              ) : null}
+              <Link
+                className={styles.footerLink}
+                href="/jurisprudencia/ingreso"
+                onClick={() => setMenuOpen(false)}
+              >
+                Ingreso de jurisprudencia
+              </Link>
               {["ADMIN", "OPERADOR", "JURISPRUDENCIA"].includes(
                 user?.rol.nombre ?? "",
               ) ? (
@@ -288,6 +351,33 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
                 >
                   Búsquedas guardadas
                 </Link>
+              ) : null}
+              {["JURISPRUDENCIA", "REVISOR"].includes(user?.rol.nombre ?? "") ? (
+                <Link
+                  className={styles.footerLink}
+                  href="/corpus"
+                  onClick={() => setMenuOpen(false)}
+                >
+                  Documentos del repositorio
+                </Link>
+              ) : null}
+              {user?.rol.nombre === "JURISPRUDENCIA" ? (
+                <>
+                  <Link
+                    className={styles.footerLink}
+                    href="/sentencias/carga-rapida"
+                    onClick={() => setMenuOpen(false)}
+                  >
+                    Carga rápida de fallos
+                  </Link>
+                  <Link
+                    className={styles.footerLink}
+                    href="/sumarios"
+                    onClick={() => setMenuOpen(false)}
+                  >
+                    Sumarios
+                  </Link>
+                </>
               ) : null}
               <Link
                 className={styles.footerLink}
@@ -352,7 +442,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
             ref={menuButtonRef}
             className={styles.menuButton}
             type="button"
-            aria-label={menuOpen ? "Cerrar navegación" : "Abrir navegación"}
+            aria-label={menuOpen ? "Cerrar navegación, menú" : "Abrir navegación, menú"}
             aria-expanded={menuOpen}
             aria-controls="galilei-primary-navigation"
             onClick={() => setMenuOpen((open) => !open)}
@@ -360,7 +450,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
             <LineIcon name="menu" className={styles.menuIcon} />
             <span>Menú</span>
           </button>
-          <nav className={styles.breadcrumbs} aria-label="Migas de pan">
+          <nav className={styles.breadcrumbs} aria-label="Migas de pan" inert={menuOpen}>
             <Link href="/galilei">Galilei</Link>
             {breadcrumb ? (
               <>
@@ -373,7 +463,11 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
             {user?.nombre} {user?.apellido ?? ""}
           </strong>
         </header>
-        <main className={styles.content}>{children}</main>
+        <main className={styles.content} inert={menuOpen}>
+          <ComparisonTray />
+          <EvolutionTray />
+          {children}
+        </main>
       </div>
     </div>
   );

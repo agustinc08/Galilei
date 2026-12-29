@@ -13,6 +13,8 @@ import { htmlToPlainText } from '@/lib/html-to-plain-text';
 import type { WizardSumarioItem } from './wizard-types';
 
 type Props = {
+  canPublish: boolean;
+  canSetActive: boolean;
   items: WizardSumarioItem[];
   onChange: (items: WizardSumarioItem[]) => void;
 };
@@ -26,7 +28,7 @@ const emptyItem = (): WizardSumarioItem => ({
   activo: true,
 });
 
-export function SumariosStep({ items, onChange }: Props) {
+export function SumariosStep({ items, onChange, canPublish, canSetActive }: Props) {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draft, setDraft] = useState<WizardSumarioItem>(emptyItem);
 
@@ -61,10 +63,10 @@ export function SumariosStep({ items, onChange }: Props) {
         <Input label="Tema" value={draft.tema} onChange={(event) => setDraft((current) => ({ ...current, tema: event.target.value }))} />
       </div>
       <Textarea label="Texto" value={draft.texto} onChange={(event) => setDraft((current) => ({ ...current, texto: event.target.value }))} />
-      <div className={baseStyles.checkboxGrid}>
+      {canPublish ? <div className={baseStyles.checkboxGrid}>
         <Checkbox label="Publicado" checked={draft.publicado} onChange={(event) => setDraft((current) => ({ ...current, publicado: event.target.checked }))} />
-        <Checkbox label="Activo" checked={draft.activo} onChange={(event) => setDraft((current) => ({ ...current, activo: event.target.checked }))} />
-      </div>
+        {canSetActive ? <Checkbox label="Activo" checked={draft.activo} onChange={(event) => setDraft((current) => ({ ...current, activo: event.target.checked }))} /> : null}
+      </div> : null}
       <div className={baseStyles.inlineActions}>
         <Button onClick={save}>{isEditing ? 'Actualizar sumario' : 'Agregar sumario'}</Button>
         {isEditing ? (

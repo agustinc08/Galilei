@@ -197,12 +197,12 @@ test('la búsqueda personal recupera más de 200 documentos sin duplicarlos y ma
   const search = page.getByLabel('Buscar en Mis documentos');
   await search.fill('expediente');
   await page.getByRole('button', { name: 'Buscar', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Resultados (102 encontrados hasta ahora)' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Resultados (102 encontrados hasta ahora)', exact: true })).toBeVisible();
   await search.fill('otra consulta sin enviar');
   await page.getByRole('button', { name: 'Cargar más resultados' }).click();
-  await expect(page.getByRole('heading', { name: 'Resultados (201 encontrados hasta ahora)' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Resultados (201 encontrados hasta ahora)', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Cargar más resultados' }).click();
-  await expect(page.getByRole('heading', { name: 'Resultados (215 encontrados hasta ahora)' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Resultados (215 encontrados hasta ahora)', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Cargar más resultados' })).toHaveCount(0);
   await expect(page.getByRole('listitem').filter({ hasText: 'doc-214.pdf' })).toHaveCount(1);
   expect(requests.every((request) => request.q === 'expediente')).toBe(true);
@@ -226,7 +226,7 @@ test('un buscador personal temporalmente indisponible no oculta resultados por n
   await page.getByRole('button', { name: 'Reintentar y cargar más resultados' }).click();
   await expect(page.getByText('texto reconocido', { exact: true })).toBeVisible();
   await expect(page.getByText(/No pudimos completar la búsqueda por contenido/)).toHaveCount(0);
-  await expect(page.getByRole('heading', { name: 'Resultados (1 encontrados hasta ahora)' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Resultados (1 encontrado hasta ahora)', exact: true })).toBeVisible();
 });
 
 test('la búsqueda personal descarta resultados acumulados cuando el servidor deniega el acceso @personal-preview', async ({ page }) => {

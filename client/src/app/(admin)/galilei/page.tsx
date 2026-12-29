@@ -32,7 +32,7 @@ export default function GalileiHomePage() {
       </header>
       <nav className={styles.destinations} aria-label="Elegir dónde consultar">
         {destinations.map((destination) => (
-          <Link className={styles.destination} href={destination.href} key={destination.href}>
+          <Link className={styles.destination} href={destination.href} key={destination.href} tabIndex={0}>
             <LineIcon name={destination.icon} className={styles.destinationIcon} />
             <strong>{destination.title}</strong>
             <span>{destination.description}</span>

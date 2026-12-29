@@ -312,7 +312,7 @@ export default function BusquedaAvanzadaPage() {
           {!corpusOnlySearch ? <ResultadosJurisprudencia modo="admin" data={result.data} query={filters.q} returnTo={advancedSearchReturnTo} /> : null}
           {corpusResults.length > 0 ? (
             <section className={styles.section} aria-label="Documentos del Corpus">
-              <PageHeader title="Corpus documental" description={`${corpusResults.length} documentos Corpus en esta página de resultados federados.`} />
+              <PageHeader title="Corpus documental" description={`${corpusResults.length} ${corpusResults.length === 1 ? 'documento del corpus' : 'documentos del corpus'} en esta página de resultados federados.`} />
               {corpusResults.map((item) => (
                 <Card key={item.id}>
                   <div className={styles.section}>

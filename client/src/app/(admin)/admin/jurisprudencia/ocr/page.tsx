@@ -1,6 +1,6 @@
 'use client';
 
-import { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, ApiError } from '@/lib/api';
 import { useAuth } from '@/hooks/use-auth';
 import { ProtectedContent } from '@/components/layout/ProtectedContent';
@@ -76,11 +76,14 @@ export default function OcrReviewPage() {
   const { user } = useAuth();
   const actorId = user?.id ?? 0;
   const role = user?.rol.nombre ?? '';
+  const queueRequest = useRef(0);
+  const [queueError, setQueueError] = useState('');
+  const [pdfRetry, setPdfRetry] = useState(0);
   const [queue, setQueue] = useState<QueueResult | null>(null);
   const [filter, setFilter] = useState('all');
   const [queuePage, setQueuePage] = useState(1);
   const [review, setReview] = useState<Review | null>(null);
-  const [loadedPdf, setLoadedPdf] = useState<{ href: string; url: string; pageCountVerified: boolean } | null>(null);
+  const [loadedPdf, setLoadedPdf] = useState<{ href: string; url: string | null; pageCountVerified: boolean } | null>(null);
   const [pageNumber, setPageNumber] = useState(1);
   const [drafts, setDrafts] = useState<Record<string, { version: number; value: string }>>({});
   const [reason, setReason] = useState('ILLEGIBLE');
@@ -95,20 +98,25 @@ export default function OcrReviewPage() {
   const [runtimeCheck, setRuntimeCheck] = useState<RuntimeCheck | null>(null);
   const [guideOpen, setGuideOpen] = useState(false);
 
-  const loadQueue = useCallback(async (requestedPage = queuePage, requestedFilter = filter) => {
+  const loadQueue = useCallback(async () => {
+    const request = ++queueRequest.current;
     try {
       const result = await api.get<QueueResult>('/ocr-human-review/queue', {
-        query: { filter: requestedFilter, page: requestedPage, pageSize: 25 },
+        query: { filter, page: queuePage, pageSize: 25 },
       });
+      if (request !== queueRequest.current) return;
       setQueue(result);
-      setError('');
+      setQueueError('');
     } catch (cause) {
-      setError(messageFor(cause, 'No se pudo cargar la cola OCR.'));
+      if (request === queueRequest.current) setQueueError(messageFor(cause, 'No se pudo cargar la cola OCR.'));
     }
   }, [filter, queuePage]);
   useEffect(() => {
     const timer = window.setTimeout(() => { void loadQueue(); }, 0);
-    return () => window.clearTimeout(timer);
+    return () => {
+      window.clearTimeout(timer);
+      queueRequest.current += 1;
+    };
   }, [loadQueue]);
 
   useEffect(() => {
@@ -139,6 +147,29 @@ export default function OcrReviewPage() {
   const savedDraft = page ? drafts[page.id] : undefined;
   const draft = page && savedDraft?.version === page.version ? savedDraft.value : baseline;
   const unsaved = Boolean(page && draft !== baseline);
+  const dirtyPage = review?.activeRun?.pages.find((item) => {
+    const pending = drafts[item.id];
+    return pending?.version === item.version && pending.value !== (item.correctedText ?? item.ocrText);
+  });
+  useEffect(() => {
+    if (!dirtyPage) return;
+    const protectDraft = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = true;
+    };
+    window.addEventListener('beforeunload', protectDraft);
+    return () => window.removeEventListener('beforeunload', protectDraft);
+  }, [dirtyPage]);
+  const pdfFailed = review && loadedPdf?.href === review.file.href && !loadedPdf.url;
+  const pdfError = (message: string) => (
+    <div className={styles.error} role="alert">
+      <p>{message}</p>
+      <button type="button" className={styles.secondaryButton} onClick={() => {
+        setLoadedPdf(null);
+        setPdfRetry((attempt) => attempt + 1);
+      }}>Reintentar PDF</button>
+    </div>
+  );
   const pdfUrl = review && loadedPdf?.href === review.file.href ? loadedPdf.url : null;
   const pdfPageCountVerified = Boolean(review && loadedPdf?.href === review.file.href && loadedPdf.pageCountVerified);
   const terminalCount = review?.activeRun?.pages.filter((item) => ['APPROVED', 'NO_TEXT'].includes(item.status)).length ?? 0;
@@ -153,7 +184,7 @@ export default function OcrReviewPage() {
   const canApproveDocument = Boolean(
     review?.activeRun?.status === 'COMPLETE' &&
     review.activeRun.pages.length === review.file.pageCount &&
-    terminalCount === review.file.pageCount && !unsaved &&
+    terminalCount === review.file.pageCount && !dirtyPage &&
     (review.document.status === 'OCR_REQUIRED' || (review.hasApprovedVersion && review.document.status === 'INDEXED')) && pdfPageCountVerified,
   );
 
@@ -166,15 +197,14 @@ export default function OcrReviewPage() {
       if (!active) return;
       objectUrl = URL.createObjectURL(blob);
       setLoadedPdf({ href, url: objectUrl, pageCountVerified: false });
-      setError('');
-    }).catch((cause: unknown) => {
-      if (active) setError(messageFor(cause, 'No se pudo abrir el PDF original.'));
+    }).catch(() => {
+      if (active) setLoadedPdf({ href, url: null, pageCountVerified: false });
     });
     return () => {
       active = false;
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
-  }, [review?.file.href]);
+  }, [review?.file.href, pdfRetry]);
 
   useEffect(() => {
     if (busy !== 'ocr' || !review?.id) return;
@@ -188,6 +218,7 @@ export default function OcrReviewPage() {
   }, [busy, review?.id]);
 
   const openDocument = async (item: QueueItem) => {
+    if (dirtyPage && !window.confirm(`Hay cambios sin guardar en la página ${dirtyPage.pageNumber}. ¿Descartarlos para abrir la revisión?`)) return;
     setBusy('open'); setError(''); setNotice(''); setReview(null); setLoadedPdf(null); setDrafts({});
     try {
       let opened = await api.post<Review>('/ocr-human-review/documents/' + item.documentId + '/open');
@@ -212,7 +243,7 @@ export default function OcrReviewPage() {
       const updated = await action();
       if (updated) setReview(updated);
       else await refreshReview();
-      await loadQueue(queuePage, filter);
+      await loadQueue();
     } catch (cause) {
       setError(messageFor(cause, 'No se pudo completar la acción.'));
       setTechnicalError(technicalMessageFor(cause));
@@ -220,6 +251,7 @@ export default function OcrReviewPage() {
   };
   const generateOcr = async (force = false) => {
     if (!review) return;
+    if (dirtyPage && !window.confirm(`Hay cambios sin guardar en la página ${dirtyPage.pageNumber}. ¿Descartarlos para generar otra ejecución?`)) return;
     if (force && !window.confirm('¿Generar otra ejecución OCR local? La anterior y sus correcciones quedarán preservadas.')) return;
     await runAction('ocr', async () => {
       const result = await api.post<Review>('/ocr-human-review/' + review.id + '/ocr', { force });
@@ -308,7 +340,7 @@ export default function OcrReviewPage() {
 
   return (
     <ProtectedContent allowedRoles={['ADMIN', 'OPERADOR', 'REVISOR', 'JURISPRUDENCIA']} redirectTo="/dashboard">
-      <main className={styles.page}>
+      <div className={styles.page}>
         <PageHeader title="Revisión humana de OCR" description="Compará cada página con su PDF, corregí el texto y aprobá cada decisión antes de incorporarla a Search interno." />
         <details className={styles.ocrGuide} open={guideOpen}>
           <summary onClick={(event) => { event.preventDefault(); setGuideOpen((open) => !open); }}>
@@ -342,7 +374,7 @@ export default function OcrReviewPage() {
               <dt>Tesseract</dt><dd>{runtimeDiagnostics.ocr.enginePath ?? 'No encontrado'} · PATH contiene carpeta: {runtimeDiagnostics.ocr.pathContainsEngineDirectory ? 'sí' : 'no'}</dd>
               <dt>tessdata</dt><dd>{runtimeDiagnostics.ocr.tessdataDirectory ?? 'No encontrado'} · idiomas: {runtimeDiagnostics.ocr.installedLanguages.join(', ') || 'ninguno'}</dd>
               <dt>Renderizador</dt><dd>{runtimeDiagnostics.ocr.rendererPath ?? 'No encontrado'} · PATH contiene carpeta: {runtimeDiagnostics.ocr.pathContainsRendererDirectory ? 'sí' : 'no'}</dd>
-              <dt>Temporales y límites</dt><dd>{runtimeDiagnostics.ocr.temporaryDirectory} · {runtimeDiagnostics.ocr.timeoutMs} ms · máximo configurado {runtimeDiagnostics.ocr.maximumPages} páginas</dd>
+              <dt>Temporales y límites</dt><dd>{runtimeDiagnostics.ocr.temporaryDirectory} · {runtimeDiagnostics.ocr.timeoutMs} ms · máximo configurado {runtimeDiagnostics.ocr.maximumPages} {pageLabel(runtimeDiagnostics.ocr.maximumPages)}</dd>
             </dl></details>
           </> : <p className={styles.muted}>{runtimeDiagnosticsError || 'Consultando el proceso…'}</p>}
           <div className={styles.runtimeCheckRow}>
@@ -369,32 +401,32 @@ export default function OcrReviewPage() {
           <aside className={styles.queueColumn} aria-label="Cola de revisión OCR">
             <Card>
               <div className={styles.queueHeader}>
-                <div><h2>Cola institucional</h2><p>{queue?.counts.total ?? 0} pendientes · {queue?.counts.unreviewed ?? 0} sin revisar · {queue?.counts.ready ?? 0} listos para aprobar</p></div>
+                <div><h2>Cola institucional</h2>{queue && <p>{queue.counts.total} {queue.counts.total === 1 ? 'pendiente' : 'pendientes'} · {queue.counts.unreviewed} sin revisar · {queue.counts.ready} {queue.counts.ready === 1 ? 'listo' : 'listos'} para aprobar</p>}</div>
                 <button type="button" className={styles.secondaryButton} onClick={() => void loadQueue()} disabled={busy !== ''}>Actualizar</button>
               </div>
               <label className={styles.filterLabel} htmlFor="ocr-queue-filter">Filtrar cola</label>
-              <select id="ocr-queue-filter" value={filter} onChange={(event) => {
-                setFilter(event.target.value); setQueuePage(1); void loadQueue(1, event.target.value);
+              <select id="ocr-queue-filter" value={filter} disabled={busy !== ''} onChange={(event) => {
+                setQueue(null); setQueueError(''); setFilter(event.target.value); setQueuePage(1);
               }}>
                 {FILTERS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
               </select>
               <div className={styles.queueList} aria-live="polite">
-                {queue?.results.length ? queue.results.map((item) => (
+                {queueError ? <p className={styles.error} role="alert">{queueError}</p> : !queue ? <p role="status">Cargando cola…</p> : queue.results.length ? queue.results.map((item) => (
                   <button type="button" key={item.documentId}
                     className={styles.queueItem + ' ' + (review?.document.id === item.documentId ? styles.queueItemActive : '')}
                     onClick={() => void openDocument(item)} disabled={busy !== ''}>
                     <strong>{queueDocumentTitle(item.title)}</strong>
                     <span>{[item.court, item.chamber, item.caseNumber].filter(Boolean).join(' · ') || 'Metadatos de carátula incompletos'}</span>
-                    <span>{item.pageCount} páginas · {item.approvedPages}/{item.pageCount} con decisión final</span>
+                    <span>{item.pageCount} {pageLabel(item.pageCount)} · {item.approvedPages}/{item.pageCount} con decisión final</span>
                     <span>{queueStatus(item.status)}{item.assignedToId ? (item.assignedToId === actorId ? ' · tomado por vos' : ' · tomado por otro revisor') : ''}</span>
                     {queueOcrStatus(item) && <span className={item.ocrRun?.status === 'FAILED' ? styles.warningText : item.ocrRun?.status === 'COMPLETE' ? styles.ocrReadyText : undefined}>{queueOcrStatus(item)}</span>}
                   </button>
                 )) : <p className={styles.muted}>No hay documentos con esos filtros.</p>}
               </div>
               <div className={styles.pagination}>
-                <button type="button" className={styles.secondaryButton} disabled={!queue || queue.page <= 1 || busy !== ''} onClick={() => { const next = Math.max(1, queuePage - 1); setQueuePage(next); void loadQueue(next); }}>Anterior</button>
+                <button type="button" className={styles.secondaryButton} disabled={!queue || queue.page <= 1 || busy !== ''} onClick={() => { setQueue(null); setQueuePage(Math.max(1, queuePage - 1)); }}>Anterior</button>
                 <span>Página {queue?.page ?? 1} de {Math.max(1, queue?.pageCount ?? 1)}</span>
-                <button type="button" className={styles.secondaryButton} disabled={!queue || queue.page >= queue.pageCount || busy !== ''} onClick={() => { const next = queuePage + 1; setQueuePage(next); void loadQueue(next); }}>Siguiente</button>
+                <button type="button" className={styles.secondaryButton} disabled={!queue || queue.page >= queue.pageCount || busy !== ''} onClick={() => { setQueue(null); setQueuePage(queuePage + 1); }}>Siguiente</button>
               </div>
             </Card>
           </aside>
@@ -407,7 +439,7 @@ export default function OcrReviewPage() {
                   <span className={styles.statusBadge}>{queueStatus(review.status)}</span>
                 </div>
                 <div className={styles.fileFacts}>
-                  <span>{review.file.filename}</span><span>{review.file.pageCount} páginas</span>
+                  <span>{review.file.filename}</span><span>{review.file.pageCount} {pageLabel(review.file.pageCount)}</span>
                   <span>PDF SHA-256 {review.file.sha256.slice(0, 16)}…</span>
                   {review.hasApprovedVersion && <strong>Versión aprobada previa activa</strong>}
                 </div>
@@ -422,17 +454,17 @@ export default function OcrReviewPage() {
                     : 'Preparando la ejecución OCR local…'}</strong>
                   {review.activeRun?.status === 'RUNNING' && <>
                     <progress max={review.file.pageCount} value={review.activeRun.pages.length} aria-label="Progreso de páginas OCR" />
-                    <span>{review.activeRun.pages.length} de {review.file.pageCount} páginas terminadas</span>
+                    <span>{review.activeRun.pages.length} de {review.file.pageCount} {review.file.pageCount === 1 ? 'página terminada' : 'páginas terminadas'}</span>
                   </>}
                 </div>}
                 {review.activeRun && <div className={styles.runSummary}>
                   <span>OCR local #{review.activeRun.runNumber} · {review.activeRun.processorVersion}</span>
-                  <span>{terminalCount}/{review.file.pageCount} páginas con decisión final</span>
+                  <span>{terminalCount}/{review.file.pageCount} {pageLabel(review.file.pageCount)} con decisión final</span>
                   <button type="button" className={styles.secondaryButton} disabled={busy !== '' || lockedForOther} onClick={() => void generateOcr(true)}>Nueva ejecución OCR</button>
                   <span className={styles.muted}>Repetí el procesamiento sólo si el texto no sirve para revisar; la corrida anterior y el PDF original se conservan.</span>
                 </div>}
                 {ocrReadyForHumanReview && <p className={styles.ocrReadyNotice} role="status" aria-live="polite">
-                  <strong>OCR completo · {completedOcrPages}/{review.file.pageCount} páginas preparadas para revisión humana.</strong>
+                  <strong>OCR completo · {completedOcrPages}/{review.file.pageCount} {preparedLabel(review.file.pageCount)} para revisión humana.</strong>
                   {review.document.status === 'OCR_REQUIRED' && !review.hasApprovedVersion
                     ? ' El texto todavía no está indexado; requiere aprobación humana.'
                     : ' Revisá el estado de aprobación antes de continuar.'}
@@ -459,6 +491,7 @@ export default function OcrReviewPage() {
                   <div className={styles.pdfPane}>
                     {pdfUrl ? <Suspense fallback={<p role="status" aria-live="polite">Cargando visor PDF…</p>}>
                       <CorpusPdfViewer file={pdfUrl} page={pageNumber} sourceText={sourcePage?.text ?? null} matches={[]} activeMatch={0}
+                        documentError={pdfError('No se pudo mostrar el PDF. Volvé a cargarlo o verificá el archivo original.')}
                         onLoadSuccess={(count) => {
                           const matches = count === review.file.pageCount;
                           setLoadedPdf((current) => current?.href === review.file.href
@@ -467,7 +500,8 @@ export default function OcrReviewPage() {
                           if (!matches) setError('El PDF informa otra cantidad de páginas; no se permite finalizar hasta corregir la discrepancia.');
                         }}
                         onGoToPage={navigatePage} />
-                    </Suspense> : <p role="status">Cargando PDF original…</p>}
+                    </Suspense> : pdfFailed ? pdfError('No se pudo cargar el PDF original. Verificá la conexión y el acceso al documento.')
+                      : <p role="status">Cargando PDF original…</p>}
                   </div>
                 </Card>
 
@@ -488,6 +522,7 @@ export default function OcrReviewPage() {
                       aria-describedby="ocr-correction-help" />
                     <p id="ocr-correction-help" className={styles.muted}>Guardado explícito · hasta 120.000 caracteres por página · historial con actor, fecha y checksum.</p>
                     {unsaved && <p className={styles.unsaved} role="status">Hay cambios sin guardar.</p>}
+                    {!unsaved && dirtyPage && <p className={styles.unsaved} role="status">Hay cambios sin guardar en la página {dirtyPage.pageNumber}.</p>}
                     <div className={styles.actionRow}>
                       <button type="button" className={styles.primaryButton} disabled={!unsaved || lockedForOther || busy !== ''} onClick={() => void saveCorrection()}>{busy === 'save' ? 'Guardando…' : 'Guardar cambios'}</button>
                       {!['APPROVED', 'NO_TEXT'].includes(page.status) ? <>
@@ -524,11 +559,17 @@ export default function OcrReviewPage() {
             </>}
           </section>
         </div>
-      </main>
+      </div>
     </ProtectedContent>
   );
 }
 
+function pageLabel(count: number) {
+  return count === 1 ? 'página' : 'páginas';
+}
+function preparedLabel(count: number) {
+  return count === 1 ? 'página preparada' : 'páginas preparadas';
+}
 function queueStatus(status: string) {
   return ({ PENDING: 'Pendiente', IN_REVIEW: 'En revisión', READY_FOR_APPROVAL: 'Listo para aprobación', APPROVED: 'Aprobado', FAILED: 'Falló' } as Record<string, string>)[status] ?? status;
 }
@@ -536,16 +577,16 @@ function queueOcrStatus(item: QueueItem) {
   const run = item.ocrRun;
   if (!run) return null;
   if (run.status === 'FAILED') return 'OCR detenido · consultar el detalle con Administración';
-  if (run.status === 'RUNNING') return `OCR en curso · ${run.generatedPageCount}/${run.pageCount} páginas preparadas`;
+  if (run.status === 'RUNNING') return `OCR en curso · ${run.generatedPageCount}/${run.pageCount} ${preparedLabel(run.pageCount)}`;
   if (run.status !== 'COMPLETE') return null;
   if (run.generatedPageCount !== run.pageCount) {
-    return `OCR incompleto · ${run.generatedPageCount}/${run.pageCount} páginas · requiere revisión de Administración`;
+    return `OCR incompleto · ${run.generatedPageCount}/${run.pageCount} ${pageLabel(run.pageCount)} · requiere revisión de Administración`;
   }
   if (item.status === 'READY_FOR_APPROVAL') {
     return 'OCR revisado · pendiente de aprobación · aún no indexado';
   }
   if (item.hasApprovedVersion) return 'OCR aprobado';
-  return `OCR listo para revisión humana · ${run.generatedPageCount}/${run.pageCount} páginas · aún no indexado`;
+  return `OCR listo para revisión humana · ${run.generatedPageCount}/${run.pageCount} ${pageLabel(run.pageCount)} · aún no indexado`;
 }
 function queueDocumentTitle(title: string) {
   return /^\d+$/u.test(title.trim()) ? `Documento sin carátula · referencia #${title}` : title;

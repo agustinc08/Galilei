@@ -87,10 +87,14 @@ export default function ConsultaSentenciaDocumentoPage() {
 
   if (!data) {
     return (
-      <EmptyState
-        title="Documento no disponible"
-        description={error ?? 'No se pudo cargar la vista documental pública.'}
-      />
+      <main>
+        <EmptyState
+          title="Documento no disponible"
+          description={error ?? 'No se pudo cargar la vista documental pública.'}
+          actionHref="/consulta"
+          actionLabel="Volver a la consulta pública"
+        />
+      </main>
     );
   }
 
@@ -106,6 +110,7 @@ export default function ConsultaSentenciaDocumentoPage() {
 
   return (
     <DocumentoViewerLayout
+      as="main"
       title={title}
       subtitle={subtitle}
       productBrand="Jurisprudencia Civil · Cámara Nacional de Apelaciones en lo Civil"

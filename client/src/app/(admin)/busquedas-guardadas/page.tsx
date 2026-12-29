@@ -330,7 +330,7 @@ export default function BusquedasGuardadasPage() {
                       Novedades: {noveltyView.searchName}
                     </h2>
                     <p>
-                      {noveltyView.response.meta.total} fallo(s) nuevo(s) desde{" "}
+                      {noveltyView.response.meta.total} {noveltyView.response.meta.total === 1 ? "fallo nuevo" : "fallos nuevos"} desde{" "}
                       {formatDateTime(noveltyView.response.meta.lastViewedAt)}.
                     </p>
                   </div>

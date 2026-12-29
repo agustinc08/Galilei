@@ -24,6 +24,9 @@
 
 .collectionBackLink {
   justify-self: start;
+  display: inline-flex;
+  align-items: center;
+  min-height: 28px;
   color: #175cd3;
   font-size: 14px;
   font-weight: 600;
@@ -32,7 +35,7 @@
 }
 
 .collectionBackLink:hover { text-decoration: underline; }
-.collectionBackLink:focus-visible { outline: 3px solid #82b6d5; outline-offset: 3px; border-radius: 3px; }
+.collectionBackLink:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 3px; border-radius: 3px; }
 
 .collectionDeleteDialog {
   width: min(520px, calc(100vw - 28px));
@@ -134,7 +137,11 @@
 }
 
 .collectionPage {
+  width: 100%;
   max-width: 1100px;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  overflow-wrap: anywhere;
   margin: 0 auto;
   padding: 0;
 }
@@ -146,7 +153,7 @@
 
 .collectionGrid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
   gap: 14px;
 }
 
@@ -181,11 +188,46 @@
 }
 
 .collectionToolbar {
-  justify-content: space-between;
+  align-items: flex-end;
+}
+
+.collectionToolbar .collectionForm {
+  min-width: 0;
+  flex: 1 1 330px;
+}
+
+.collectionForm input,
+.collectionSearch input,
+.noteEditor textarea {
+  min-width: 0;
+}
+
+@media (min-width: 641px) {
+  .collectionForm,
+  .collectionSearch {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: end;
+  }
+
+  .collectionForm label,
+  .collectionSearch label {
+    grid-column: 1 / -1;
+  }
+
+  .noteEditor button {
+    justify-self: end;
+  }
+}
+
+.collectionItemHeader h2 {
+  margin: 0;
+  font-size: 18px;
+  line-height: 1.4;
 }
 
 .collectionItemHeader {
   display: flex;
+  align-items: center;
   flex-wrap: wrap;
   justify-content: space-between;
   gap: 8px;

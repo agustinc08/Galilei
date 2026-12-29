@@ -13,7 +13,7 @@
 .tableWrap table { width: 100%; min-width: 72rem; border-collapse: collapse; }
 .tableWrap th, .tableWrap td { padding: .7rem .65rem; border-bottom: 1px solid #e5ebf0; text-align: left; vertical-align: top; }
 .tableWrap th { color: #425d73; background: #f6f9fb; font-size: .79rem; font-weight: 700; }
-.tableWrap td { color: #253f55; font-size: .87rem; }
+.tableWrap td { color: #253f55; font-size: .87rem; overflow-wrap: anywhere; }
 .tableWrap tbody tr:last-child td { border-bottom: 0; }
 .userId { display: block; margin-top: .2rem; color: #51697e; font-size: .75rem; }
 .active, .inactive { display: inline-flex; align-items: center; padding: .2rem .5rem; border-radius: 999px; font-size: .78rem; font-weight: 700; }

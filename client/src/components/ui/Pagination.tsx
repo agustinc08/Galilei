@@ -44,7 +44,7 @@ export function Pagination({
     <div className={styles.pagination}>
       <span>
         {totalExact
-          ? `${total} resultados, página ${safePage} de ${safePageCount}, ${pageSize} por página`
+          ? `${total} ${total === 1 ? 'resultado' : 'resultados'}, página ${safePage} de ${safePageCount}, ${pageSize} por página`
           : `Página ${safePage} · ${hasMore ? 'hay más resultados' : 'fin de resultados'} · ${pageSize} por página`}
       </span>
       <div className={styles.paginationControls}>
@@ -53,12 +53,9 @@ export function Pagination({
             label="Mostrar"
             value={String(pageSize)}
             onChange={(event) => onPageSizeChange(Number(event.target.value))}
-            options={[
-              { label: '10', value: '10' },
-              { label: '25', value: '25' },
-              { label: '50', value: '50' },
-              { label: '100', value: '100' },
-            ]}
+            options={Array.from(new Set([10, 20, 25, 50, 100, pageSize]))
+              .sort((a, b) => a - b)
+              .map((size) => ({ label: String(size), value: String(size) }))}
           />
         ) : null}
         {totalExact ? (

@@ -46,7 +46,7 @@ export default function DigestoPage() {
     catch (cause) { setError(cause instanceof Error ? cause.message : 'No se pudo crear la etiqueta.'); }
   };
 
-  return <main className={styles.page}>
+  return <div className={styles.page}>
     <PageHeader title="Digesto" description="Organizá documentos del repositorio en colecciones temáticas. La colección enlaza el documento existente; no crea otra copia del PDF." />
     {error ? <p role="alert" className={styles.error}>{error}</p> : null}
     {canEditCatalog ? <Card><h2>Nueva colección</h2><form className={styles.form} onSubmit={create}>
@@ -62,9 +62,9 @@ export default function DigestoPage() {
       {items.map((item) => <Card key={item.id}><Link href={`/digesto/${encodeURIComponent(item.id)}`} className={styles.collectionLink}>
         <span className={styles.kicker}>Colección</span><h2>{item.name}</h2>
         {item.description ? <p>{item.description}</p> : null}
-        <span>{item._count.memberships.toLocaleString('es-AR')} documentos</span>
+        <span>{item._count.memberships.toLocaleString('es-AR')} {item._count.memberships === 1 ? 'documento' : 'documentos'}</span>
       </Link></Card>)}
       {!items.length && !error ? <Card><h2>Aún no hay colecciones</h2><p>Los documentos se agregan luego de revisar su pertinencia. No se importaron automáticamente categorías del Digesto legado.</p></Card> : null}
     </section>
-  </main>;
+  </div>;
 }

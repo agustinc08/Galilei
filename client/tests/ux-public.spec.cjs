@@ -246,6 +246,7 @@ test.describe('public Search and Viewer journey @public @responsive @search @vie
       await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
       await page.getByRole('button', { name: 'Buscar dentro del fallo' }).click();
       const pdfSearch = page.getByLabel('Buscar en este fallo');
+      await expect(pdfSearch).toBeFocused();
       await pdfSearch.fill('responsabilidad civil');
       await page.getByRole('button', { name: 'Buscar', exact: true }).last().click();
       await expect(page.getByRole('status').filter({ hasText: /1 de 1 · Página 1/u })).toBeVisible();
@@ -258,6 +259,18 @@ test.describe('public Search and Viewer journey @public @responsive @search @vie
         pdfRenderStatus: 'DEFERRED_BROWSER_LIMITATION',
         notes: ['Viewer shell and local passage citation are mandatory; PDF.js/native embedded rendering is reported separately.'],
       });
+      const frame = page.locator('iframe[title]');
+      await expect(frame).toBeVisible();
+      expect((await frame.boundingBox()).height, 'PDF should retain reading space with search and panel open').toBeGreaterThan(230);
+      await frame.scrollIntoViewIfNeeded();
+      await expect(frame).toBeInViewport();
+      await pdfSearch.press('Escape');
+      await expect(pdfSearch).toBeHidden();
+      const reopen = page.getByRole('button', { name: 'Buscar dentro del fallo' });
+      await expect(reopen).toBeFocused();
+      await reopen.click();
+      await expect(pdfSearch).toBeFocused();
+      await expect(page.getByRole('status').filter({ hasText: /1 de 1 · Página 1/u })).toBeVisible();
       await page.reload();
       await expect(page.getByRole('heading', { name: 'Pérez c/ Gutiérrez s/ daños', exact: true })).toBeVisible();
 
@@ -306,6 +319,30 @@ test.describe('public Search and Viewer journey @public @responsive @search @vie
       expect(diagnostics.console.filter((item) => item.classification === 'REACT_WARNING')).toEqual([]);
     });
   }
+});
+
+test('the public viewer retries network and PDF read failures in place @public @viewer @visor-regression', async ({ page }) => {
+  await page.setViewportSize({ width: 844, height: 390 });
+  let attempts = 0;
+  await page.route('**/api/public/sentencias/ux-qa-001/pdf', (route) => {
+    if (++attempts === 1) return route.abort('connectionfailed');
+    if (attempts === 2) return route.fulfill({ contentType: 'application/pdf', body: 'Invalid PDF' });
+    return route.fallback();
+  });
+  await page.goto('/fallos/ux-qa-001');
+  const retry = page.getByRole('button', { name: 'Reintentar PDF' });
+  await expect(page.getByRole('alert').filter({ hasText: 'No se pudo mostrar el PDF' })).toBeVisible();
+  await retry.click();
+  await expect(page.getByRole('alert').filter({ hasText: 'No se pudieron leer las páginas' })).toBeVisible();
+  await retry.click();
+  await expect(page.getByRole('spinbutton', { name: 'Página' })).toBeEnabled();
+  await expect(retry).toHaveCount(0);
+  expect(attempts).toBe(3);
+  await page.getByRole('button', { name: 'Buscar dentro del fallo' }).click();
+  const frame = page.locator('iframe[title]');
+  await frame.scrollIntoViewIfNeeded();
+  await expect(frame).toBeInViewport();
+  expect((await frame.boundingBox()).height).toBeGreaterThan(230);
 });
 
 test.describe('verified citations in the public judgment viewer @public @state', () => {

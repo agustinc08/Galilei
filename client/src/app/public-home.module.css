@@ -6,7 +6,7 @@
 .actions { display: flex; flex-wrap: wrap; gap: 10px; }
 .searchLink { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 10px 18px; border: 1px solid #173b56; border-radius: 5px; background: #173b56; color: #fff; font-size: .95rem; font-weight: 650; line-height: 1.2; text-decoration: none; transition: background-color 120ms ease, border-color 120ms ease; }
 .searchLink:hover { border-color: #245b7c; background: #245b7c; }
-.searchLink:focus-visible { outline: 3px solid #85b7d4; outline-offset: 3px; }
+.searchLink:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 3px; }
 
 @media (max-width: 480px) {
   .page { min-height: 70vh; padding: 22px 14px; }

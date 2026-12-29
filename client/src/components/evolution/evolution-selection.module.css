@@ -1,18 +1,16 @@
 .tray {
-  position: fixed;
-  z-index: 999;
-  inset: auto 16px 104px 16px;
+  width: min(1240px, calc(100% - 24px));
+  min-width: 0;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  max-width: 1440px;
-  margin: 0 auto;
+  margin: 12px auto 0;
   padding: 10px 14px;
   border: 1px solid #b7c9d9;
   border-radius: 12px;
   background: #f7fbff;
-  box-shadow: 0 10px 30px rgba(16, 24, 40, .18);
+  box-shadow: var(--shadow-card);
 }
 
 .summary,
@@ -24,26 +22,24 @@
   min-width: 0;
 }
 
-.summary { flex: 1; }
+.summary { flex: 1; overflow-wrap: anywhere; }
 .summary > span { color: #475467; white-space: nowrap; }
 .actions { justify-content: flex-end; }
 .message { color: #9a3412; font-size: 13px; }
 
-.removeList { position: relative; }
-.removeList summary { color: #175b91; cursor: pointer; }
+.removeList { min-width: 0; }
+.removeList summary { color: #175b91; min-height: 24px; cursor: pointer; }
 .removeList ul {
-  position: absolute;
-  z-index: 1001;
-  left: 0;
-  bottom: calc(100% + 12px);
-  width: min(420px, 80vw);
-  max-height: 50vh;
+  margin-top: 8px;
+  max-width: 100%;
+  width: min(420px, 70vw);
+  max-height: 40dvh;
   overflow: auto;
   padding: 8px;
   border: 1px solid #c7d5e2;
   border-radius: 10px;
   background: #fff;
-  box-shadow: 0 12px 30px rgba(16, 24, 40, .18);
+  box-shadow: var(--shadow-card);
   list-style: none;
 }
 .removeList li {
@@ -55,8 +51,9 @@
   border-bottom: 1px solid #edf1f5;
 }
 .removeList li:last-child { border-bottom: 0; }
-.removeList li span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.removeList li span { min-width: 0; overflow-wrap: anywhere; }
 .removeList li button {
+  min-height: 28px;
   flex: 0 0 auto;
   border: 0;
   background: none;
@@ -66,9 +63,9 @@
 }
 
 @media (max-width: 720px) {
-  .tray { inset: auto 8px 94px; align-items: stretch; flex-direction: column; padding: 10px; }
+  .tray { align-items: stretch; flex-direction: column; padding: 10px; }
   .summary { gap: 7px; }
   .actions { justify-content: flex-end; }
   .message { flex: 1 1 100%; }
-  .removeList ul { width: min(420px, 90vw); }
+  .removeList ul { width: 100%; }
 }

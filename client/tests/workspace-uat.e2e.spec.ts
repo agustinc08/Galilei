@@ -220,7 +220,7 @@ test('perfiles sintéticos de DEV completan los flujos privados principales desd
   await expect(page.getByText(/DOC legado se procesa localmente/u)).toBeVisible();
   await page.screenshot({ path: resolve(outputDir, 'upload-access.png'), fullPage: true });
   await fileInput.setInputFiles([{ name: 'sprint151-e2e-one.pdf', mimeType: 'application/pdf', buffer: pdf }]);
-  await expect(page.getByRole('status').filter({ hasText: '1 archivo(s) procesado(s).' })).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByRole('status').filter({ hasText: '1 archivo procesado.' })).toBeVisible({ timeout: 60_000 });
 
   await fileInput.setInputFiles([
     { name: 'archivo-corrupto.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-archivo-corrupto') },
@@ -232,29 +232,45 @@ test('perfiles sintéticos de DEV completan los flujos privados principales desd
   await fileInput.setInputFiles(Array.from({ length: 5 }, (_, index) => ({
     name: `sprint151-e2e-five-${index + 1}.pdf`, mimeType: 'application/pdf', buffer: pdf,
   })));
-  await expect(page.getByRole('status').filter({ hasText: '5 archivo(s) procesado(s).' })).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByRole('status').filter({ hasText: '5 archivos procesados.' })).toBeVisible({ timeout: 60_000 });
   await fileInput.setInputFiles(Array.from({ length: 20 }, (_, index) => ({
     name: `sprint151-e2e-twenty-${index + 1}.pdf`, mimeType: 'application/pdf', buffer: pdf,
   })));
-  await expect(page.getByRole('status').filter({ hasText: '20 archivo(s) procesado(s).' })).toBeVisible({ timeout: 120_000 });
+  await expect(page.getByRole('status').filter({ hasText: '20 archivos procesados.' })).toBeVisible({ timeout: 120_000 });
   await fileInput.setInputFiles([
     { name: 'sprint154a-e2e-note.rtf', mimeType: 'application/rtf', buffer: rtf },
   ]);
-  await expect(page.getByRole('status').filter({ hasText: '1 archivo(s) procesado(s).' })).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByRole('status').filter({ hasText: '1 archivo procesado.' })).toBeVisible({ timeout: 60_000 });
   const uploadedRtf = page.locator('article').filter({ hasText: 'sprint154a-e2e-note.rtf' });
   await expect(uploadedRtf).toContainText('Listo para buscar');
   await fileInput.setInputFiles([
     { name: 'sprint154a1-e2e-legacy.doc', mimeType: 'application/msword', buffer: legacyDoc },
   ]);
-  await expect(page.getByRole('status').filter({ hasText: '1 archivo(s) procesado(s).' })).toBeVisible({ timeout: 120_000 });
+  await expect(page.getByRole('status').filter({ hasText: '1 archivo procesado.' })).toBeVisible({ timeout: 120_000 });
   const uploadedDoc = page.locator('article').filter({ hasText: 'sprint154a1-e2e-legacy.doc' });
   await expect(uploadedDoc).toContainText('Listo para buscar');
   await fileInput.setInputFiles([
     { name: 'sprint154a1-e2e-ocr-ten-pages.pdf', mimeType: 'application/pdf', buffer: ocrPdf },
   ]);
-  await expect(page.getByRole('status').filter({ hasText: '1 archivo(s) procesado(s).' })).toBeVisible({ timeout: 60_000 });
-  await expect(page.locator('article').filter({ hasText: 'sprint154a1-e2e-ocr-ten-pages.pdf' })).toContainText('Procesando documento…');
-  await page.screenshot({ path: resolve(outputDir, 'processing.png'), fullPage: true });
+  await expect(page.getByRole('status').filter({ hasText: '1 archivo procesado.' })).toBeVisible({ timeout: 60_000 });
+  const scanRow = page.locator('article').filter({ hasText: 'sprint154a1-e2e-ocr-ten-pages.pdf' });
+  await expect(scanRow).toContainText('Abrí el documento para consultar el estado del OCR.');
+  const manageUrl = page.url();
+  await scanRow.getByRole('link', { name: 'sprint154a1-e2e-ocr-ten-pages.pdf', exact: true }).click();
+  await page.getByRole('button', { name: 'Reconocer texto (OCR)', exact: true }).click();
+  const confirmOcr = page.getByRole('group', { name: 'Confirmar reconocimiento de texto' });
+  await expect(confirmOcr).toContainText('El archivo original no será modificado.');
+  const [startOcr] = await Promise.all([
+    page.waitForResponse((response) => {
+      const route = new URL(response.url()).pathname;
+      return response.request().method() === 'POST'
+        && route.includes(`/workspaces/${workspaceAId}/documents/`) && route.endsWith('/ocr');
+    }),
+    confirmOcr.getByRole('button', { name: 'Iniciar OCR' }).click(),
+  ]);
+  expect(startOcr.ok()).toBe(true);
+  expect(await startOcr.json()).toMatchObject({ state: 'PENDING' });
+  await expect(page.getByRole('status').filter({ hasText: /OCR pendiente|Reconociendo texto/u })).toBeVisible();
   const authToken = await page.evaluate(() => localStorage.getItem('jurisprudencia_token'));
   if (!authToken) throw new Error('EXPECTED_AUTH_TOKEN');
   const healthDuringOcr = await page.request.get(`${apiBase}/health`);
@@ -266,6 +282,7 @@ test('perfiles sintéticos de DEV completan los flujos privados principales desd
   expect(searchDuringOcr.ok()).toBe(true);
   const searchBeforeOcrFinishes = await searchDuringOcr.json() as { total?: number };
   expect(searchBeforeOcrFinishes.total ?? 0).toBe(0);
+  await page.screenshot({ path: resolve(outputDir, 'processing.png'), fullPage: true });
   let ocrIndexed = false;
   for (let attempt = 0; attempt < 90 && !ocrIndexed; attempt += 1) {
     const response = await page.request.get(`${apiBase}/workspaces/${workspaceAId}/search`, {
@@ -278,6 +295,8 @@ test('perfiles sintéticos de DEV completan los flujos privados principales desd
     if (!ocrIndexed) await page.waitForTimeout(1_000);
   }
   expect(ocrIndexed).toBe(true);
+  await page.goto(manageUrl);
+  await expect(scanRow).toBeVisible();
 
   await page.getByLabel('Buscar documentos de la dependencia').fill('JORGE');
   await page.getByLabel('Buscar documentos de la dependencia').locator('xpath=..').getByRole('button', { name: 'Buscar', exact: true }).click();
@@ -417,7 +436,8 @@ test('perfiles sintéticos de DEV completan los flujos privados principales desd
   const frontendPerformanceMs: Record<string, number> = {};
   const initialAreaStartedAt = Date.now();
   await page.goto(`/spaces?workspaceId=${encodeURIComponent(workspaceAId)}`);
-  await expect(page.getByRole('main', { name: 'Búsqueda y resultados' }).getByText(nameA, { exact: false }).first()).toBeVisible();
+  await expect(page.getByRole('main')).toHaveCount(1);
+  await expect(page.getByRole('region', { name: 'Búsqueda y resultados' }).getByText(nameA, { exact: false }).first()).toBeVisible();
   frontendPerformanceMs.privateAreaReady = Date.now() - initialAreaStartedAt;
   const classicSearch = page.getByLabel('Buscar documentos de la dependencia');
   const classicSearchButton = classicSearch.locator('xpath=..').getByRole('button', { name: 'Buscar', exact: true });
@@ -458,9 +478,12 @@ test('perfiles sintéticos de DEV completan los flujos privados principales desd
   await expect(folderTree).toBeVisible();
   const parentFolder = folderTree.getByRole('treeitem', { name: /Actuaciones 2026/iu });
   await expect(parentFolder).toHaveAttribute('aria-level', '1');
-  await page.getByRole('button', { name: 'Contraer Actuaciones 2026' }).click();
+  await expect(parentFolder).toHaveAttribute('aria-expanded', 'true');
+  await parentFolder.getByTitle('Contraer Actuaciones 2026', { exact: true }).click();
+  await expect(parentFolder).toHaveAttribute('aria-expanded', 'false');
   await expect(folderTree.getByRole('treeitem', { name: /Modelos/iu })).toHaveCount(0);
-  await page.getByRole('button', { name: 'Expandir Actuaciones 2026' }).click();
+  await parentFolder.getByTitle('Expandir Actuaciones 2026', { exact: true }).click();
+  await expect(parentFolder).toHaveAttribute('aria-expanded', 'true');
   await expect(folderTree.getByRole('treeitem', { name: /Modelos/iu })).toHaveAttribute('aria-level', '2');
   await ocrResult.click();
   await expect(page.locator('.react-pdf__Page')).toBeVisible({ timeout: 60_000 });
@@ -747,7 +770,7 @@ test('perfiles sintéticos de DEV completan los flujos privados principales desd
   await expect(viewerRoleB).toHaveValue('VIEWER');
   const fileInputB = page.getByLabel('Seleccionar documentos PDF, TXT, RTF, DOC, DOCX u ODT');
   await fileInputB.setInputFiles([{ name: 'sprint151-e2e-one.pdf', mimeType: 'application/pdf', buffer: pdf }]);
-  await expect(page.getByRole('status').filter({ hasText: '1 archivo(s) procesado(s).' })).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByRole('status').filter({ hasText: '1 archivo procesado.' })).toBeVisible({ timeout: 60_000 });
   await expect(workspaceSelect).toHaveValue(workspaceBId);
   await page.getByRole('button', { name: 'Cerrar sesión' }).click();
 
@@ -855,7 +878,7 @@ test('usuario con dos espacios autorizados cambia de ámbito sin mezclar nombres
   await choice.selectOption(choiceAValue!);
   await page.getByRole('button', { name: 'Entrar', exact: true }).click();
   await expect(page.getByRole('heading', { name: nameA, exact: true })).toBeVisible();
-  await expect(page.getByRole('main', { name: 'Búsqueda y resultados' })).toContainText(nameA);
+  await expect(page.getByRole('region', { name: 'Búsqueda y resultados' })).toContainText(nameA);
   await page.reload();
   await expect(page.getByRole('heading', { name: nameA, exact: true })).toBeVisible();
 

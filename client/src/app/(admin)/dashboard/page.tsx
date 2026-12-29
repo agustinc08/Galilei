@@ -148,6 +148,13 @@ export default function DashboardPage() {
         ))}
       </div>
 
+      <nav className={styles.toolsNav} aria-label="Herramientas del panel">
+        <Link href="/archivos">Archivos PDF</Link>
+        <Link href="/favoritos">Favoritos</Link>
+        <Link href="/normas">Normas y artículos</Link>
+        <Link href="/institutos-juridicos">Catálogo de voces jurídicas</Link>
+      </nav>
+
       {corpus ? <Card>
         <div className={styles.splitHeader}><strong>Documentos del repositorio</strong><ButtonLink href="/corpus" variant="secondary">Ver documentos</ButtonLink></div>
         <div className={styles.summaryGrid}>

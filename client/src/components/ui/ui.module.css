@@ -23,7 +23,7 @@
 }
 
 .button:focus-visible {
-  outline: 3px solid #82b6d5;
+  outline: 3px solid var(--focus-ring);
   outline-offset: 2px;
 }
 
@@ -102,9 +102,9 @@
   opacity: 1;
 }
 
-.input:hover:not(:disabled),
-.select:hover:not(:disabled),
-.textarea:hover:not(:disabled) {
+.input:hover:where(:not(:disabled)),
+.select:hover:where(:not(:disabled)),
+.textarea:hover:where(:not(:disabled)) {
   border-color: #8fa6bb;
 }
 
@@ -132,7 +132,7 @@
 .input:focus-visible,
 .select:focus-visible,
 .textarea:focus-visible {
-  outline: 3px solid rgba(55, 126, 168, .24);
+  outline: 3px solid var(--focus-ring);
   outline-offset: 1px;
   border-color: #377ea8;
 }
@@ -245,6 +245,21 @@
   font-size: 14px;
   line-height: 1.5;
 }
+
+.printEmpty {
+  display: grid;
+  gap: 16px;
+  justify-items: start;
+  width: min(42rem, calc(100% - 32px));
+  margin: clamp(16px, 6vw, 72px) auto;
+  padding: 24px;
+  color: #344054;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+}
+
+.printEmpty h1 { color: #102f4a; font-size: 1.5rem; line-height: 1.25; }
 
 .emptyState {
   display: grid;

@@ -402,7 +402,7 @@ test('Sprint 15.6.1 personal, shared and restricted documents stay isolated thro
   await uiUploadInput.setInputFiles({ name: uiUploadName, mimeType: 'text/plain', buffer: uiUploadContent });
   const duplicateUploadPayload = await (await duplicateUploadResponse).json() as { results: Array<{ documentId: string; status: string; duplicate: boolean }> };
   expect(duplicateUploadPayload.results[0]?.duplicate).toBe(true);
-  await expect(page.getByText(/1 archivo\(s\) procesado\(s\)\. 1 ya existían en este espacio\./u)).toBeVisible();
+  await expect(page.getByText('1 archivo procesado. 1 ya existía en este espacio.', { exact: true })).toBeVisible();
   await page.goto(`/spaces/manage?workspaceId=${encodeURIComponent(workspaceA)}`);
   await page.getByRole('button', { name: new RegExp(`Restringida ${runId}`) }).first().click();
   await expect(page.getByRole('heading', { name: new RegExp(`Restringida ${runId}`) }).locator('xpath=ancestor::section[1]')).toContainText(restrictedName);

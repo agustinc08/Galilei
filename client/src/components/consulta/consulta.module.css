@@ -54,7 +54,16 @@
 
 .contextualReturnLink { width: fit-content; color: #155d7a; font-size: 14px; font-weight: 700; text-decoration: none; }
 .contextualReturnLink:hover { text-decoration: underline; }
-.contextualReturnLink:focus-visible { outline: 3px solid #fdb022; outline-offset: 3px; border-radius: 3px; }
+.contextualReturnLink:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 3px; border-radius: 3px; }
+
+.filterValidation {
+  color: #912018;
+  background: #fef3f2;
+  border-left: 3px solid #b42318;
+  padding: 10px 12px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
 
 .filtersCard {
   display: grid;
@@ -83,7 +92,7 @@
 .filterChip button:focus-visible,
 .latestDetails summary:focus-visible,
 .resultTitle a:focus-visible {
-  outline: 3px solid #fdb022;
+  outline: 3px solid var(--focus-ring);
   outline-offset: 2px;
 }
 

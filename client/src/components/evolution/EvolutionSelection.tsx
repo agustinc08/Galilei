@@ -23,6 +23,7 @@ type EvolutionSelectionContextValue = {
   toggle: (item: EvolutionSelectionItem) => void;
   replace: (items: EvolutionSelectionItem[]) => void;
   clear: () => void;
+  returnTo: string;
 };
 
 const MAX_ITEMS = 50;
@@ -111,42 +112,44 @@ export function EvolutionSelectionProvider({ children }: { children: React.React
     if (pathname === '/evolucion') router.replace('/evolucion');
   }, [pathname, router]);
 
-  // Keep the selection for the research journey without covering a reader,
-  // private documents, printouts, sign-in or administration.
-  const showTray = showResearchSelection(pathname);
-
-  const value = useMemo(() => ({ items, message, toggle, replace, clear }), [items, message, toggle, replace, clear]);
+  const value = useMemo(() => ({ items, message, toggle, replace, clear, returnTo }), [items, message, toggle, replace, clear, returnTo]);
 
   return (
     <EvolutionSelectionContext.Provider value={value}>
       {children}
-      {showTray && items.length > 0 ? (
-        <aside className={styles.tray} aria-label="Fallos seleccionados para evolución">
-          <div className={styles.summary}>
-            <strong>Evolución jurisprudencial</strong>
-            <span>{items.length} de {MAX_ITEMS} fallos</span>
-            <details className={styles.removeList}>
-              <summary>Administrar selección</summary>
-              <ul>
-                {items.map((item) => (
-                  <li key={item.slug}>
-                    <span title={item.title}>{item.title}</span>
-                    <button type="button" aria-label={`Quitar ${item.title}`} onClick={() => toggle(item)}>Quitar</button>
-                  </li>
-                ))}
-              </ul>
-            </details>
-          </div>
-          <div className={styles.actions}>
-            {message ? <span role="status" className={styles.message}>{message}</span> : null}
-            <Button variant="ghost" onClick={clear}>Vaciar</Button>
-            <Link className={`${ui.button} ${ui.secondary}`} href={publicEvolutionHref(items.map((item) => item.slug))} state={{ evolutionReturnTo: returnTo }}>
-              Abrir evolución
-            </Link>
-          </div>
-        </aside>
-      ) : null}
     </EvolutionSelectionContext.Provider>
+  );
+}
+
+export function EvolutionTray() {
+  const pathname = usePathname();
+  const { items, message, toggle, clear, returnTo } = useEvolutionSelection();
+  if (!showResearchSelection(pathname) || !items.length) return null;
+  return (
+    <aside className={styles.tray} aria-label="Fallos seleccionados para evolución">
+      <div className={styles.summary}>
+        <strong>Evolución jurisprudencial</strong>
+        <span>{items.length} de {MAX_ITEMS} fallos</span>
+        <details className={styles.removeList}>
+          <summary>Administrar selección</summary>
+          <ul>
+            {items.map((item) => (
+              <li key={item.slug}>
+                <span title={item.title}>{item.title}</span>
+                <button type="button" aria-label={`Quitar ${item.title}`} onClick={() => toggle(item)}>Quitar</button>
+              </li>
+            ))}
+          </ul>
+        </details>
+      </div>
+      <div className={styles.actions}>
+        {message ? <span role="status" className={styles.message}>{message}</span> : null}
+        <Button variant="ghost" onClick={clear}>Vaciar</Button>
+        <Link className={`${ui.button} ${ui.secondary}`} href={publicEvolutionHref(items.map((item) => item.slug))} state={{ evolutionReturnTo: returnTo }}>
+          Abrir evolución
+        </Link>
+      </div>
+    </aside>
   );
 }
 

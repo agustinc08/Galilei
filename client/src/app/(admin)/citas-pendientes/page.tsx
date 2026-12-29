@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from '@/lib/router-compat';
+import { useAuth } from '@/hooks/use-auth';
 import { api } from '@/lib/api';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
@@ -36,6 +37,8 @@ type Candidate = {
 };
 
 export default function CitationReviewPage() {
+  const { user } = useAuth();
+  const canOpenSentence = ['ADMIN', 'OPERADOR', 'JURISPRUDENCIA'].includes(user?.rol.nombre ?? '');
   const [items, setItems] = useState<Candidate[]>([]);
   const [sourceId, setSourceId] = useState('');
   const [targetIds, setTargetIds] = useState<Record<number, string>>({});
@@ -134,10 +137,18 @@ export default function CitationReviewPage() {
               <article className={styles.candidate}>
                 <p><strong>Candidata sin verificar</strong></p>
                 <blockquote>{item.rawCitation}</blockquote>
-                <p>Origen: <Link href={`/sentencias/${item.sourceSentenceId}`}>{item.sourceSentence.caratula || item.sourceSentence.expediente || `Fallo ${item.sourceSentenceId}`}</Link></p>
+                <p>Origen: {canOpenSentence
+                  ? <Link href={`/sentencias/${item.sourceSentenceId}`}>{sourceTitle(item)}</Link>
+                  : <strong>{sourceTitle(item)}</strong>}</p>
                 <p>Identificador detectado: {item.identifierType ?? 'sin clasificar'} · {item.normalizedIdentifier ?? 'no resuelto'}</p>
                 {item.citationFamily ? <p>Familia: {item.citationFamily} · parser {item.parserVersion ?? item.extractionMethod}</p> : null}
-                {item.sourcePage ? <p>Fuente: página física del PDF {item.sourcePage}{item.sourceTextKind === 'OCR' ? ' · OCR revisado' : item.sourceTextKind === 'NATIVE' ? ' · texto del PDF' : ''} · <Link href={`/sentencias/${item.sourceSentenceId}/documento?page=${item.sourcePage}`}>Abrir página fuente</Link></p> : <p>Fuente: sin página verificable.</p>}
+                {item.sourcePage ? (
+                  <p>
+                    Fuente: página física del PDF {item.sourcePage}
+                    {item.sourceTextKind === 'OCR' ? ' · OCR revisado' : item.sourceTextKind === 'NATIVE' ? ' · texto del PDF' : ''}
+                    {canOpenSentence ? <> · <Link href={`/sentencias/${item.sourceSentenceId}/documento?page=${item.sourcePage}`}>Abrir página fuente</Link></> : null}
+                  </p>
+                ) : <p>Fuente: sin página verificable.</p>}
                 {item.sourceContext ? <details><summary>Ver contexto fuente</summary><blockquote className={styles.sourceContext}>{item.sourceContext}</blockquote></details> : null}
                 {item.parsedFields ? <details><summary>Campos extraídos</summary><dl className={styles.parsedFields}>{Object.entries(item.parsedFields).filter(([, value]) => value !== null).map(([key, value]) => <div key={key}><dt>{key}</dt><dd>{String(value)}</dd></div>)}</dl></details> : null}
                 {item.resolutionOutcome ? <p>Resolución automática: <strong>{item.resolutionOutcome}</strong>{item.resolutionReason ? ` · ${item.resolutionReason}` : ''}</p> : null}
@@ -158,4 +169,8 @@ export default function CitationReviewPage() {
       )}
     </section>
   );
+}
+
+function sourceTitle(item: Candidate) {
+  return item.sourceSentence.caratula || item.sourceSentence.expediente || `Fallo ${item.sourceSentenceId}`;
 }

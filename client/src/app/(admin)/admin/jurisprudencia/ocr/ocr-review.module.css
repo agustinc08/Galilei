@@ -16,10 +16,6 @@
 }
 
 .ocrGuide {
-  display: grid;
-  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
-  gap: 1rem 2rem;
-  align-items: center;
   padding: 1rem 1.1rem;
   border: 1px solid #d6e0ed;
   border-radius: 0.75rem;
@@ -47,7 +43,6 @@
 }
 
 .ocrGuide > summary {
-  grid-column: 1 / -1;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -63,9 +58,7 @@
 .ocrGuide[open] > summary::before { transform: rotate(90deg); }
 .ocrGuide > summary strong { font-size: 1.05rem; }
 .ocrGuide > summary span { color: #5d7284; font-size: .82rem; }
-.ocrGuideCopy { grid-column: 1; }
-.ocrGuideCopy p { margin: .3rem 0 0; }
-.ocrGuide > ol { grid-column: 2; }
+.ocrGuideCopy { margin-block: .65rem; }
 
 .ocrGuide li {
   padding: 0.4rem 0.65rem;
@@ -265,6 +258,10 @@
   gap: 0.75rem;
 }
 
+.queueHeader {
+  flex-wrap: wrap;
+}
+
 .queueHeader h2,
 .documentHeading h2,
 .panelHeading h3,
@@ -305,6 +302,7 @@
 
 .queueList {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.55rem;
   max-height: min(65vh, 760px);
   margin: 0.85rem 0;
@@ -313,6 +311,8 @@
 
 .queueItem {
   display: grid;
+  min-width: 0;
+  overflow-wrap: anywhere;
   gap: 0.25rem;
   width: 100%;
   padding: 0.75rem;
@@ -401,6 +401,7 @@
 
 .fileFacts {
   display: flex;
+  overflow-wrap: anywhere;
   flex-wrap: wrap;
   gap: 0.5rem 1rem;
   margin: 0.9rem 0;
@@ -463,6 +464,17 @@
   grid-template-columns: minmax(0, 1fr) minmax(320px, 0.9fr);
   gap: 1rem;
   align-items: start;
+}
+
+/* Keep the PDF readable alongside the editor on notebook displays. */
+@media (min-width: 1101px) and (max-width: 1500px) {
+  .workspace {
+    grid-template-columns: minmax(15rem, 24%) minmax(0, 1fr);
+  }
+
+  .reviewGrid {
+    grid-template-columns: minmax(0, 1.2fr) minmax(17.5rem, 1fr);
+  }
 }
 
 .pdfCard:only-child {
@@ -628,7 +640,7 @@
   }
 
   .reviewGrid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .pdfPane {
@@ -645,12 +657,6 @@
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .ocrGuide {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .ocrGuide > ol { grid-column: 1; }
-
   .runtimeCheckRow {
     grid-template-columns: minmax(0, 1fr);
     align-items: stretch;
@@ -658,6 +664,10 @@
 
   .queueColumn > section {
     position: static;
+  }
+
+  .panelHeading {
+    flex-wrap: wrap;
   }
 
   .queueList {

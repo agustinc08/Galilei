@@ -1,11 +1,8 @@
 .shell {
   display: flex;
   flex-direction: column;
-  height: calc(100vh - var(--document-viewer-offset, 0px));
-  height: calc(100dvh - var(--document-viewer-offset, 0px));
-  min-height: max(0px, min(480px, calc(100vh - var(--document-viewer-offset, 0px))));
-  min-height: max(0px, min(480px, calc(100dvh - var(--document-viewer-offset, 0px))));
-  overflow: hidden;
+  min-height: calc(100vh - var(--document-viewer-offset, 0px));
+  min-height: calc(100dvh - var(--document-viewer-offset, 0px));
   background: #edf4fb;
 }
 
@@ -40,6 +37,7 @@
 
 .topbarTitle p {
   margin: 0;
+  overflow-wrap: anywhere;
   color: #667085;
   font-size: 14px;
 }
@@ -51,7 +49,7 @@
 }
 
 .body {
-  flex: 1 1 auto;
+  flex: 1 0 auto;
   display: grid;
   grid-template-columns: clamp(300px, 24vw, 360px) minmax(0, 1fr);
   min-width: 0;
@@ -64,6 +62,8 @@
 }
 
 .sidePanel {
+  /* Size the grid by the reader. A long list scrolls independently. */
+  contain: size;
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -85,8 +85,8 @@
 .viewerArea {
   display: flex;
   min-width: 0;
-  min-height: 0;
-  overflow: hidden;
+  min-height: min-content;
+  overflow-wrap: anywhere;
   flex-direction: column;
   background: #dfe9f3;
 }
@@ -114,11 +114,12 @@
 }
 
 .viewerFrameWrap {
-  flex: 1 1 auto;
+  flex: 1 0 auto;
   display: grid;
+  grid-template-rows: minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
   place-items: stretch;
-  min-height: 0;
-  overflow: hidden;
+  min-height: clamp(260px, 35dvh, 460px);
   padding: 8px;
 }
 
@@ -219,6 +220,17 @@
   margin: 0;
   color: #475467;
   font-size: 12px;
+}
+
+.pdfWarning {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: .5rem;
+  padding: .5rem .85rem;
+  color: #764508;
+  background: #fff6df;
 }
 
 .viewerEmptyState {
@@ -372,6 +384,7 @@
 
 .compactControl input,
 .compactControl select {
+  min-width: 0;
   height: 34px;
   border: 1px solid #cbd5e1;
   border-radius: 6px;
@@ -407,7 +420,7 @@
 
 @media (max-width: 960px) {
   .shell {
-    min-height: 0;
+    min-height: calc(100dvh - var(--document-viewer-offset, 0px));
   }
 
   .body,
@@ -417,6 +430,8 @@
   }
 
   .sidePanel {
+    contain: none;
+    height: auto;
     border-right: 0;
     border-bottom: 1px solid #dbe4ee;
     max-height: 36vh;
@@ -434,6 +449,10 @@
   .actions {
     width: 100%;
   }
+
+  .viewerFrameWrap {
+    min-height: clamp(300px, 60dvh, 650px);
+  }
 }
 
 @media (max-width: 640px) {
@@ -449,11 +468,6 @@
     width: 100%;
   }
 
-  .topbarActions a,
-  .topbarActions button {
-    flex: 1 1 140px;
-  }
-
   .body {
     grid-template-rows: auto minmax(0, 1fr);
   }
@@ -467,8 +481,29 @@
     padding: 6px;
   }
 
+  .viewerToolbar .actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .viewerToolbar .actions button {
+    min-width: 0;
+    padding: 4px 8px;
+  }
+
+  .viewerToolbar .actions button:last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+  }
+
   .compactControl {
-    grid-template-columns: auto minmax(72px, 96px);
+    grid-template-columns: auto minmax(0, 1fr);
+    min-width: 0;
+  }
+
+  .compactControl input,
+  .compactControl select {
+    width: 100%;
+    min-height: 40px;
   }
 
   .viewerToolbar {

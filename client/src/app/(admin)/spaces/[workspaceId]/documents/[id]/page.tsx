@@ -188,6 +188,7 @@ function OpenDocument({ onUnavailable }: { onUnavailable: (cause: unknown) => vo
   const useOriginalPdfViewer = isPdf && document?.status === "OCR_REQUIRED" && workspaceTextUnavailable;
   const ocrDocumentId = document?.id;
   const ocrState = document?.workspaceOcr?.state;
+  const reviewPages = document?.workspaceOcr?.reviewPages ?? [];
 
   useEffect(() => {
     const url = new URL(window.location.href);
@@ -509,7 +510,9 @@ function OpenDocument({ onUnavailable }: { onUnavailable: (cause: unknown) => vo
           </pre>
         ) : pdf ? (
           <>
-          {!!document?.workspaceOcr?.reviewPages?.length && <p>Revisá especialmente las páginas {document.workspaceOcr.reviewPages.join(", ")}.</p>}
+          {reviewPages.length > 0 && (
+            <p>Revisá especialmente {reviewPages.length === 1 ? "la página" : "las páginas"} {reviewPages.join(", ")}.</p>
+          )}
           {document?.selectedPage?.ocrPageId && document.selectedPage.pageNumber === page && (
             <WorkspaceTranscript key={document.selectedPage.ocrPageId}
               path={`/workspaces/${params.workspaceId}/documents/${params.id}`}

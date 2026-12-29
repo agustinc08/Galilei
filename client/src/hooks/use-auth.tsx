@@ -28,11 +28,13 @@ import type {
 } from '@/types/auth';
 import type { ApiResponse } from '@/types/common';
 
+type AuthNotice = { variant: 'error' | 'success'; message: string };
+
 type AuthContextValue = {
   user: AuthUser | null;
   isAuthenticated: boolean;
   isLoading: boolean;
-  authNotice: string | null;
+  authNotice: AuthNotice | null;
   login: (payload: LoginPayload) => Promise<void>;
   logout: () => Promise<void>;
   hydrate: () => Promise<AuthUser | null>;
@@ -48,14 +50,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(null);
   const sessionRevision = useRef(0);
   const [isLoading, setIsLoading] = useState(true);
-  const [authNotice, setAuthNoticeState] = useState<string | null>(null);
+  const [authNotice, setAuthNoticeState] = useState<AuthNotice | null>(null);
 
-  const clearSession = useCallback(() => {
+  const clearSession = useCallback((notice: AuthNotice | null = null) => {
     sessionRevision.current += 1;
     clearAuth();
     signalSessionChange();
     setUser(null);
-    setAuthNoticeState(null);
+    setAuthNoticeState(notice);
     router.replace('/login');
   }, [router]);
 
@@ -106,7 +108,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     const bootstrap = async () => {
       try {
-        setAuthNoticeState(consumeAuthNotice());
+        const notice = consumeAuthNotice();
+        setAuthNoticeState(notice ? { variant: 'error', message: notice } : null);
         await refreshUser();
       } finally {
         if (active) {
@@ -127,7 +130,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const notice = consumeAuthNotice();
       clearAuth();
       setUser(null);
-      setAuthNoticeState(notice ?? 'Sesión expirada. Iniciá sesión nuevamente.');
+      setAuthNoticeState({ variant: 'error', message: notice ?? 'Sesión expirada. Iniciá sesión nuevamente.' });
       if (pathname !== '/login') {
         router.replace('/login');
       }
@@ -159,6 +162,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       pathname.startsWith('/colecciones') ||
       pathname.startsWith('/corpus') ||
       pathname.startsWith('/perfil') ||
+      pathname.startsWith('/reportar-problema') ||
       pathname.startsWith('/institutos-juridicos') ||
       pathname.startsWith('/normas') ||
       pathname.startsWith('/admin');
@@ -208,7 +212,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         '/auth/change-password',
         payload,
       );
-      clearSession();
+      clearSession({ variant: 'success', message: 'Contraseña actualizada correctamente.' });
     },
     [clearSession],
   );

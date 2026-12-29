@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import consultaStyles from '@/components/consulta/consulta.module.css';
 import sentenciaStyles from '@/components/sentencias/sentencias.module.css';
 import { SearchHelpModal } from '@/components/consulta/SearchHelpModal';
@@ -71,6 +71,11 @@ export function BusquedaJurisprudenciaForm({
     fechaHasta: formatDateInput(valoresIniciales.fechaHasta),
   });
   const [dateError, setDateError] = useState('');
+  const dateErrorId = useId();
+  const invalidFrom = Boolean(dateDrafts.fechaDesde && !parseDateInput(dateDrafts.fechaDesde));
+  const invalidTo = Boolean(dateDrafts.fechaHasta && !parseDateInput(dateDrafts.fechaHasta));
+  const fromError = Boolean(dateError) && (invalidFrom || !invalidTo);
+  const toError = Boolean(dateError) && (invalidTo || !invalidFrom);
   const advancedFilterKeys: Array<keyof BusquedaJurisprudenciaValores> = [
     'tema', 'sala', 'tipoFallo', 'fechaDesde', 'fechaHasta', 'expediente',
     'fraseExacta', 'excluir', 'tribunalOrigen', 'magistrados', 'caratula', 'actor',
@@ -123,10 +128,12 @@ export function BusquedaJurisprudenciaForm({
     const fechaDesde = dateDrafts.fechaDesde ? parseDateInput(dateDrafts.fechaDesde) : '';
     const fechaHasta = dateDrafts.fechaHasta ? parseDateInput(dateDrafts.fechaHasta) : '';
     if ((dateDrafts.fechaDesde && !fechaDesde) || (dateDrafts.fechaHasta && !fechaHasta)) {
+      setShowAdvanced(true);
       setDateError('Ingresá fechas válidas en formato dd/mm/aaaa.');
       return;
     }
     if (fechaDesde && fechaHasta && fechaDesde > fechaHasta) {
+      setShowAdvanced(true);
       setDateError('La fecha desde debe ser anterior o igual a la fecha hasta.');
       return;
     }
@@ -188,11 +195,15 @@ export function BusquedaJurisprudenciaForm({
           {tiposFallo.length ? (
             <Select label="Tipo de fallo" value={values.tipoFallo ?? ''} onChange={(event) => setField('tipoFallo', event.target.value)} options={[{ label: 'Todos los tipos', value: '' }, ...tiposFallo.map((item) => ({ label: item, value: item }))]} />
           ) : <Input label="Tipo de fallo" value={values.tipoFallo ?? ''} placeholder="Ej.: Sentencia" onChange={(event) => setField('tipoFallo', event.target.value)} />}
-          <Input label="Fecha desde (dd/mm/aaaa)" type="text" inputMode="numeric" autoComplete="off" maxLength={10} placeholder="dd/mm/aaaa" value={dateDrafts.fechaDesde} onChange={(event) => setDateDraft('fechaDesde', event.target.value)} />
-          <Input label="Fecha hasta (dd/mm/aaaa)" type="text" inputMode="numeric" autoComplete="off" maxLength={10} placeholder="dd/mm/aaaa" value={dateDrafts.fechaHasta} onChange={(event) => setDateDraft('fechaHasta', event.target.value)} />
+          <Input label="Fecha desde (dd/mm/aaaa)" type="text" inputMode="numeric" autoComplete="off" maxLength={10} placeholder="dd/mm/aaaa"
+            aria-invalid={fromError || undefined} aria-describedby={fromError ? dateErrorId : undefined}
+            value={dateDrafts.fechaDesde} onChange={(event) => setDateDraft('fechaDesde', event.target.value)} />
+          <Input label="Fecha hasta (dd/mm/aaaa)" type="text" inputMode="numeric" autoComplete="off" maxLength={10} placeholder="dd/mm/aaaa"
+            aria-invalid={toError || undefined} aria-describedby={toError ? dateErrorId : undefined}
+            value={dateDrafts.fechaHasta} onChange={(event) => setDateDraft('fechaHasta', event.target.value)} />
           <Input label="Expediente" value={values.expediente ?? ''} onChange={(event) => setField('expediente', event.target.value)} />
         </div>
-        {dateError ? <p className={consultaStyles.filterValidation} role="alert">{dateError}</p> : null}
+        {dateError ? <p id={dateErrorId} className={consultaStyles.filterValidation} role="alert">{dateError}</p> : null}
 
         {showAdvanced ? (
           <div className={consultaStyles.filtersGrid}>

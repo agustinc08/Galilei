@@ -1147,6 +1147,28 @@ test('evolution workspace orders dates, separates undated cases and shows only d
   await page.getByRole('button', { name: 'Comparar 2 seleccionados' }).click();
   await expect(page).toHaveURL(/\/comparar\?ids=qa-old,qa-new/u);
   await expect(page.getByRole('heading', { name: 'Comparar fallos' })).toBeVisible();
+  const difference = page.getByText(/valores distintos/u).first();
+  await expect(difference).toBeVisible();
+  const contrast = await difference.evaluate((label) => {
+    const luminance = (color: string) => {
+      const [r, g, b] = (color.match(/\d+/g) || []).map((channel) => {
+        const c = Number(channel) / 255;
+        return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+      });
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    };
+    const foreground = luminance(getComputedStyle(label).color);
+    const background = luminance(getComputedStyle(label.closest('tr')!).backgroundColor);
+    return (background + 0.05) / (foreground + 0.05);
+  });
+  expect(contrast).toBeGreaterThanOrEqual(4.5);
+  for (const width of [390, 1366]) {
+    await page.setViewportSize({ width, height: 844 });
+    const heading = page.getByRole('heading', { name: 'Comparar fallos' });
+    await expect(heading).toBeVisible();
+    expect(await heading.evaluate((el) => el.getBoundingClientRect().left)).toBeGreaterThanOrEqual(12);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+  }
 });
 
 test('saved evolution stays private, reopens its membership and renders owner text safely', async ({ page }) => {

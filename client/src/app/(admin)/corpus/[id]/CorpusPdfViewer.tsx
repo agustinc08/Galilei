@@ -1,7 +1,7 @@
 'use client';
 
-import { useCallback, useMemo, useState } from 'react';
-import { useEffect } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import type { ReactNode } from 'react';
 import { Document, Page, pdfjs } from 'react-pdf';
 import { api } from '@/lib/api';
 import { clampPdfPage } from '@/lib/pdf-page';
@@ -36,6 +36,8 @@ export type PdfMatch = {
 type Props = {
   file: string;
   page: number;
+  zoom?: number | 'page';
+  documentError?: ReactNode;
   sourceText?: string | null;
   matches: PdfMatch[];
   activeMatch: number;
@@ -44,8 +46,9 @@ type Props = {
   onGoToPage?: (page: number) => void;
 };
 
-export function CorpusPdfViewer({ file, page, sourceText, matches, activeMatch, onLoadSuccess, structurePath, onGoToPage }: Props) {
-  const [width, setWidth] = useState(960);
+export function CorpusPdfViewer({ file, page, zoom = 1, documentError, sourceText, matches, activeMatch, onLoadSuccess, structurePath, onGoToPage }: Props) {
+  const [space, setSpace] = useState({ width: 960, height: 0 });
+  const [aspect, setAspect] = useState<{ key: string; ratio: number } | null>(null);
   const [textPageState, setTextPageState] = useState<{
     key: string;
     pageMap: PdfTextPageMap;
@@ -60,6 +63,13 @@ export function CorpusPdfViewer({ file, page, sourceText, matches, activeMatch, 
   } | null>(null);
   const pageCount = pageCountState?.file === file ? pageCountState.count : null;
   const renderedPage = pageCount ? clampPdfPage(page, pageCount) : 1;
+  const pageKey = `${file}:${renderedPage}`;
+  const pageWidth = zoom === 'page'
+    ? aspect?.key === pageKey && space.height > 0
+      ? Math.min(space.width, space.height * aspect.ratio)
+      : space.width
+    : space.width * zoom;
+  const width = Math.max(1, Math.floor(pageWidth));
   const renderKey = JSON.stringify([file, renderedPage, activeMatch, width]);
   if (renderState && renderState.key !== renderKey) setRenderState(null);
   const pageReady = renderState?.key === renderKey && renderState.status === 'ready';
@@ -76,7 +86,6 @@ export function CorpusPdfViewer({ file, page, sourceText, matches, activeMatch, 
   const structureStatus = structureMatchesPath ? structureState?.status ?? '' : '';
   const structureLoading = Boolean(structurePath && !structureMatchesPath);
   const active = matches[activeMatch];
-  const pageKey = `${file}:${page}`;
   const textPage = textPageState?.key === pageKey ? textPageState.pageMap : null;
   const alignedTextPage = useMemo(
     () => textPage && sourceText !== undefined && sourceText !== null
@@ -154,14 +163,25 @@ export function CorpusPdfViewer({ file, page, sourceText, matches, activeMatch, 
 
   const setContainer = useCallback((node: HTMLDivElement | null) => {
     if (!node) return;
-    const update = () => setWidth(Math.max(320, Math.floor(node.clientWidth - 24)));
+    // Scale the canvas, text and annotation layers together. The available
+    // space varies with the surrounding card, padding and section list.
+    const header = node.firstElementChild;
+    const update = () => {
+      const css = getComputedStyle(node);
+      const width = node.clientWidth - parseFloat(css.paddingLeft) - parseFloat(css.paddingRight);
+      const height = node.clientHeight - parseFloat(css.paddingTop) - parseFloat(css.paddingBottom)
+        - (header?.getBoundingClientRect().height ?? 0);
+      setSpace((prev) => prev.width === width && prev.height === height ? prev : { width, height });
+    };
     update();
     const observer = new ResizeObserver(update);
     observer.observe(node);
+    if (header) observer.observe(header);
     return () => observer.disconnect();
   }, []);
 
   return <div className={styles.pdfDocument} ref={setContainer}>
+    <div className={styles.pdfHeader}>
     {structurePath ? <details className={styles.structurePanel}>
       <summary>Contenido del documento</summary>
       {structureLoading ? <p role="status">Detectando secciones…</p> : sections.length ? <nav aria-label="Secciones del documento">
@@ -175,21 +195,35 @@ export function CorpusPdfViewer({ file, page, sourceText, matches, activeMatch, 
       Encontramos la coincidencia en el texto del documento, pero no pudimos señalarla en la página. Podés continuar desde la lista de coincidencias.
       {(active.context || active.text) && <span> Contexto: {active.context || active.text}</span>}
     </p>}
-    <Document file={file} options={PDF_OPTIONS} loading={<p role="status" aria-label="Cargando PDF">Cargando PDF…</p>} error={<p role="alert">No se pudo mostrar el PDF. Podés descargarlo y consultar la información del documento.</p>} onLoadSuccess={({ numPages }) => {
+    {pageReady ? <p className={styles.viewerStatus} role="status" aria-live="polite" aria-label={`Documento PDF cargado, página ${renderedPage}`} data-testid="pdf-viewer-ready">
+      Documento cargado · página {renderedPage}
+    </p> : zoom === 'page' ? <p className={styles.viewerStatus} aria-hidden="true" style={{ visibility: 'hidden' }}>
+      Documento cargado · página {renderedPage}
+    </p> : null}
+    </div>
+    {/* Use react-pdf's local error UI so a damaged file does not unmount the review. */}
+    <Document suspense={false} file={file} options={PDF_OPTIONS}
+      loading={<p role="status" aria-label="Cargando PDF">Cargando PDF…</p>}
+      error={documentError ?? <p role="alert">No se pudo mostrar el PDF. Podés descargarlo y consultar la información del documento.</p>}
+      onLoadSuccess={({ numPages }) => {
       setRenderState(null);
       setPageCountState({ file, count: numPages });
       onLoadSuccess(numPages);
     }}>
-      {pageReady ? <p className={styles.viewerStatus} role="status" aria-live="polite" aria-label={`Documento PDF cargado, página ${renderedPage}`} data-testid="pdf-viewer-ready">
-        Documento cargado · página {renderedPage}
-      </p> : null}
       {pageError ? <p className={styles.viewerError} role="alert">
-        No se pudo dibujar esta página del PDF. Podés intentar otra página o descargar el documento.
+        No se pudo dibujar esta página del PDF. Podés intentar abrir otra página o revisar el archivo original.
       </p> : null}
       <Page
+        suspense={false}
         key={`${renderedPage}-${activeMatch}`}
         pageNumber={renderedPage}
         width={width}
+        loading={<p role="status">Cargando página…</p>}
+        error={<p role="alert">No se pudo abrir esta página del PDF.</p>}
+        onLoadSuccess={(pdfPage) => {
+          const view = pdfPage.getViewport({ scale: 1 });
+          setAspect({ key: pageKey, ratio: view.width / view.height });
+        }}
         renderTextLayer
         renderAnnotationLayer
         customTextRenderer={renderText}

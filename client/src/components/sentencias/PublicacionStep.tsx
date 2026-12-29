@@ -6,6 +6,7 @@ import { Checkbox } from '@/components/ui/Checkbox';
 import type { WizardPublicacionOptions } from './wizard-types';
 
 type Props = {
+  canManageSources: boolean;
   actor?: string;
   demandado?: string;
   opciones: WizardPublicacionOptions;
@@ -18,6 +19,7 @@ type Props = {
 };
 
 export function PublicacionStep({
+  canManageSources,
   actor,
   demandado,
   opciones,
@@ -29,12 +31,15 @@ export function PublicacionStep({
     <div className={baseStyles.section}>
       <div className={baseStyles.checkboxGrid}>
         <Checkbox label="Publicar sentencia" checked={opciones.publicarSentencia} onChange={(event) => onChange('publicarSentencia', event.target.checked)} />
-        <Checkbox label="Publicar sumarios" checked={opciones.publicarSumarios} onChange={(event) => onChange('publicarSumarios', event.target.checked)} />
-        <Checkbox label="Publicar reseña" checked={opciones.publicarResena} onChange={(event) => onChange('publicarResena', event.target.checked)} />
-        <Checkbox label="Anonimizar actor y demandado" checked={opciones.anonimizar} onChange={(event) => onChange('anonimizar', event.target.checked)} />
+        {canManageSources ? <>
+          <Checkbox label="Publicar sumarios" checked={opciones.publicarSumarios} onChange={(event) => onChange('publicarSumarios', event.target.checked)} />
+          <Checkbox label="Publicar reseña" checked={opciones.publicarResena} onChange={(event) => onChange('publicarResena', event.target.checked)} />
+          <Checkbox label="Anonimizar actor y demandado" checked={opciones.anonimizar} onChange={(event) => onChange('anonimizar', event.target.checked)} />
+          <Checkbox label="Marcar destacada" checked={opciones.destacada} onChange={(event) => onChange('destacada', event.target.checked)} />
+        </> : null}
         <Checkbox label="Generar enlace público" checked={opciones.generarSlugPublico} onChange={(event) => onChange('generarSlugPublico', event.target.checked)} />
-        <Checkbox label="Marcar destacada" checked={opciones.destacada} onChange={(event) => onChange('destacada', event.target.checked)} />
       </div>
+      {!canManageSources ? <p className={styles.helper}>Tu perfil puede publicar la sentencia. Los sumarios y la reseña quedan sin publicar.</p> : null}
 
       <div className={styles.previewGrid}>
         <article className={styles.previewItem}>

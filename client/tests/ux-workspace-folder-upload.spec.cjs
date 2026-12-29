@@ -166,6 +166,55 @@ async function selectSyntheticFolder(page, files) {
   }, files);
 }
 
+test('Workspace file summary agrees with each total, duplicate and error count @workspace @upload-summary', async ({ page }) => {
+  const state = await mountWorkspace(page, { type: 'SALA', role: 'EDITOR' });
+  const picker = page.getByLabel('Seleccionar documentos PDF, TXT, RTF, DOC, DOCX u ODT');
+  const file = (name) => ({ name, mimeType: 'application/pdf', buffer: Buffer.from('%PDF synthetic QA') });
+  const check = async (names, expected) => {
+    await picker.setInputFiles(names.map(file));
+    await expect(page.getByRole('status').filter({ hasText: expected })).toHaveText(expected);
+    await expect(picker).toBeEnabled();
+  };
+
+  await check(['repetido.pdf'], '1 archivo procesado. 1 ya existía en este espacio.');
+  await check(['repetido.pdf', 'otro.pdf', 'falla.pdf'], '3 archivos procesados. 1 ya existía en este espacio. 1 requiere atención. La carga de los demás archivos continuó.');
+  await check(['repetido.pdf', 'repetido.pdf'], '2 archivos procesados. 2 ya existían en este espacio.');
+  expect(state.uploads).toHaveLength(6);
+  expect(state.publicCalls).toEqual([]);
+});
+
+test('Workspace separates OCR guidance from processing in uploads and the document list @workspace @upload-summary', async ({ page }) => {
+  const { workspaceId } = await mountWorkspace(page, { type: 'SALA', role: 'EDITOR' });
+  const documents = ['OCR_REQUIRED', 'OCR_PROCESSING'].map((status, index) => ({
+    documentId: 'ocr-doc-' + index,
+    uploadedBy: { nombre: 'Cuenta', apellido: 'QA' },
+    createdAt: '2026-11-03T12:00:00.000Z',
+    document: {
+      title: 'original-' + index + '.pdf', status,
+      file: { filename: 'original-' + index + '.pdf', sizeBytes: 100, mimeType: 'application/pdf' },
+      extraction: { status: 'OCR_REQUIRED', pageCount: 1 },
+    },
+  }));
+  const uploaded = [];
+  await page.route('**/api/workspaces/' + workspaceId + '/documents/upload*', async (route) => {
+    const item = documents[uploaded.length];
+    uploaded.push(item);
+    await json(route, { results: [{ documentId: item.documentId, status: item.document.status, duplicate: false }] });
+  });
+  await page.route(/\/documents(?:\?|$)/u, (route) => json(route, uploaded));
+  const picker = page.getByLabel('Seleccionar documentos PDF, TXT, RTF, DOC, DOCX u ODT');
+  await picker.setInputFiles(documents.map(({ document }) => ({
+    name: document.title, mimeType: 'application/pdf', buffer: Buffer.from('%PDF synthetic QA'),
+  })));
+  const hint = 'Abrí el documento para consultar el estado del OCR.';
+  const row = (name) => page.locator('article').filter({ hasText: name });
+  await expect(row('original-0.pdf')).toContainText(hint);
+  await expect(row('original-0.pdf')).not.toContainText('Procesando documento');
+  await expect(row('original-1.pdf')).toContainText('Procesando documento…');
+  await expect(page.getByText(/Documento guardado · Abrí el documento para consultar el estado del OCR/u)).toBeVisible();
+  await expect(page.getByText(/Procesando documento… · El documento ya se puede abrir/u)).toBeVisible();
+});
+
 test('Sala Editor imports a folder tree, handles partial failure, and retries only the failed file @folder-upload @workspace', async ({ page }) => {
   const state = await mountWorkspace(page, { role: 'EDITOR', type: 'SALA' });
   const files = [

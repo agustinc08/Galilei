@@ -70,7 +70,11 @@ export default function LoginPage() {
 
         <form className={styles.authForm} onSubmit={handleSubmit}>
           {authNotice ? (
-            <StatusMessage variant="error" title="Sesión" message={authNotice} />
+            <StatusMessage
+              variant={authNotice.variant}
+              title={authNotice.variant === 'success' ? 'Iniciá sesión con tu nueva contraseña' : 'Sesión'}
+              message={authNotice.message}
+            />
           ) : null}
           {error ? (
             <StatusMessage

@@ -27,6 +27,7 @@ export default function ConsultaSentenciaPublicaPage() {
   const params = useParams<{ slug: string }>();
   const routeSlug = typeof params.slug === 'string' ? params.slug : '';
   const pathname = usePathname() ?? '/consulta';
+  const Content = pathname.startsWith('/busqueda/') ? 'div' : 'main';
   const searchParams = useSearchParams();
   const requestedReturn = searchParams.get('returnTo') ?? '';
   const safeReturn = safeContextualReturnTarget(requestedReturn);
@@ -88,7 +89,7 @@ export default function ConsultaSentenciaPublicaPage() {
   const title = data.caratula || data.cita.citaBreve;
 
   return (
-    <main className={styles.page}>
+    <Content className={styles.page}>
       <header className={styles.hero}>
         <div className={styles.heroTopline}>
           <div>
@@ -235,6 +236,6 @@ export default function ConsultaSentenciaPublicaPage() {
           </div>
         </aside>
       </div>
-    </main>
+    </Content>
   );
 }

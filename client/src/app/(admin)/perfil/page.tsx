@@ -62,7 +62,6 @@ export default function PerfilPage() {
   const [repeatPassword, setRepeatContraseña] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [success, setSuccess] = useState<string | null>(null);
   const [workspaces, setWorkspaces] = useState<WorkspaceMembership[]>([]);
   const [workspacesLoading, setWorkspacesLoading] = useState(true);
   const [workspacesError, setWorkspacesError] = useState<string | null>(null);
@@ -85,7 +84,6 @@ export default function PerfilPage() {
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setError(null);
-    setSuccess(null);
 
     if (newPassword.length < 8) {
       setError('La nueva contraseña debe tener al menos 8 caracteres.');
@@ -103,7 +101,6 @@ export default function PerfilPage() {
       setCurrentContraseña('');
       setNewContraseña('');
       setRepeatContraseña('');
-      setSuccess('Contraseña actualizada correctamente.');
     } catch (changeError) {
       setError(
         changeError instanceof Error
@@ -169,9 +166,6 @@ export default function PerfilPage() {
             <div><h2>Seguridad</h2><p>Cambiá tu contraseña desde este formulario protegido.</p></div>
             {error ? (
               <StatusMessage variant="error" title="No se pudo cambiar" message={error} />
-            ) : null}
-            {success ? (
-              <StatusMessage variant="success" title="Cambio aplicado" message={success} />
             ) : null}
             <Input
               label="Contraseña actual"

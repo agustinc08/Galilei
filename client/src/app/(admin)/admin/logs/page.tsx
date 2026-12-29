@@ -229,11 +229,12 @@ export default function AdminLogsPage() {
         : !result ? <EmptyState title="Registros no disponibles" description="Intentá cargar la lista nuevamente." />
           : result.data.length === 0 ? <EmptyState title="Sin registros" description="No hay acciones registradas para los filtros actuales. Podés cambiar los filtros para ampliar la búsqueda." />
             : <Card>
-              <div className={styles.listHeader}><strong>{result.meta.total.toLocaleString('es-AR')} registros</strong><span>Seleccioná una fila para consultar el detalle.</span></div>
+              <div className={styles.listHeader}><strong>{result.meta.total.toLocaleString('es-AR')} {result.meta.total === 1 ? 'registro' : 'registros'}</strong><span>Seleccioná una fila para consultar el detalle.</span></div>
               <div className={styles.logList} aria-label="Registros de auditoría">
                 {result.data.map((item) => (
                   <article key={item.id} className={`${styles.logRow} ${selectedId === item.id ? styles.logRowSelected : ''}`}>
-                    <button type="button" className={styles.logSummary} onClick={() => void loadDetail(item.id)} aria-label={`Ver detalle del registro ${item.id}`} aria-current={selectedId === item.id ? 'true' : undefined}>
+                    <button type="button" className={styles.logSummary} onClick={() => void loadDetail(item.id)} aria-current={selectedId === item.id ? 'true' : undefined}>
+                      <span className={styles.accessibleAction}>Ver detalle del registro {item.id}</span>
                       <span><small>Fecha</small><strong>{formatDateTime(item.createdAt)}</strong></span>
                       <span><small>Usuario</small><strong>{item.usuario.nombre} {item.usuario.apellido ?? ''}</strong></span>
                       <span><small>Acción</small><strong>{formatAuditAction(item.accion)}</strong></span>

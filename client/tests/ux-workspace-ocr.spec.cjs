@@ -18,6 +18,7 @@ function json(route, body, status = 200) {
 async function mountWorkspaceOcr(page, role, options = {}) {
   const workspaceId = `workspace-ocr-${role.toLowerCase()}`;
   const documentId = 'synthetic-private-scan';
+  const pageCount = options.pageCount ?? 1;
   const workspace = {
     id: workspaceId,
     name: 'Sala OCR QA',
@@ -77,10 +78,11 @@ async function mountWorkspaceOcr(page, role, options = {}) {
         id: documentId,
         title: 'PDF escaneado de prueba',
         status: options.keepOriginalOcrRequired ? 'OCR_REQUIRED' : completed ? 'INDEXED' : state.ocr === 'PENDING' || state.ocr === 'PROCESSING' ? 'OCR_PROCESSING' : state.ocr === 'ERROR' ? 'OCR_FAILED' : 'OCR_REQUIRED',
-        file: { filename: 'contrato-escaneado.pdf', mimeType: 'application/pdf', pageCount: 1 },
-        extraction: { status: completed && !options.keepOriginalOcrRequired ? 'OCR_COMPLETE' : 'OCR_REQUIRED', pageCount: 1 },
+        file: { filename: 'contrato-escaneado.pdf', mimeType: 'application/pdf', pageCount },
+        extraction: { status: completed && !options.keepOriginalOcrRequired ? 'OCR_COMPLETE' : 'OCR_REQUIRED', pageCount },
         workspaceOcr: {
           state: state.ocr,
+          reviewPages: options.reviewPages,
           canStart: role !== 'VIEWER' && (state.ocr === 'NEEDS_OCR' || (state.ocr === 'ERROR' && state.canRetry)),
           canRetry: state.canRetry,
           searchable: options.searchable ?? completed,
@@ -92,7 +94,7 @@ async function mountWorkspaceOcr(page, role, options = {}) {
       });
     }
     if (pathname === `/api/workspaces/${workspaceId}/documents/${documentId}/file`) {
-      return route.fulfill({ status: 200, contentType: 'application/pdf', body: scannedPdf });
+      return route.fulfill({ status: 200, contentType: 'application/pdf', body: options.pdf ?? scannedPdf });
     }
     if (pathname === `/api/workspaces/${workspaceId}/documents/${documentId}/matches`) {
       const matches = state.ocr === 'COMPLETED'
@@ -238,8 +240,15 @@ test('full viewer offers retry only for retryable OCR errors and eligible roles 
   expect(state.startCalls).toBe(0);
 });
 
+test('full viewer lists several pages for OCR review @workspace-ocr @workspace', async ({ page }) => {
+  const pdf = fs.readFileSync(path.resolve(__dirname, '../../server/src/corpus/fixtures/sprint154a1-hybrid.pdf'));
+  await mountWorkspaceOcr(page, 'EDITOR', { fullViewer: true, initialOcr: 'COMPLETED', reviewPages: [2, 4], pdf, pageCount: 4 });
+  await expect(page.getByText('Revisá especialmente las páginas 2, 4.', { exact: true })).toBeVisible();
+});
+
 test('full viewer does not offer OCR again after recognition completes @workspace-ocr @workspace', async ({ page }) => {
-  await mountWorkspaceOcr(page, 'EDITOR', { fullViewer: true, initialOcr: 'COMPLETED' });
+  await mountWorkspaceOcr(page, 'EDITOR', { fullViewer: true, initialOcr: 'COMPLETED', reviewPages: [1] });
+  await expect(page.getByText('Revisá especialmente la página 1.', { exact: true })).toBeVisible();
   await expect(page.getByText(/Confianza del motor en esta página: 45,6 sobre 100.*Antes de citar.*PDF original/u)).toBeVisible();
   await expect(page.getByRole('status').filter({ hasText: 'Listo para buscar dentro de este documento' })).toBeVisible();
   await expect(page.getByRole('button', { name: /Reconocer texto|Iniciar OCR|Reintentar OCR/u })).toHaveCount(0);

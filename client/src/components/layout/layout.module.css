@@ -20,7 +20,8 @@
   height: 100dvh;
   min-height: 0;
   padding: 20px 16px 16px;
-  overflow: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   background: #0f3d66;
   border-right: 1px solid #0b3152;
   color: #ffffff;
@@ -51,13 +52,8 @@
   display: grid;
   align-content: start;
   gap: 4px;
-  flex: 1 1 auto;
-  min-height: 0;
+  flex: 1 0 auto;
   padding: 2px 4px 8px;
-  overflow-x: hidden;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  scrollbar-gutter: stable;
 }
 
 .navSectionLabel,
@@ -118,12 +114,8 @@
 .sidebarFooter {
   display: grid;
   gap: 12px;
-  flex: 0 1 auto;
-  max-height: 48vh;
-  max-height: 48dvh;
-  min-height: 0;
-  padding: 10px 4px 0;
-  overflow: auto;
+  flex: 0 0 auto;
+  padding: 10px 4px 4px;
   border-top: 1px solid rgba(255, 255, 255, 0.2);
   background: #0f3d66;
 }
@@ -154,6 +146,11 @@
 .accountGroup {
   padding-top: 9px;
   border-top: 1px solid rgba(255, 255, 255, .16);
+}
+
+.accountGroup:only-child {
+  padding-top: 0;
+  border-top: 0;
 }
 
 .accountName {
@@ -192,9 +189,20 @@
   justify-self: stretch;
 }
 
-@media (max-height: 700px) and (min-width: 981px) {
+.sidebar :focus-visible {
+  outline: 3px solid #fff;
+  outline-offset: 1px;
+}
+
+.closeMenu {
+  display: none;
+}
+
+@media (max-height: 900px) and (min-width: 981px) {
   .sidebar { padding-top: 14px; padding-bottom: 10px; gap: 12px; }
-  .sidebarFooter { max-height: 44dvh; gap: 8px; }
+  .sidebarFooter { gap: 8px; }
+  .managementNav, .accountGroup { gap: 3px; }
+  .footerLink { padding-block: 4px; }
   .navLink { min-height: 36px; padding-top: 6px; padding-bottom: 6px; }
 }
 
@@ -228,6 +236,9 @@
 }
 
 .breadcrumbs a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
   color: #0f3d66;
   font-weight: 700;
   text-decoration: none;
@@ -239,6 +250,8 @@
 }
 
 .userName {
+  min-width: 0;
+  overflow-wrap: anywhere;
   font-size: 15px;
   color: #344054;
   text-align: right;
@@ -337,6 +350,24 @@
     transition: transform 180ms ease, visibility 180ms;
     box-shadow: 12px 0 34px rgba(8, 30, 52, .25);
   }
+  .sidebar { gap: 12px; }
+  .brand { padding-right: 78px; }
+  .closeMenu {
+    display: block;
+    position: absolute;
+    top: 16px;
+    right: 14px;
+    width: 76px;
+    min-height: 44px;
+    border: 1px solid #a9c9e2;
+    border-radius: var(--radius-control);
+    background: transparent;
+    color: white;
+    cursor: pointer;
+    font-weight: 600;
+    font-size: 13px;
+  }
+  .footerLink { padding-block: 10px; font-size: 14px; }
   .sidebarOpen {
     transform: translateX(0);
     visibility: visible;
@@ -367,7 +398,7 @@
     font-weight: 700;
     cursor: pointer;
   }
-  .menuButton:focus-visible { outline: 3px solid #82b6d5; outline-offset: 2px; }
+  .menuButton:focus-visible { outline: 3px solid var(--brand); outline-offset: 2px; }
   .main, .content { min-height: 0; }
   .topbar { justify-content: flex-start; min-height: 60px; padding: 10px clamp(14px, 2vw, 22px); gap: 14px; }
   .content { padding: clamp(14px, 2vw, 22px); }

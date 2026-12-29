@@ -130,7 +130,9 @@ test('folder cards wrap, stay readable, and retain folder actions across breakpo
   const cards = grid.getByTestId('workspace-folder-card');
   await expect(cards).toHaveCount(10);
   await expect(cards.filter({ hasText: longName })).toBeVisible();
-  await expect(cards.filter({ hasText: 'QA carpeta con subcarpetas' })).toContainText('1 subcarpetas');
+  const folderCounts = name => cards.filter({ hasText: name }).getByTestId('workspace-folder-open').locator('small');
+  await expect(folderCounts('QA carpeta con subcarpetas')).toHaveText(/· 1 subcarpeta$/u);
+  await expect(folderCounts('QA carpeta vacía')).toHaveText(/· 0 subcarpetas$/u);
   await expect(cards.filter({ hasText: 'QA carpeta con documentos' })).toContainText('2 documentos');
   await expect(cards.filter({ hasText: 'QA carpeta vacía' })).toContainText('0 documentos');
   await page.evaluate(() => document.fonts.ready);

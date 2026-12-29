@@ -57,7 +57,11 @@
 .recordMeta { margin: 4px 0 0; color: #536579; font-size: 13px; line-height: 1.45; overflow-wrap: anywhere; }
 .recordActions { display: flex; flex-wrap: wrap; gap: 8px; }
 .recordActions a { text-decoration: none; }
+.draftPage { display: grid; align-content: start; gap: 16px; }
+.draftActions { display: flex; flex-wrap: wrap; gap: 12px; margin-block: 16px; }
 .fileDrop {
+  width: 100%;
+  margin-top: 12px;
   display: grid;
   justify-items: center;
   gap: 8px;
@@ -70,9 +74,10 @@
   text-align: center;
   cursor: pointer;
 }
-.fileDrop:focus-visible { outline: 3px solid #fdb022; outline-offset: 3px; }
+.fileDrop:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 3px; }
+.fileDrop:disabled { cursor: progress; }
 .fileDrop strong { color: #173b5e; font-size: 18px; overflow-wrap: anywhere; }
-.fileDrop p { max-width: 680px; margin: 0; color: #667085; line-height: 1.5; }
+.fileDrop span { max-width: 680px; margin: 0; color: #526579; line-height: 1.5; }
 .operatorBlockTitle { margin: 0; color: #173b5e; font-size: 17px; }
 .formGroup { display: grid; gap: 12px; padding-top: 4px; }
 
@@ -246,6 +251,42 @@
   white-space: pre-wrap;
   word-break: break-word;
 }
+
+.fileLookup {
+  display: grid;
+  grid-template-columns: minmax(0, 22rem) max-content;
+  gap: 12px;
+  align-items: end;
+}
+
+.fileLookup button { min-height: 44px; }
+
+@media (max-width: 600px) {
+  .fileLookup { grid-template-columns: minmax(0, 1fr); }
+}
+
+.toolsNav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 16px;
+  padding: 8px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+}
+
+.toolsNav a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 36px;
+  font-weight: 600;
+  color: var(--brand-strong);
+  text-underline-offset: 3px;
+}
+
+.toolsNav a:hover,
+.toolsNav a:focus-visible { text-decoration: underline; }
 
 .quickLinks {
   display: grid;

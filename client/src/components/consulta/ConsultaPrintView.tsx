@@ -27,9 +27,9 @@ export function ConsultaPrintView({ items }: Props) {
       </div>
 
       <header className={styles.printHeader}>
-        <strong>Sistema Web de Consulta de Jurisprudencia</strong>
-        <span>Camara Nacional de Apelaciones en lo Civil</span>
-        <span>Fecha de impresion: {new Date().toLocaleString('es-AR')}</span>
+        <h1>Consulta de jurisprudencia</h1>
+        <span>Cámara Nacional de Apelaciones en lo Civil</span>
+        <span>Fecha de impresión: {new Date().toLocaleString('es-AR')}</span>
       </header>
 
       {items.map((item) => (
@@ -42,7 +42,7 @@ export function ConsultaPrintView({ items }: Props) {
             Fecha: {formatDate(item.fecha)}
           </span>
           <span>Magistrados: {item.magistrados ?? '-'}</span>
-          <span>Caratula: {item.caratula ?? '-'}</span>
+          <span>Carátula: {item.caratula ?? '-'}</span>
           <span>Expediente: {item.expediente ?? '-'}</span>
           <p>{htmlToPlainText(item.textoSumario)}</p>
           {item.highlights[0] ? <HighlightText html={item.highlights[0].texto} /> : null}

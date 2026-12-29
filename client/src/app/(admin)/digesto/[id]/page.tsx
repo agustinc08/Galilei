@@ -4,6 +4,7 @@ import { Link, useParams, useSearchParams } from '@/lib/router-compat';
 import { useEffect, useState } from 'react';
 import { Card } from '@/components/ui/Card';
 import { PageHeader } from '@/components/ui/PageHeader';
+import { useAuth } from '@/hooks/use-auth';
 import { api } from '@/lib/api';
 import { formatDateInput } from '@/lib/utils';
 import styles from '../digesto.module.css';
@@ -32,6 +33,8 @@ export default function DigestoCollectionPage() {
 }
 
 function CollectionDetail({ id, page }: { id: string; page: string }) {
+  const { user } = useAuth();
+  const canOpenCorpus = ['ADMIN', 'OPERADOR', 'REVISOR', 'JURISPRUDENCIA'].includes(user?.rol.nombre ?? '');
   const [collection, setCollection] = useState<CollectionView | null>(null);
   const [error, setError] = useState('');
   const target = '/digesto/' + encodeURIComponent(id);
@@ -47,7 +50,7 @@ function CollectionDetail({ id, page }: { id: string; page: string }) {
     return () => controller.abort();
   }, [id, page]);
   const pages = collection ? Math.max(1, Math.ceil(collection.total / collection.pageSize)) : 1;
-  return <main className={styles.page}>
+  return <div className={styles.page}>
     <Link href="/digesto" className={styles.back}>← Colecciones</Link>
     <PageHeader title={collection?.name ?? 'Colección'} description={collection?.description ?? undefined} />
     {error ? <p role="alert" className={styles.error}>{error}</p> : null}
@@ -55,7 +58,9 @@ function CollectionDetail({ id, page }: { id: string; page: string }) {
     {collection ? <Card>
       <h2>Documentos ({collection.total.toLocaleString('es-AR')})</h2>
       {collection.documents.length ? <ul className={styles.list}>{collection.documents.map((doc) => <li key={doc.id}>
-        <Link href={'/corpus/' + encodeURIComponent(doc.id)}>{doc.title}</Link>
+        {canOpenCorpus
+          ? <Link href={'/corpus/' + encodeURIComponent(doc.id)}>{doc.title}</Link>
+          : <strong>{doc.title}</strong>}
         <span> {[doc.caseNumber, doc.court, doc.chamber, formatDateInput(doc.decisionDate)].filter(Boolean).join(' · ')}</span>
       </li>)}</ul> : collection.page > 1 ? (
         <p>Esta página ya no tiene documentos. <Link href={target}>Volver a la primera página</Link></p>
@@ -66,5 +71,5 @@ function CollectionDetail({ id, page }: { id: string; page: string }) {
         {collection.page < pages ? <Link href={target + '?page=' + (collection.page + 1)}>Siguiente</Link> : null}
       </nav> : null}
     </Card> : null}
-  </main>;
+  </div>;
 }

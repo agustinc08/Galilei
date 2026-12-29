@@ -23,8 +23,16 @@ export default function NuevaSentenciaPage() {
   const [uploaded, setUploaded] = useState<UploadResult['data'] | null>(null);
   const [existingSentenceId, setExistingSentenceId] = useState<string | number | null>(null);
 
+  const chooseFile = (next: File | undefined) => {
+    if (busy || !next) return;
+    setFile(next);
+    setUploaded(null);
+    setError(null);
+    setExistingSentenceId(null);
+  };
+
   const submit = async () => {
-    if (!file) return;
+    if (!file || busy || uploaded) return;
     setBusy(true);
     setError(null);
     setExistingSentenceId(null);
@@ -47,7 +55,7 @@ export default function NuevaSentenciaPage() {
   };
 
   return (
-    <div>
+    <div className={styles.draftPage}>
       <PageHeader
         title="Nuevo fallo"
         description="Primero incorporá el PDF. Después completá los datos y guardalo como borrador."
@@ -55,23 +63,31 @@ export default function NuevaSentenciaPage() {
       />
       <Card>
         <h2 style={{ marginTop: 0, color: '#173b5e', fontSize: 18 }}>Archivo del fallo</h2>
-        <div
+        <button
+          type="button"
           className={styles.fileDrop}
-          role="button"
-          tabIndex={0}
-          aria-label="Elegir o arrastrar un archivo PDF"
+          disabled={busy}
           onClick={() => input.current?.click()}
-          onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') input.current?.click(); }}
-          onDragOver={(event) => { event.preventDefault(); setDragging(true); }}
+          onDragOver={(event) => { event.preventDefault(); if (!busy) setDragging(true); }}
           onDragLeave={() => setDragging(false)}
-          onDrop={(event) => { event.preventDefault(); setDragging(false); setFile(event.dataTransfer.files[0] ?? null); }}
+          onDrop={(event) => { event.preventDefault(); setDragging(false); chooseFile(event.dataTransfer.files[0]); }}
           style={{ borderColor: dragging ? '#4677c8' : undefined, background: dragging ? '#eef6ff' : undefined }}
         >
           <strong>{file ? file.name : 'Arrastrá el PDF acá o elegí un archivo'}</strong>
-          <p>PDF de hasta 100 MB. El fallo quedará como borrador para completar y revisar antes de publicarlo.</p>
-          <input ref={input} type="file" accept="application/pdf,.pdf" hidden onChange={(event) => setFile(event.target.files?.[0] ?? null)} />
-        </div>
-        <div style={{ display: 'flex', gap: 12, marginTop: 20 }}>
+          <span>{file ? 'Elegí otro archivo para cambiar la selección.' : 'PDF de hasta 100 MB. El fallo quedará como borrador para completar y revisar antes de publicarlo.'}</span>
+        </button>
+        <input
+          ref={input}
+          type="file"
+          accept="application/pdf,.pdf"
+          hidden
+          disabled={busy}
+          onChange={(event) => {
+            chooseFile(event.currentTarget.files?.[0]);
+            event.currentTarget.value = '';
+          }}
+        />
+        <div className={styles.draftActions}>
           {uploaded ? (
             <Button onClick={() => router.push(`/sentencias/${uploaded.sentenciaId}`)}>Completar datos del fallo</Button>
           ) : (
@@ -80,7 +96,7 @@ export default function NuevaSentenciaPage() {
           <Button variant="secondary" onClick={() => router.push('/consulta')}>Cancelar</Button>
         </div>
         {uploaded ? (
-          <StatusMessage variant="success" title="PDF incorporado como borrador" message={uploaded.textAvailable ? `Documento válido${uploaded.pageCount ? ` de ${uploaded.pageCount} páginas` : ''}. Completa los datos y revísalo antes de publicar.` : 'El PDF es válido, pero todavía no tiene texto reconocible. Completa los datos y revísalo antes de publicar.'} />
+          <StatusMessage variant="success" title="PDF incorporado como borrador" message={uploaded.textAvailable ? `Documento válido${uploaded.pageCount ? ` de ${uploaded.pageCount} ${uploaded.pageCount === 1 ? 'página' : 'páginas'}` : ''}. Completá los datos y revisalo antes de publicar.` : 'El PDF es válido, pero todavía no tiene texto reconocible. Completá los datos y revisalo antes de publicar.'} />
         ) : null}
         {error ? <StatusMessage variant="error" title="No se pudo cargar el fallo" message={error} /> : null}
         {existingSentenceId ? <p><Link href={`/sentencias/${existingSentenceId}`}>Ver el fallo ya incorporado</Link></p> : null}

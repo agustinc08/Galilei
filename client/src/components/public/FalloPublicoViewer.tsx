@@ -239,6 +239,8 @@ export function FalloPublicoViewer({ identifier }: Props) {
       <main className={styles.emptyPage}>
         <EmptyState
           title="Fallo no disponible"
+          actionHref="/consulta"
+          actionLabel="Volver a la consulta pública"
           description={error ?? 'No se encontró una sentencia pública con ese identificador.'}
         />
       </main>
@@ -280,6 +282,7 @@ export function FalloPublicoViewer({ identifier }: Props) {
 
   return (
     <DocumentoViewerLayout
+      as="main"
       title={title}
       subtitle={subtitle}
       productBrand="Jurisprudencia Civil · Cámara Nacional de Apelaciones en lo Civil"

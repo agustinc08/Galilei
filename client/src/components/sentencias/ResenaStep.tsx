@@ -9,7 +9,7 @@ type Props = {
   value: string;
   publicar: boolean;
   onChange: (value: string) => void;
-  onTogglePublicar: (value: boolean) => void;
+  onTogglePublicar?: (value: boolean) => void;
 };
 
 export function ResenaStep({
@@ -28,13 +28,13 @@ export function ResenaStep({
         value={value}
         onChange={(event) => onChange(event.target.value)}
       />
-      <div className={baseStyles.checkboxGrid}>
+      {onTogglePublicar ? <div className={baseStyles.checkboxGrid}>
         <Checkbox
           label="Publicar reseña"
           checked={publicar}
           onChange={(event) => onTogglePublicar(event.target.checked)}
         />
-      </div>
+      </div> : null}
     </div>
   );
 }

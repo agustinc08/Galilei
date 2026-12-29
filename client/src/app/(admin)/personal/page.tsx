@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useDialogFocus } from "@/hooks/use-dialog-focus";
 import { downloadUploadIssues } from "@/lib/upload-issues-report";
 import { corpusDocumentStatusLabel } from "@/lib/corpus-document-status";
 import { api, ApiError } from "@/lib/api";
@@ -131,6 +132,11 @@ export default function PersonalDocumentsPage() {
   const [previewPageCount, setPreviewPageCount] = useState(0);
   const [shareableWorkspaces, setShareableWorkspaces] = useState<ShareWorkspace[]>([]);
   const [shareDialogDocumentId, setShareDialogDocumentId] = useState<string | null>(null);
+  const { dialogRef, cancelRef } = useDialogFocus({
+    open: Boolean(shareDialogDocumentId),
+    busy,
+    onDismiss: () => setShareDialogDocumentId(null),
+  });
   const [shareWorkspaceId, setShareWorkspaceId] = useState("");
 
   const visibleFolders = useMemo(() => folders.filter((folder) => folder.parentId === folderId), [folders, folderId]);
@@ -728,7 +734,7 @@ export default function PersonalDocumentsPage() {
                 <span className={styles.filePickerButton}>Elegir archivos</span>
                 <span className={styles.filePickerSummary} aria-live="polite">
                   {selectedFiles.length
-                    ? `${selectedFiles.length} archivo(s) seleccionado(s)`
+                    ? `${selectedFiles.length} ${selectedFiles.length === 1 ? "archivo seleccionado" : "archivos seleccionados"}`
                     : "Todavía no elegiste archivos"}
                 </span>
               </label>
@@ -744,7 +750,9 @@ export default function PersonalDocumentsPage() {
               <Button type="submit" disabled={busy || !query.trim()}>Buscar</Button>
             </form>
             <div className={styles.resultsHeader}>
-              <h2>{searchResults ? `Resultados (${searchResults.length} encontrados hasta ahora)` : "Documentos"}</h2>
+              <h2>{searchResults
+                ? `Resultados (${searchResults.length} ${searchResults.length === 1 ? "encontrado" : "encontrados"} hasta ahora)`
+                : "Documentos"}</h2>
               {searchResults ? <button className={styles.secondary} disabled={busy} onClick={() => { setSearchResults(null); setSearchProgress(null); }}>Ver carpeta</button> : null}
             </div>
             {searchResults && searchProgress ? <p className={styles.fieldHelp}>Búsqueda realizada: <strong>{searchProgress.term}</strong> · {folderId ? currentPath.join(" › ") : "Todos mis documentos"}</p> : null}
@@ -847,6 +855,7 @@ export default function PersonalDocumentsPage() {
       {shareDialogDocumentId ? (
         <div className={styles.modalBackdrop} role="presentation">
           <section
+            ref={dialogRef}
             className={styles.modal}
             role="alertdialog"
             aria-modal="true"
@@ -868,7 +877,7 @@ export default function PersonalDocumentsPage() {
                 : "Elegí una dependencia para compartir este documento."}
             </p>
             <div className={styles.modalActions}>
-              <button className={styles.secondary} type="button" disabled={busy} onClick={() => setShareDialogDocumentId(null)}>Cancelar</button>
+              <button ref={cancelRef} className={styles.secondary} type="button" disabled={busy} onClick={() => setShareDialogDocumentId(null)}>Cancelar</button>
               <button className={styles.primary} type="button" disabled={busy || !shareWorkspaceId} onClick={() => void sharePersonalDocument()}>Compartir documento</button>
             </div>
           </section>

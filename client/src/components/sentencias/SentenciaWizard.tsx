@@ -23,20 +23,11 @@ import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { StatusMessage } from '@/components/ui/StatusMessage';
 import { useCatalogos } from '@/hooks/use-catalogos';
+import { useAuth } from '@/hooks/use-auth';
 import { api } from '@/lib/api';
 import type { ArchivoPdf } from '@/types/archivo';
 import type { ApiResponse } from '@/types/common';
 import type { Sentencia, SentenciaCompleta, SentenciaFormValues } from '@/types/sentencia';
-
-const steps = [
-  'Datos basicos',
-  'PDF',
-  'Sumarios',
-  'Reseña',
-  'Referencias',
-  'Publicación y anonimización',
-  'Vista previa',
-];
 
 const initialSentencia: SentenciaFormValues = {
   numeroSentencia: '',
@@ -80,6 +71,17 @@ function buildInitials(value: string) {
 
 export function SentenciaWizard() {
   const router = useRouter();
+  const { user } = useAuth();
+  const isAdmin = user?.rol.nombre === 'ADMIN';
+  const canManageSources = isAdmin || user?.rol.nombre === 'OPERADOR';
+  const steps = [
+    'Datos básicos',
+    ...(canManageSources ? ['PDF'] : []),
+    'Sumarios',
+    'Reseña',
+    ...(canManageSources ? ['Referencias', 'Publicación y anonimización'] : ['Publicación']),
+    'Vista previa',
+  ];
   const { salas, tiposFallo, tribunalesOrigen } = useCatalogos();
   const [currentStep, setCurrentStep] = useState(0);
   const [draftId, setDraftId] = useState<number | null>(null);
@@ -167,7 +169,7 @@ export function SentenciaWizard() {
   };
 
   const uploadPendingPdf = async (id: number) => {
-    if (!pdfFile) {
+    if (!canManageSources || !pdfFile) {
       return;
     }
 
@@ -221,8 +223,8 @@ export function SentenciaWizard() {
             numeroSumario: item.numeroSumario || undefined,
             tema: item.tema || undefined,
             texto: item.texto,
-            publicado: publishNow || opciones.publicarSumarios ? true : item.publicado,
-            activo: item.activo,
+            publicado: canManageSources && (publishNow || opciones.publicarSumarios || item.publicado),
+            activo: isAdmin ? item.activo : true,
           })),
         });
         setSumarios([]);
@@ -230,12 +232,12 @@ export function SentenciaWizard() {
 
       if (resena.trim()) {
         await api.patch(`/sentencias/${id}/resena`, { resena });
-        if (publishNow || opciones.publicarResena) {
+        if (canManageSources && (publishNow || opciones.publicarResena)) {
           await api.patch(`/sentencias/${id}/resena/publicar`);
         }
       }
 
-      for (const referencia of referenciasNormativas) {
+      for (const referencia of canManageSources ? referenciasNormativas : []) {
         await api.post(`/sentencias/${id}/referencias-normativas`, {
           tipoNorma: referencia.tipoNorma,
           numeroNorma: referencia.numeroNorma || undefined,
@@ -249,7 +251,7 @@ export function SentenciaWizard() {
         setReferenciasNormativas([]);
       }
 
-      for (const referencia of referenciasJurisprudenciales) {
+      for (const referencia of canManageSources ? referenciasJurisprudenciales : []) {
         await api.post(`/sentencias/${id}/referencias-jurisprudenciales`, {
           referencia: referencia.referencia,
           falloRelacionadoId: referencia.falloRelacionadoId
@@ -262,7 +264,7 @@ export function SentenciaWizard() {
         setReferenciasJurisprudenciales([]);
       }
 
-      for (const referencia of referenciasDoctrinarias) {
+      for (const referencia of canManageSources ? referenciasDoctrinarias : []) {
         await api.post(`/sentencias/${id}/referencias-doctrinarias`, {
           autor: referencia.autor || undefined,
           titulo: referencia.titulo || undefined,
@@ -278,7 +280,7 @@ export function SentenciaWizard() {
 
       await api.patch(`/sentencias/${id}`, {
         publicado: publishNow || opciones.publicarSentencia,
-        destacada: opciones.destacada,
+        ...(canManageSources ? { destacada: opciones.destacada } : {}),
         estadoCarga: targetEstado,
         fecha: sentencia.fecha ? new Date(sentencia.fecha).toISOString() : undefined,
       });
@@ -287,11 +289,11 @@ export function SentenciaWizard() {
         await api.patch(`/sentencias/${id}/publicar`);
       }
 
-      if (opciones.destacada) {
+      if (canManageSources && opciones.destacada) {
         await api.patch(`/sentencias/${id}/destacar`);
       }
 
-      if (opciones.anonimizar) {
+      if (canManageSources && opciones.anonimizar) {
         await api.patch(`/sentencias/${id}/anonimizar`);
       }
 
@@ -308,6 +310,8 @@ export function SentenciaWizard() {
   };
 
   const goNext = async () => {
+    if (isSaving) return;
+    setIsSaving(true);
     setError(null);
 
     try {
@@ -318,7 +322,7 @@ export function SentenciaWizard() {
         setFeedback(`Borrador #${id} listo. Puedes continuar con el resto de la carga.`);
       }
 
-      if (currentStep === 1) {
+      if (canManageSources && currentStep === 1) {
         const id = draftId ?? await persistDraft('BORRADOR');
         if (pdfFile) {
           await uploadPendingPdf(id);
@@ -331,6 +335,8 @@ export function SentenciaWizard() {
       setCurrentStep((current) => Math.min(current + 1, steps.length - 1));
     } catch (nextError) {
       setError(nextError instanceof Error ? nextError.message : 'No se pudo avanzar al siguiente paso.');
+    } finally {
+      setIsSaving(false);
     }
   };
 
@@ -346,16 +352,16 @@ export function SentenciaWizard() {
       tribunalesOrigen={tribunalesOrigen}
       onChange={updateSentencia}
     />,
-    <PdfStep key="pdf" draftId={draftId} file={pdfFile} archivos={archivos} onFileChange={setPdfFile} />,
-    <SumariosStep key="sumarios" items={sumarios} onChange={setSumarios} />,
+    canManageSources ? <PdfStep key="pdf" draftId={draftId} file={pdfFile} archivos={archivos} onFileChange={setPdfFile} /> : null,
+    <SumariosStep key="sumarios" items={sumarios} onChange={setSumarios} canPublish={canManageSources} canSetActive={isAdmin} />,
     <ResenaStep
       key="resena"
       value={resena}
       publicar={opciones.publicarResena}
       onChange={setResena}
-      onTogglePublicar={(value) => updateOpciones('publicarResena', value)}
+      onTogglePublicar={canManageSources ? (value) => updateOpciones('publicarResena', value) : undefined}
     />,
-    <ReferenciasStep
+    canManageSources ? <ReferenciasStep
       key="referencias"
       normativas={referenciasNormativas}
       jurisprudenciales={referenciasJurisprudenciales}
@@ -363,9 +369,10 @@ export function SentenciaWizard() {
       onNormativasChange={setReferenciasNormativas}
       onJurisprudencialesChange={setReferenciasJurisprudenciales}
       onDoctrinariasChange={setReferenciasDoctrinarias}
-    />,
+    /> : null,
     <PublicacionStep
       key="publicacion"
+      canManageSources={canManageSources}
       actor={sentencia.actor}
       demandado={sentencia.demandado}
       opciones={opciones}
@@ -374,7 +381,7 @@ export function SentenciaWizard() {
       onChange={updateOpciones}
     />,
     <VistaPreviaStep key="preview" snapshot={snapshot} />,
-  ][currentStep];
+  ].filter(Boolean)[currentStep];
 
   return (
     <div className={styles.wizard}>

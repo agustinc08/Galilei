@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useId, useMemo, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { LoadingSpinner } from '@/components/ui/LoadingSpinner';
@@ -64,11 +64,20 @@ export function PdfViewer({
   onControlsChange,
 }: Props) {
   const searchControlId = useId();
+  const focusSearch = useRef(false);
+  const attachSearchInput = useCallback((input: HTMLInputElement | null) => {
+    if (input && focusSearch.current) {
+      focusSearch.current = false;
+      input.focus();
+    }
+  }, []);
   const searchInputId = `pdf-document-search-${searchControlId}`;
+  const searchButtonId = `${searchInputId}-toggle`;
   const searchStatusId = `${searchInputId}-status`;
   const [blobUrl, setBlobUrl] = useState<string | null>(null);
   const [blobData, setBlobData] = useState<Blob | null>(null);
   const [isLoading, setIsLoading] = useState(Boolean(downloadPath));
+  const [pdfRetry, setPdfRetry] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const externalPage = Number.isSafeInteger(page) && (page ?? 0) > 0 ? page! : 1;
   const hasExplicitPage = Number.isSafeInteger(page) && (page ?? 0) > 0;
@@ -79,7 +88,7 @@ export function PdfViewer({
   } | null>(null);
   const [pageCountState, setPageCountState] = useState<{
     blob: Blob;
-    count: number;
+    count: number | null;
   } | null>(null);
   const pageCount = pageCountState?.blob === blobData ? pageCountState.count : null;
   const [structureState, setStructureState] = useState<{
@@ -118,6 +127,18 @@ export function PdfViewer({
     setActiveSearchState({ contextKey: searchContextKey, value });
   }, [searchContextKey]);
   const [searchProgress, setSearchProgress] = useState<{ page: number; total: number } | null>(null);
+  const attachSearchForm = useCallback((form: HTMLFormElement | null) => {
+    if (!form) return;
+    const dismiss = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.isComposing) return;
+      event.preventDefault();
+      setSearchOpen(false);
+      setSearchProgress(null);
+      document.getElementById(searchButtonId)?.focus();
+    };
+    form.addEventListener('keydown', dismiss);
+    return () => form.removeEventListener('keydown', dismiss);
+  }, [searchButtonId, setSearchOpen]);
   const [searchErrorState, setSearchErrorState] = useState<{
     contextKey: string;
     value: string | null;
@@ -167,10 +188,10 @@ export function PdfViewer({
     const params = new URLSearchParams();
     if (currentPage > 1) params.set('page', String(currentPage));
     if (zoom !== 'auto') params.set('zoom', zoom);
-    if (searchQuery?.trim()) params.set('search', searchQuery.trim());
-    const fragment = params.toString().replace(/&/g, '&');
+    if (searchOpen && activeSearchQuery) params.set('search', activeSearchQuery);
+    const fragment = params.toString();
     return fragment ? `${url}#${fragment}` : url;
-  }, [currentPage, searchQuery, zoom]);
+  }, [activeSearchQuery, currentPage, searchOpen, zoom]);
 
   useEffect(() => {
     if (!downloadPath || !syncPageToUrl || !pageCount || typeof window === 'undefined') return;
@@ -247,7 +268,7 @@ export function PdfViewer({
         URL.revokeObjectURL(objectUrl);
       }
     };
-  }, [downloadPath, filename, onControlsChange, skipAuth]);
+  }, [downloadPath, filename, onControlsChange, pdfRetry, skipAuth]);
 
   useEffect(() => {
     if (!blobData) return;
@@ -257,7 +278,7 @@ export function PdfViewer({
         if (!controller.signal.aborted) setPageCountState({ blob: blobData, count });
       })
       .catch(() => {
-        // A count is shown only when it belongs to the currently loaded Blob.
+        if (!controller.signal.aborted) setPageCountState({ blob: blobData, count: null });
       });
     return () => controller.abort();
   }, [blobData]);
@@ -466,10 +487,13 @@ export function PdfViewer({
           <span className={styles.viewerToolbarInfo}>Error al cargar el PDF</span>
         </div>
         <div className={`${styles.viewerFrameWrap} ${styles.viewerEmptyState}`}>
-          <EmptyState
-            title="No se pudo mostrar el PDF"
-            description={error ?? 'El documento no está disponible en este momento.'}
-          />
+          <div role="alert">
+            <EmptyState
+              title="No se pudo mostrar el PDF"
+              description={error ?? 'El documento no está disponible en este momento.'}
+            />
+            <Button variant="secondary" onClick={() => setPdfRetry((value) => value + 1)}>Reintentar PDF</Button>
+          </div>
         </div>
       </>
     );
@@ -517,10 +541,14 @@ export function PdfViewer({
           </Button>
           <Button
             variant="secondary"
+            id={searchButtonId}
+            aria-expanded={searchOpen}
+            aria-controls={searchOpen ? searchInputId : undefined}
             onClick={() => {
               const opening = !searchOpen;
+              focusSearch.current = opening;
               setSearchOpen(opening);
-              setSearchProgress(opening ? { page: 0, total: 0 } : null);
+              setSearchProgress(opening && !pageTexts ? { page: 0, total: 0 } : null);
               if (opening) setSearchError(null);
             }}
           >
@@ -569,6 +597,12 @@ export function PdfViewer({
           )}
         </details>
       ) : null}
+      {pageCountState?.blob === blobData && pageCountState.count === null ? (
+        <div className={styles.pdfWarning} role="alert">
+          <span>No se pudieron leer las páginas del PDF. Podés volver a cargarlo o abrirlo en otra pestaña.</span>
+          <Button variant="secondary" onClick={() => setPdfRetry((value) => value + 1)}>Reintentar PDF</Button>
+        </div>
+      ) : null}
       {copyStatus ? (
         <p className={styles.copyStatus} role="status" aria-live="polite">
           {copyStatus}
@@ -577,12 +611,14 @@ export function PdfViewer({
       {searchOpen && (
         <section className={styles.inDocumentSearch} aria-label="Buscar dentro del fallo">
           <form
+            ref={attachSearchForm}
             className={styles.inDocumentSearchForm}
             onSubmit={(event) => submitSearch(event)}
           >
             <label htmlFor={searchInputId}>Buscar en este fallo</label>
             <input
               id={searchInputId}
+              ref={attachSearchInput}
               type="search"
               value={draftSearchQuery}
               onChange={(event) => setDraftQueryState({ source: searchQuery ?? '', value: event.target.value })}

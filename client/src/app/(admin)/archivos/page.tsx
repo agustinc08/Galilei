@@ -63,7 +63,7 @@ export default function ArchivosPage() {
       <Card>
         <div className={styles.section}>
           <strong>Seleccionar sentencia</strong>
-          <form className={styles.inlineActions} onSubmit={(event) => {
+          <form className={styles.fileLookup} onSubmit={(event) => {
             event.preventDefault();
             if (validId) setSelectedSentenciaId(numericId);
           }}>

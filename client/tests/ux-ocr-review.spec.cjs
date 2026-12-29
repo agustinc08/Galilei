@@ -172,12 +172,13 @@ test('OCR review is usable at required widths and exposes keyboard, labels, and 
       const page = await context.newPage();
       await page.goto(new URL('/admin/jurisprudencia/ocr', baseURL).toString());
       await expect(page.getByRole('heading', { name: 'Revisión humana de OCR' })).toBeVisible();
+      await expect(page.getByRole('main')).toHaveCount(1);
       await expect(page.getByRole('complementary', { name: 'Cola de revisión OCR' })).toBeVisible();
       await expect(page.getByRole('heading', { name: 'Elegí un documento' })).toBeVisible();
       const queueItem = page.getByRole('button', { name: /Caso sintético para revisión OCR/ });
       await expect(queueItem).toBeVisible();
-      await expect(queueItem).toContainText('1 páginas · 0/1 con decisión final');
-      await expect(queueItem).toContainText('OCR listo para revisión humana · 1/1 páginas · aún no indexado');
+      await expect(queueItem).toContainText('1 página · 0/1 con decisión final');
+      await expect(queueItem).toContainText('OCR listo para revisión humana · 1/1 página · aún no indexado');
       await page.getByRole('button', { name: 'Actualizar' }).focus();
       await page.keyboard.press('Tab');
       await expect(page.getByLabel('Filtrar cola')).toBeFocused();
@@ -191,9 +192,9 @@ test('OCR review is usable at required widths and exposes keyboard, labels, and 
 
       await queueItem.click();
       await expect(page.getByRole('heading', { name: 'Caso sintético para revisión OCR' })).toBeVisible();
-      await expect(page.getByRole('status').filter({ hasText: 'OCR completo · 1/1 páginas preparadas para revisión humana.' })).toBeVisible();
+      await expect(page.getByRole('status').filter({ hasText: 'OCR completo · 1/1 página preparada para revisión humana.' })).toBeVisible();
       await expect(page.getByRole('status').filter({ hasText: 'El texto todavía no está indexado; requiere aprobación humana.' })).toBeVisible();
-      await expect(page.getByText('0/1 páginas con decisión final')).toBeVisible();
+      await expect(page.getByText('0/1 página con decisión final')).toBeVisible();
       await expect(page.getByText('Repetí el procesamiento sólo si el texto no sirve para revisar; la corrida anterior y el PDF original se conservan.')).toBeVisible();
       await expect(page.getByText('Se habilita cuando cada página tiene una decisión final: texto aprobado o “sin texto”. Solo el texto aprobado se incorpora a Search interno.')).toBeVisible();
       await expect(page.getByLabel('Texto corregido')).toHaveValue(PAGE.ocrText);
@@ -201,10 +202,28 @@ test('OCR review is usable at required widths and exposes keyboard, labels, and 
       await expect(page.getByRole('button', { name: 'Requiere nueva revisión' })).toBeVisible();
       await expect(page.getByRole('button', { name: 'Página sin texto' })).toBeVisible();
       await expect(page.locator('.react-pdf__Page canvas').first()).toBeVisible({ timeout: 30_000 });
+      const textLayer = page.locator('.react-pdf__Page__textContent').first();
+      await expect(textLayer).toBeVisible();
+      const canvas = await page.locator('.react-pdf__Page canvas').first().boundingBox();
+      const textBox = await textLayer.boundingBox();
+      for (const key of ['x', 'y', 'width', 'height']) {
+        expect(Math.abs(canvas[key] - textBox[key]), `PDF and text layer should agree on ${key}`).toBeLessThanOrEqual(2);
+      }
 
       if (viewport.width === 390) {
         await page.getByLabel('Texto corregido').fill('Texto corregido por revisión humana.');
         await expect(page.getByRole('status').filter({ hasText: 'Hay cambios sin guardar.' })).toBeVisible();
+        const beforeReopen = requestedActions.length;
+        const [dialog] = await Promise.all([
+          page.waitForEvent('dialog').then(async (event) => {
+            await event.dismiss();
+            return event;
+          }),
+          queueItem.click(),
+        ]);
+        expect(dialog.type()).toBe('confirm');
+        expect(requestedActions).toHaveLength(beforeReopen);
+        await expect(page.getByLabel('Texto corregido')).toHaveValue('Texto corregido por revisión humana.');
         await page.getByRole('button', { name: 'Guardar cambios' }).click();
         await expect(page.getByRole('status').filter({ hasText: 'Corrección guardada con historial y checksum.' })).toBeVisible();
         await expect(page.getByRole('button', { name: 'Aprobar página' })).toBeEnabled();
@@ -260,13 +279,22 @@ test('OCR review is usable at required widths and exposes keyboard, labels, and 
     version: browser.version(),
     channel: test.info().project.use.channel ?? 'bundled',
   };
+  const engines = {
+    chromium: { browser: 'chromium', channel: 'bundled' },
+    chrome: { browser: 'chromium', channel: 'chrome' },
+    edge: { browser: 'chromium', channel: 'msedge' },
+    firefox: { browser: 'firefox', channel: 'bundled' },
+    webkit: { browser: 'webkit', channel: 'bundled' },
+  };
+  const selected = process.env.UX_QA_BROWSER ?? (process.platform === 'win32' ? 'edge' : 'chromium');
+  expect(Object.hasOwn(engines, selected), 'UX_QA_BROWSER must identify a supported browser').toBe(true);
+  const expected = { ...engines[selected], version: expect.stringMatching(/^\d+\./u) };
+  expect(runtime).toEqual(expected);
   const responsivePath = path.join(evidenceDir, 'responsive.json');
   fs.writeFileSync(responsivePath, `${JSON.stringify({
     result: 'PASS', route: '/admin/jurisprudencia/ocr', ...runtime, viewportMatrix: snapshots,
   }, null, 2)}\n`, 'utf8');
-  expect(JSON.parse(fs.readFileSync(responsivePath, 'utf8'))).toMatchObject({
-    browser: 'chromium', version: expect.stringMatching(/^\d+\./u), channel: process.platform === 'win32' ? 'msedge' : 'bundled',
-  });
+  expect(JSON.parse(fs.readFileSync(responsivePath, 'utf8'))).toMatchObject(expected);
   fs.writeFileSync(path.join(evidenceDir, 'accessibility.json'), `${JSON.stringify({
     result: 'PASS', scope: 'synthetic UX harness; not institutional UAT', ...runtime,
     checks: { keyboardQueueNavigation: 'PASS', visibleFocus: 'PASS', editorLabel: 'PASS', pageActionsNamed: 'PASS', statusAnnouncements: 'PASS', contrastNormalTextMinimum: '4.5:1', horizontalOverflow: 'NONE' },
@@ -437,4 +465,124 @@ test('OCR original PDF stays visible while paging and keeps OCR text synchronize
   } finally {
     await context.close();
   }
+});
+
+async function mockReviewer(page) {
+  await page.addInitScript((user) => {
+    localStorage.setItem('jurisprudencia_token', 'synthetic-ocr-review-token');
+    localStorage.setItem('jurisprudencia_user', JSON.stringify(user));
+  }, QA_USER);
+  await page.route('**/api/auth/me', (route) => route.fulfill({ json: QA_USER }));
+}
+
+test('OCR keeps the latest queue, wraps filenames and retries an interrupted original @ocr-review @visor-regression', async ({ page }) => {
+  await mockReviewer(page);
+  await page.setViewportSize({ width: 360, height: 800 });
+  const review = makeReview();
+  const filters = [];
+  let pdfRequests = 0;
+  let release;
+  const delayed = new Promise((resolve) => { release = resolve; });
+  await page.route('**/api/ocr-human-review/**', async (route) => {
+    const url = new URL(route.request().url());
+    if (url.pathname.endsWith('/queue')) {
+      const filter = url.searchParams.get('filter');
+      filters.push(filter);
+      if (filter === 'unassigned') await delayed;
+      return route.fulfill({ json: {
+        page: 1, pageSize: 25, total: 1, pageCount: 1,
+        counts: { total: 1, unreviewed: 1, mine: 1, ready: 0 },
+        results: [{
+          documentId: review.document.id, title: 'Resultado ' + filter, fileId: review.file.id,
+          filename: 'Anexo'.repeat(35) + '.pdf', fileSha256: review.file.sha256,
+          pageCount: 2, reviewId: review.id, status: 'IN_REVIEW', hasApprovedVersion: false,
+          approvedPages: 0, ocrRun: { status: 'COMPLETE', generatedPageCount: 2, pageCount: 2 },
+        }],
+      } });
+    }
+    if (url.pathname.endsWith('/open') || url.pathname.endsWith('/assign')) return route.fulfill({ json: review });
+    if (url.pathname.endsWith('/file')) {
+      if (++pdfRequests === 1) return route.abort('connectionfailed');
+      if (pdfRequests === 2) return route.fulfill({ contentType: 'application/pdf', body: 'Invalid PDF' });
+      return route.fulfill({ contentType: 'application/pdf', body: pdfBuffer });
+    }
+    return route.fulfill({ status: 404, json: { message: 'Unexpected request.' } });
+  });
+
+  await page.goto('/admin/jurisprudencia/ocr');
+  const filter = page.getByLabel('Filtrar cola');
+  const item = page.getByRole('button', { name: /Resultado mine/ });
+  await expect(page.getByRole('button', { name: /Resultado all/ })).toBeVisible();
+  const previous = page.waitForResponse((r) => new URL(r.url()).searchParams.get('filter') === 'unassigned');
+  try {
+    await filter.selectOption('unassigned');
+    await expect.poll(() => filters.includes('unassigned')).toBe(true);
+    await filter.selectOption('mine');
+    await expect(item).toBeVisible();
+  } finally {
+    release();
+  }
+  await (await previous).finished();
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+  await expect(item).toContainText('2/2 páginas');
+  expect(filters).toEqual(['all', 'unassigned', 'mine']);
+  const box = await item.boundingBox();
+  expect(box.x + box.width).toBeLessThanOrEqual(360);
+  await item.click();
+  await expect(page.getByRole('alert').filter({ hasText: 'No se pudo cargar el PDF original' })).toBeVisible();
+  const editor = page.getByLabel('Texto corregido');
+  await editor.fill('Borrador durante la interrupción.');
+  await page.getByRole('button', { name: 'Reintentar PDF' }).click();
+  await expect(page.getByRole('alert').filter({ hasText: 'No se pudo mostrar el PDF' })).toBeVisible();
+  await page.getByRole('button', { name: 'Reintentar PDF' }).click();
+  await expect(page.getByTestId('pdf-viewer-ready')).toBeVisible({ timeout: 30_000 });
+  await expect(editor).toHaveValue('Borrador durante la interrupción.');
+  expect(pdfRequests).toBe(3);
+});
+
+test('Corpus fits a whole PDF page and keeps the OCR notice outside the scroll area @ocr-review @visor-regression', async ({ page }) => {
+  await mockReviewer(page);
+  await page.setViewportSize({ width: 1366, height: 768 });
+  const { document, file } = makeReview();
+  const pdf = makeSevenPagePdfBuffer();
+  const root = '/api/corpus/documents/' + document.id;
+  await page.route('**' + root + '**', (route) => {
+    const url = new URL(route.request().url());
+    if (url.pathname.endsWith('/file')) return route.fulfill({ contentType: 'application/pdf', body: pdf });
+    if (url.pathname.endsWith('/structure')) return route.fulfill({ json: { data: { status: 'READY', sections: [] } } });
+    if (url.pathname.endsWith('/matches')) return route.fulfill({ json: {
+      total: 1, returned: 1, truncated: false,
+      matches: [{ page: 2, ordinal: 1, textKind: 'OCR', start: 0, end: 3, term: 'OCR', context: 'OCR VIEWER PAGE 2' }],
+    } });
+    const pageNumber = Number(url.searchParams.get('pageNumber') || 1);
+    return route.fulfill({ json: {
+      ...document, file: { ...file, pageCount: 7 }, curationAvailable: false,
+      selectedPage: { pageNumber, text: 'OCR VIEWER PAGE ' + pageNumber, textKind: 'OCR' },
+    } });
+  });
+  await page.goto('/corpus/' + document.id);
+  const ready = page.getByTestId('pdf-viewer-ready');
+  const viewer = page.getByRole('region', { name: 'Visor PDF' });
+  const zoom = page.getByRole('combobox', { name: 'Zoom', exact: true });
+  const canvas = viewer.locator('.react-pdf__Page canvas');
+  await expect(ready).toHaveText('Documento cargado · página 1', { timeout: 30_000 });
+  await expect(zoom).toBeEnabled();
+  const width = (await canvas.boundingBox()).width;
+  await zoom.selectOption('page');
+  await expect.poll(async () => (await canvas.boundingBox())?.width).toBeLessThan(width);
+  const search = page.getByLabel('Buscar en este documento');
+  await search.fill('OCR');
+  await search.press('Enter');
+  await expect(ready).toHaveText('Documento cargado · página 2');
+  await expect(viewer.getByText(/No se dibujan resaltados visuales de OCR/u)).toBeVisible();
+  await expect(page.getByText('1 coincidencia', { exact: true })).toBeVisible();
+  await expect.poll(async () => {
+    const frame = await viewer.boundingBox();
+    const paper = await canvas.boundingBox();
+    return Boolean(paper && paper.y >= frame.y && paper.y + paper.height <= frame.y + frame.height + 1);
+  }).toBe(true);
+  await zoom.selectOption('2');
+  await expect.poll(async () => (await canvas.boundingBox())?.width).toBeGreaterThan(width);
+  await zoom.selectOption('1');
+  await expect.poll(async () => (await canvas.boundingBox())?.width).toBe(width);
 });

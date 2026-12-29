@@ -326,7 +326,7 @@ export default function AdminUsersPage() {
 
       <Card>
         <div className={styles.sectionHeader}>
-          <div><h2>Cuentas</h2><p>{filteredUsers.length.toLocaleString('es-AR')} resultado(s)</p></div>
+          <div><h2>Cuentas</h2><p>{filteredUsers.length.toLocaleString('es-AR')} {filteredUsers.length === 1 ? 'resultado' : 'resultados'}</p></div>
           <Button variant="secondary" onClick={() => void loadData()}>Actualizar</Button>
         </div>
         <div className={styles.filters}>

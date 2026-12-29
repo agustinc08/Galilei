@@ -1,7 +1,8 @@
 "use client";
 
 import { formatDate as formatJudicialDate } from "@/lib/utils";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useAuth } from "@/hooks/use-auth";
 import { ProtectedContent } from "@/components/layout/ProtectedContent";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
@@ -89,6 +90,9 @@ export default function InstitutionalIngestionPage() {
 }
 
 function InstitutionalIngestionWorkspace() {
+  const { user } = useAuth();
+  const canEdit = ["ADMIN", "OPERADOR", "JURISPRUDENCIA"].includes(user?.rol.nombre ?? "");
+  const queueRequest = useRef(0);
   const [queue, setQueue] = useState<QueueResponse | null>(null);
   const [detail, setDetail] = useState<Detail | null>(null);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
@@ -102,21 +106,24 @@ function InstitutionalIngestionWorkspace() {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
 
-  const loadQueue = useCallback(async (nextPage = page) => {
+  const loadQueue = useCallback(async (nextPage: number) => {
+    const request = ++queueRequest.current;
     setLoading(true);
     try {
       const result = await api.get<QueueResponse>("/corpus/institutional-ingestions", {
         query: { page: nextPage, pageSize: 25, status: filter || undefined, q: search.trim() || undefined },
       });
+      if (request !== queueRequest.current) return;
       setQueue(result);
       setPage(nextPage);
       setError("");
     } catch (loadError) {
+      if (request !== queueRequest.current) return;
       setError(loadError instanceof Error ? loadError.message : "No se pudo cargar la cola.");
     } finally {
-      setLoading(false);
+      if (request === queueRequest.current) setLoading(false);
     }
-  }, [filter, page, search]);
+  }, [filter, search]);
 
   const openDetail = useCallback(async (id: string) => {
     setError("");
@@ -136,10 +143,10 @@ function InstitutionalIngestionWorkspace() {
     return () => window.clearTimeout(timer);
   }, [loadQueue]);
 
-  const canUpload = useMemo(() => Boolean(selectedFile) && !busy, [busy, selectedFile]);
+  const canUpload = canEdit && Boolean(selectedFile) && !busy;
 
   const upload = async () => {
-    if (!selectedFile) return;
+    if (!canUpload || !selectedFile) return;
     setBusy(true);
     setError("");
     setNotice("");
@@ -158,15 +165,15 @@ function InstitutionalIngestionWorkspace() {
       setNotice(result.data.duplicateDetected ? "El PDF ya existe en Galilei; no se guardó una segunda copia." : "PDF recibido y validado. Completá los datos del fallo para continuar.");
       await loadQueue(1);
     } catch (uploadError) {
-      setError(uploadError instanceof Error ? uploadError.message : "No se pudo recibir el PDF.");
       await loadQueue(1);
+      setError(uploadError instanceof Error ? uploadError.message : "No se pudo recibir el PDF.");
     } finally {
       setBusy(false);
     }
   };
 
   const runAction = async (action: "metadata" | "link" | "draft" | "cancel" | "retry") => {
-    if (!detail) return;
+    if (!canEdit || !detail || busy) return;
     setBusy(true);
     setError("");
     setNotice("");
@@ -190,18 +197,20 @@ function InstitutionalIngestionWorkspace() {
     }
   };
 
-  const editableMetadata = detail && ["METADATA_PENDING", "OCR_REQUIRED", "DUPLICATE_EXACT"].includes(detail.status);
-  const canChooseExisting = detail && ["MATCH_CANDIDATE", "REVIEW_REQUIRED"].includes(detail.status) && detail.candidates.length > 0;
+  const editableMetadata = canEdit && detail && ["METADATA_PENDING", "OCR_REQUIRED", "DUPLICATE_EXACT"].includes(detail.status);
+  const hasMatches = detail && ["MATCH_CANDIDATE", "REVIEW_REQUIRED"].includes(detail.status) && detail.candidates.length > 0;
 
   return (
-    <main className={styles.page}>
-      <PageHeader title="Ingreso de jurisprudencia" description="Recibí un PDF institucional, revisá sus datos y decidí si corresponde a un fallo existente o a un nuevo borrador." />
+    <div className={styles.page}>
+      <PageHeader title="Ingreso de jurisprudencia" description={canEdit
+        ? "Recibí un PDF institucional, revisá sus datos y decidí si corresponde a un fallo existente o a un nuevo borrador."
+        : "Tu perfil es de solo lectura. Podés consultar los ingresos, sus coincidencias y el historial."} />
       {error ? <StatusMessage variant="error" title="No se pudo completar la acción" message={error} /> : null}
       {notice ? <StatusMessage variant="success" title="Ingreso actualizado" message={notice} /> : null}
 
       <div className={styles.columns}>
-        <section className={styles.leftColumn} aria-label="Carga y cola de ingresos">
-          <Card>
+        <section className={styles.leftColumn} aria-label={canEdit ? "Carga y cola de ingresos" : "Cola de ingresos"}>
+          {canEdit ? <Card>
             <h2>Cargar un PDF</h2>
             <p className={styles.help}>Un archivo por vez. PDF de hasta 100 MB. La carga queda interna y no publica el fallo.</p>
             <label className={styles.fileLabel} htmlFor="institutional-pdf">
@@ -230,7 +239,7 @@ function InstitutionalIngestionWorkspace() {
             >
               {busy ? "Procesando…" : "Recibir PDF"}
             </Button>
-          </Card>
+          </Card> : null}
 
           <Card>
             <div className={styles.queueHeading}>
@@ -277,10 +286,12 @@ function InstitutionalIngestionWorkspace() {
               <dl className={styles.fileFacts}>
                 <div><dt>Tamaño</dt><dd>{formatBytes(detail.sizeBytes)}</dd></div>
                 <div><dt>SHA-256</dt><dd className={styles.hash}>{detail.sha256}</dd></div>
-                <div><dt>Extracción</dt><dd>{detail.extractionStatus ?? "Pendiente"}{detail.file?.pageCount ? ` · ${detail.file.pageCount} páginas` : ""}</dd></div>
-                <div><dt>Visibilidad</dt><dd>{detail.document?.visibility ?? "Interna"}</dd></div>
+                <div><dt>Extracción</dt><dd>{detail.extractionStatus === "OCR_REQUIRED" ? "Requiere OCR" : detail.extractionStatus ?? "Pendiente"}{detail.file?.pageCount ? ` · ${detail.file.pageCount} páginas` : ""}</dd></div>
+                <div><dt>Visibilidad</dt><dd>{detail.document?.visibility === "INTERNAL" ? "Interna" : detail.document?.visibility ?? "Interna"}</dd></div>
               </dl>
-              {detail.status === "OCR_REQUIRED" || detail.extractionStatus === "OCR_REQUIRED" ? <StatusMessage variant="info" title="Requiere OCR" message="El PDF queda preservado, pero no se inventó texto. Podés confirmar los metadatos mientras se revisa la extracción." /> : null}
+              {detail.status === "OCR_REQUIRED" || detail.extractionStatus === "OCR_REQUIRED" ? <StatusMessage variant="info" title="Requiere OCR" message={editableMetadata
+                ? "Se conservó el PDF. Podés confirmar los metadatos mientras se revisa la extracción."
+                : "Se conservó el PDF. La extracción de texto requiere revisión."} /> : null}
               {detail.failureMessageSafe ? <StatusMessage variant={detail.status === "REVIEW_REQUIRED" ? "info" : "error"} title={detail.failureCode ?? "Revisión necesaria"} message={detail.failureMessageSafe} /> : null}
               {detail.duplicateDetected ? <StatusMessage variant="info" title="Archivo ya existente" message="Se reutiliza la identidad SHA-256. No se creó una segunda copia física." /> : null}
               {detail.duplicateCandidates.length ? <div className={styles.duplicateList}><h3>Archivo ya registrado</h3>{detail.duplicateCandidates.map((duplicate) => <div key={duplicate.id}><strong>{duplicate.title}</strong><span>Corpus {duplicate.id} · {duplicate.status}</span>{duplicate.linkedSentencias.map((sentence) => <span key={sentence.id}>Vinculado a: {sentence.expediente || sentence.caratula || `Sentencia ${sentence.id}`} · {sentence.sala || "Sala sin dato"}</span>)}</div>)}</div> : null}
@@ -302,18 +313,39 @@ function InstitutionalIngestionWorkspace() {
                 <Button type="submit" disabled={busy}>{busy ? "Guardando…" : "Confirmar datos y buscar coincidencias"}</Button>
               </form> : null}
 
-              {canChooseExisting ? <div className={styles.decision}>
-                <h3>Coincidencias existentes</h3>
-                <p className={styles.help}>{detail.matchClassification === "EXACT_UNIQUE" ? "Hay una coincidencia exacta. Confirmá manualmente el vínculo." : "Hay coincidencias parciales o múltiples. No se eligió ninguna automáticamente."}</p>
-                {detail.candidates.map((candidate) => <label className={styles.candidate} key={candidate.id} aria-label={`Elegir ${candidate.caratula || `Sentencia ${candidate.id}`}`}>
-                  <input type="radio" name="sentencia" value={candidate.id} checked={selectedSentenciaId === String(candidate.id)} onChange={() => setSelectedSentenciaId(String(candidate.id))} />
-                  <span><strong>{candidate.caratula || `Sentencia ${candidate.id}`}</strong><small>{[candidate.expediente, candidate.numeroSentencia, candidate.sala, candidate.fecha ? formatJudicialDate(candidate.fecha) : null, candidate.estadoCarga].filter(Boolean).join(" · ")}</small></span>
-                </label>)}
-                <p className={styles.confirmSummary}><strong>Acción:</strong> Vincular el PDF a {selectedSentenciaId ? `la sentencia ${selectedSentenciaId}` : "la sentencia seleccionada"}. El estado de publicación se conserva.</p>
-                <Button disabled={busy || !selectedSentenciaId} onClick={() => void runAction("link")}>{busy ? "Vinculando…" : "Confirmar vínculo"}</Button>
+              {!canEdit && detail.confirmedMetadata ? <div className={styles.decision}>
+                <h3>Datos confirmados del fallo</h3>
+                <dl className={styles.fileFacts}>
+                  <div><dt>Expediente</dt><dd>{detail.confirmedMetadata.expediente}</dd></div>
+                  <div><dt>Sala</dt><dd>{detail.confirmedMetadata.sala}</dd></div>
+                  <div><dt>Fecha del fallo</dt><dd>{formatJudicialDate(detail.confirmedMetadata.fecha)}</dd></div>
+                  <div><dt>Carátula</dt><dd>{detail.confirmedMetadata.caratula}</dd></div>
+                  {detail.confirmedMetadata.numeroSentencia ? <div><dt>Número de sentencia</dt><dd>{detail.confirmedMetadata.numeroSentencia}</dd></div> : null}
+                  {detail.confirmedMetadata.tipoFallo ? <div><dt>Tipo de fallo</dt><dd>{detail.confirmedMetadata.tipoFallo}</dd></div> : null}
+                  {detail.confirmedMetadata.tribunalOrigen ? <div><dt>Tribunal</dt><dd>{detail.confirmedMetadata.tribunalOrigen}</dd></div> : null}
+                  {detail.confirmedMetadata.magistrados ? <div><dt>Firmantes</dt><dd>{detail.confirmedMetadata.magistrados}</dd></div> : null}
+                  {detail.confirmedMetadata.observacionesInternas ? <div><dt>Observaciones internas</dt><dd>{detail.confirmedMetadata.observacionesInternas}</dd></div> : null}
+                </dl>
               </div> : null}
 
-              {detail.status === "READY_TO_CREATE_DRAFT" ? <div className={styles.decision}>
+              {hasMatches ? <div className={styles.decision}>
+                <h3>Coincidencias existentes</h3>
+                <p className={styles.help}>{detail.matchClassification === "EXACT_UNIQUE" ? "Hay una coincidencia exacta pendiente de confirmación." : "Hay coincidencias parciales o múltiples. No se eligió ninguna automáticamente."}</p>
+                {detail.candidates.map((candidate) => {
+                  const title = candidate.caratula || `Sentencia ${candidate.id}`;
+                  const summary = <span><strong>{title}</strong><small>{[candidate.expediente, candidate.numeroSentencia, candidate.sala, candidate.fecha ? formatJudicialDate(candidate.fecha) : null, candidate.estadoCarga].filter(Boolean).join(" · ")}</small></span>;
+                  return canEdit ? <label className={styles.candidate} key={candidate.id} aria-label={`Elegir ${title}`}>
+                    <input type="radio" name="sentencia" value={candidate.id} checked={selectedSentenciaId === String(candidate.id)} onChange={() => setSelectedSentenciaId(String(candidate.id))} />
+                    {summary}
+                  </label> : <div key={candidate.id} className={styles.confirmSummary}>{summary}</div>;
+                })}
+                {canEdit ? <>
+                  <p className={styles.confirmSummary}><strong>Acción:</strong> Vincular el PDF a {selectedSentenciaId ? `la sentencia ${selectedSentenciaId}` : "la sentencia seleccionada"}. El estado de publicación se conserva.</p>
+                  <Button disabled={busy || !selectedSentenciaId} onClick={() => void runAction("link")}>{busy ? "Vinculando…" : "Confirmar vínculo"}</Button>
+                </> : null}
+              </div> : null}
+
+              {canEdit && detail.status === "READY_TO_CREATE_DRAFT" ? <div className={styles.decision}>
                 <h3>Sin coincidencias</h3>
                 <p>No se encontraron coincidencias deterministas. Revisá el resumen y confirmá si querés crear una sentencia en borrador.</p>
                 <div className={styles.confirmSummary}><strong>{detail.confirmedMetadata?.caratula}</strong><span>{[detail.confirmedMetadata?.expediente, detail.confirmedMetadata?.sala, detail.confirmedMetadata?.fecha].filter(Boolean).join(" · ")}</span><span>Acción: crear borrador interno. No se publica.</span></div>
@@ -323,7 +355,7 @@ function InstitutionalIngestionWorkspace() {
               {detail.linkedSentencia ? <StatusMessage variant="success" title={detail.status === "DRAFT_CREATED" ? "Borrador creado" : "Sentencia vinculada"} message={`${detail.linkedSentencia.expediente || detail.linkedSentencia.caratula || `Sentencia ${detail.linkedSentencia.id}`} · ${detail.linkedSentencia.publicado ? "Publicado previamente" : "Sin publicar"}`} /> : null}
 
               {detail.document?.id ? <p className={styles.documentLink}>Documento Corpus: <code>{detail.document.id}</code></p> : null}
-              {detail.status !== "LINKED" && detail.status !== "DRAFT_CREATED" && detail.status !== "CANCELLED" ? <div className={styles.actions}>
+              {canEdit && detail.status !== "LINKED" && detail.status !== "DRAFT_CREATED" && detail.status !== "CANCELLED" ? <div className={styles.actions}>
                 {detail.documentId && ["REVIEW_REQUIRED", "OCR_REQUIRED"].includes(detail.status) ? <Button variant="secondary" disabled={busy} onClick={() => void runAction("retry")}>Reintentar extracción</Button> : null}
                 <Button variant="ghost" disabled={busy} onClick={() => void runAction("cancel")}>Cancelar ingreso</Button>
               </div> : null}
@@ -336,7 +368,7 @@ function InstitutionalIngestionWorkspace() {
           )}
         </section>
       </div>
-    </main>
+    </div>
   );
 }
 

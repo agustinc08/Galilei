@@ -1,17 +1,25 @@
-.page { display: grid; gap: 1rem; }
+.page { display: grid; gap: 1rem; min-width: 0; overflow-wrap: anywhere; }
 .tabs, .actions { display: flex; align-items: center; flex-wrap: wrap; gap: .55rem; }
-.tabs button, .actions button { min-height: 2.35rem; border: 1px solid #94a3b8; border-radius: .35rem; padding: .45rem .7rem; background: white; color: #172b45; cursor: pointer; }
+.page button { min-height: 44px; border: 1px solid #94a3b8; border-radius: .35rem; padding: .45rem .7rem; background: white; color: #172b45; cursor: pointer; }
+.page button:hover:where(:not(:disabled)) { border-color: #173b68; }
+.row a:hover { color: #0f578f; }
+.page button:focus-visible, .row a:focus-visible { outline: 3px solid #1769aa; outline-offset: 2px; }
 .tabs button[aria-pressed="true"], .actions button:first-of-type { background: #173b68; color: white; border-color: #173b68; }
+.page button:disabled { cursor: not-allowed; color: #475569; background: #e9eef4; border-color: #cbd5e1; }
 .actions { justify-content: space-between; margin-bottom: .8rem; }
-.list { display: grid; gap: .5rem; }
+.decision { display: grid; gap: .5rem; max-width: 23rem; min-width: 0; }
+.decision .actions { margin: 0; justify-content: flex-start; }
+.list { display: grid; gap: .5rem; min-width: 0; }
 .row { display: flex; align-items: flex-start; justify-content: space-between; gap: .8rem; padding: .8rem 0; border-top: 1px solid #e2e8f0; }
-.row > span { display: grid; gap: .28rem; }
+.row > span { display: grid; gap: .4rem; min-width: 0; flex: 1; }
+.row > span button { justify-self: start; }
 .row small { color: #475569; }
-.row a { color: #173b68; }
+.row a { color: #173b68; text-decoration: underline; text-underline-offset: .16em; }
 .row input { margin: .25rem .45rem 0 0; }
 .evidence { max-width: 48rem; overflow-wrap: anywhere; }
-.error { color: #991b1b; }
+.error { display: flex; gap: .7rem; align-items: center; flex-wrap: wrap; background: #fff6f5; color: #991b1b; border: 1px solid #ffc6bf; border-radius: .5rem; padding: .75rem; }
 .note { color: #475569; }
-.pager { display: flex; justify-content: center; align-items: center; gap: .75rem; }
-.pager button { min-height: 2.25rem; border: 1px solid #94a3b8; border-radius: .35rem; padding: .4rem .65rem; background: white; cursor: pointer; }
+.pager { display: flex; justify-content: center; align-items: center; gap: .75rem; flex-wrap: wrap; }
+.pager span { text-align: center; }
+@media (max-width: 520px) { .pager span { order: -1; flex-basis: 100%; } }
 @media (max-width: 600px) { .row { flex-direction: column; } }

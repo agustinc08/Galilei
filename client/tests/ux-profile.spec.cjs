@@ -61,6 +61,11 @@ test('el perfil resume identidad y permisos sin habilitar cambios administrativo
   await page.getByLabel('Repetir nueva contraseña', { exact: true }).fill('synthetic-new-password-2026');
   await page.getByRole('button', { name: 'Cambiar contraseña' }).click();
   await expect(page.getByText('Contraseña actualizada correctamente.')).toBeVisible();
+  await expect(page).toHaveURL(/\/login$/u);
+  await expect(page.getByRole('status')).toContainText('Iniciá sesión con tu nueva contraseña');
+  await expect(page.getByRole('heading', { name: 'Mi perfil' })).toHaveCount(0);
+  await expect(page.getByLabel('Contraseña', { exact: true })).toHaveValue('');
+  await page.screenshot({ path: test.info().outputPath('actualizacion.png'), animations: 'disabled' });
   expect(passwordChangePayload).toEqual({
     currentPassword: 'synthetic-current-password',
     newPassword: 'synthetic-new-password-2026',

@@ -79,14 +79,23 @@ test('navegación de colección, copy y confirmación accesible de borrado @coll
     { width: 1920, height: 1080 },
   ]) {
     await page.setViewportSize(viewport);
+    await page.evaluate(async () => {
+      await document.fonts.ready;
+      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    });
     const dimensions = await page.evaluate(() => ({
       width: document.documentElement.clientWidth,
       scrollWidth: document.documentElement.scrollWidth,
+      input: document.querySelector('#collection-name')?.getBoundingClientRect().width,
+      item: document.querySelector('article')?.getBoundingClientRect().width,
       link: document.querySelector('a[class*="collectionBackLink"]')?.getBoundingClientRect().toJSON(),
     }));
     expect(dimensions.scrollWidth).toBeLessThanOrEqual(dimensions.width);
     expect(dimensions.link?.x).toBeGreaterThanOrEqual(0);
     expect(dimensions.link?.y).toBeLessThan(220);
+    expect(dimensions.link?.height).toBeGreaterThanOrEqual(24);
+    expect(dimensions.input).toBeGreaterThan(220);
+    expect(dimensions.item).toBeGreaterThan(viewport.width / 2);
   }
 
   await backLink.click();

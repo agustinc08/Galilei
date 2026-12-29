@@ -8,6 +8,7 @@ import { ApiError, api } from '@/lib/api';
 import { useAuth } from '@/hooks/use-auth';
 import { downloadBlob } from '@/lib/utils';
 import { clampPdfPage, parsePdfPageParam } from '@/lib/pdf-page';
+import { corpusDocumentStatusLabel } from '@/lib/corpus-document-status';
 import { formatPdfPassageCitation } from '@/lib/pdf-text-search';
 import { htmlToPlainText } from '@/lib/html-to-plain-text';
 import { Card } from '@/components/ui/Card';
@@ -103,9 +104,11 @@ export default function CorpusDocumentPage() {
   const [selectionNote, setSelectionNote] = useState('');
   const [curationBusy, setCurationBusy] = useState(false);
   const [pageCount, setPageCount] = useState(0);
+  const [zoom, setZoom] = useState<number | 'page'>(1);
   const [copyStatus, setCopyStatus] = useState('');
   const [sourcePageState, setSourcePageState] = useState<{ key: string; text: string } | null>(null);
   const searchRequest = useRef(0);
+  const pdfPanel = useRef<HTMLElement>(null);
   const sourcePageKey = `${params.id}:${page}`;
   const sourcePageText = sourcePageState?.key === sourcePageKey ? sourcePageState.text : null;
   const currentDocumentLoad = documentLoad?.documentId === params.id ? documentLoad : null;
@@ -246,14 +249,20 @@ export default function CorpusDocumentPage() {
   useEffect(() => {
     if (!matches?.matches.length) return;
     const timer = window.setTimeout(() => {
-      window.document.querySelector('.bjc-pdf-match-current')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      window.document.querySelector('.bjc-pdf-match-current')?.scrollIntoView({ behavior: reduceMotion ? 'instant' : 'smooth', block: 'center' });
     }, 100);
     return () => window.clearTimeout(timer);
   }, [activeMatch, page, matches]);
 
   const download = async () => {
-    const blob = await api.download(`/corpus/documents/${params.id}/file`, { query: { download: true } });
-    downloadBlob(blob, document?.file?.filename ?? 'documento.pdf');
+    try {
+      const blob = await api.download(`/corpus/documents/${params.id}/file`, { query: { download: true } });
+      downloadBlob(blob, document?.file?.filename ?? 'documento.pdf');
+      setError('');
+    } catch {
+      setError('No se pudo descargar el PDF. Verificá la conexión y el acceso al documento.');
+    }
   };
 
   const copyFragmentCitation = async () => {
@@ -283,10 +292,22 @@ export default function CorpusDocumentPage() {
       <PageHeader title={document?.title ?? 'Documento'} description={document?.extraction?.status === 'OCR_HUMAN_APPROVED' ? 'El texto OCR revisado ayuda a encontrar pasajes; el PDF original permanece disponible para verificación.' : 'Documento con procedencia y acceso controlado.'} />
       {error ? <p className={styles.error} role="alert">{error}</p> : null}
       <div className={styles.toolbar}>
-        <button type="button" onClick={() => setPage((value) => Math.max(1, value - 1))}>Página anterior</button>
+        <button type="button" disabled={!pageCount || page <= 1} onClick={() => setPage((value) => Math.max(1, value - 1))}>Página anterior</button>
         <label>Página <input type="number" min={1} step={1} max={pageCount || document?.file?.pageCount || undefined} value={page} onChange={(event) => setPage(parsePdfPageParam(event.target.value))} /></label>
         <span>{pageCount ? `de ${pageCount}` : ''}</span>
-        <button type="button" onClick={() => setPage((value) => Math.min(pageCount || value + 1, value + 1))}>Página siguiente</button>
+        <button type="button" disabled={!pageCount || page >= pageCount} onClick={() => setPage((value) => Math.min(pageCount, value + 1))}>Página siguiente</button>
+        <label>Zoom
+          <select disabled={!pageCount} value={zoom} onChange={({ target }) => {
+            setZoom(target.value === 'page' ? 'page' : Number(target.value));
+            if (target.value === 'page') pdfPanel.current?.scrollIntoView({ block: 'nearest', behavior: 'instant' });
+          }}>
+            <option value="1">Ajustar al ancho</option>
+            <option value="page">Ajustar a la página</option>
+            <option value="1.25">125 % del ancho</option>
+            <option value="1.5">150 % del ancho</option>
+            <option value="2">200 % del ancho</option>
+          </select>
+        </label>
         <form onSubmit={(event) => { event.preventDefault(); void searchInside(); }}>
           <input aria-label="Buscar en este documento" placeholder="Buscar en este documento" value={query} onChange={(event) => {
             const next = event.target.value;
@@ -299,29 +320,29 @@ export default function CorpusDocumentPage() {
           }} />
           <button type="submit">Buscar</button>
         </form>
-        <button type="button" onClick={() => void download()}>Descargar PDF</button>
+        <button type="button" disabled={!document} onClick={() => void download()}>Descargar PDF</button>
       </div>
       <div className={styles.layout}>
-        <section className={styles.pdfPanel} aria-label="Visor PDF">
+        <section ref={pdfPanel} className={styles.pdfPanel} aria-label="Visor PDF">
           {matches?.matches[activeMatch]?.textKind === 'OCR' && (
-            <p role="status">Texto OCR reconocido para esta página. La navegación y el contexto están disponibles; no se dibujan resaltados visuales de OCR.</p>
+            <p className={styles.ocrNotice} role="status">Texto OCR reconocido para esta página. La navegación y el contexto están disponibles. No se dibujan resaltados visuales de OCR.</p>
           )}
           {pdfUrl ? <Suspense fallback={<Card><p role="status" aria-label="Preparando visor PDF">Preparando visor PDF…</p></Card>}>
-            <CorpusPdfViewer file={pdfUrl} page={page} sourceText={sourcePageText} matches={matches?.matches ?? []} activeMatch={activeMatch} onLoadSuccess={handlePdfLoadSuccess} structurePath={`/corpus/documents/${params.id}/structure`} onGoToPage={setPage} />
+            <CorpusPdfViewer file={pdfUrl} page={page} zoom={zoom} sourceText={sourcePageText} matches={matches?.matches ?? []} activeMatch={activeMatch} onLoadSuccess={handlePdfLoadSuccess} structurePath={`/corpus/documents/${params.id}/structure`} onGoToPage={setPage} />
           </Suspense> : documentLoading ? <Card><p role="status">Cargando PDF…</p></Card> : <Card><p role="status">{documentUnavailable ? 'Documento no disponible.' : 'No se pudo abrir el PDF.'}</p></Card>}
         </section>
-        <aside className={styles.sidePanel}>
+        <aside className={styles.sidePanel} aria-label="Coincidencias y detalles del documento">
           <Card>
             <h2>Coincidencias</h2>
             {matches ? <>
-              <p>{matches.truncated ? `Mostrando las primeras ${matches.returned} coincidencias; total exacto desconocido` : `${matches.total} coincidencias`}</p>
+              <p>{matches.truncated ? `Mostrando las primeras ${matches.returned} coincidencias. Total exacto desconocido.` : `${matches.total} ${matches.total === 1 ? 'coincidencia' : 'coincidencias'}`}</p>
               <div className={styles.matchNav}>
                 <button type="button" disabled={!matches.total} onClick={() => navigateMatch(-1)}>← Anterior</button>
                 <span>{matches.total ? `${activeMatch + 1} de ${matches.total}` : '0 de 0'}</span>
                 <button type="button" disabled={!matches.total} onClick={() => navigateMatch(1)}>Siguiente →</button>
               </div>
               {matches.matches[activeMatch]?.textKind === 'OCR' ? <p role="status">Fragmento basado en OCR revisado; consultá el PDF original en la página física indicada.</p> : null}
-              {matches.matches[activeMatch] ? <button type="button" onClick={() => void copyFragmentCitation()}>Copiar fragmento + cita</button> : null}
+              {matches.matches[activeMatch] ? <button type="button" className={styles.copyMatch} onClick={() => void copyFragmentCitation()}>Copiar fragmento + cita</button> : null}
               {copyStatus ? <p role="status" aria-live="polite">{copyStatus}</p> : null}
               <ol className={styles.matches}>{matches.matches.map((match) => <li key={`${match.ordinal}-${match.page}`}>
                 <button type="button" onClick={() => { setActiveMatch(match.ordinal - 1); setPage(match.page); }}>Coincidencia {match.ordinal} — página {match.page}</button>
@@ -337,7 +358,7 @@ export default function CorpusDocumentPage() {
               <dt>Sala</dt><dd>{document?.chamber ?? 'Sin dato'}</dd>
               <dt>Instancia</dt><dd>{document?.instance ?? 'Sin dato'}</dd>
               <dt>Fecha</dt><dd>{document?.decisionDate ? new Date(document.decisionDate).toLocaleDateString('es-AR', { timeZone: 'UTC' }) : 'Sin dato'}</dd>
-              <dt>Estado</dt><dd>{document?.status ?? '—'}</dd>
+              <dt>Estado</dt><dd>{document?.status ? corpusDocumentStatusLabel(document.status) : '—'}</dd>
               <dt>Fuente</dt><dd>{document?.source?.code ?? '—'}</dd>
               <dt>SHA-256</dt><dd className={styles.hash}>{document?.source?.checksum ?? '—'}</dd>
             </dl>

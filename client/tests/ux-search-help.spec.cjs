@@ -11,6 +11,17 @@ test('la ayuda de Search muestra todos los consejos y se adapta al viewport @sea
     { width: 1920, height: 1080 },
   ];
   await page.setViewportSize(viewports[0]);
+  const anonymous = new URL('/api/auth/me', test.info().project.use.baseURL).href;
+  const challenges = [];
+  const consoleErrors = [];
+  page.on('response', (response) => {
+    if (response.status() === 401) {
+      challenges.push([response.request().method(), response.url()]);
+    }
+  });
+  page.on('console', (message) => {
+    if (message.type() === 'error') consoleErrors.push([message.location().url, message.text()]);
+  });
   await page.goto('/consulta');
   await expect(page.getByRole('heading', { name: 'Jurisprudencia' })).toBeVisible();
 
@@ -84,7 +95,15 @@ test('la ayuda de Search muestra todos los consejos y se adapta al viewport @sea
   await page.getByRole('button', { name: 'Buscar', exact: true }).click();
   await expect(page.getByText('4 resultados', { exact: true })).toBeVisible();
   expect(page.__uxQaDiagnostics.pageErrors).toEqual([]);
-  expect(page.__uxQaDiagnostics.console.filter((message) => message.type === 'error')).toEqual([]);
+  // Chromium and WebKit can log the synthetic anonymous challenge as a resource error.
+  expect(challenges).toEqual([['GET', anonymous]]);
+  expect(consoleErrors.length).toBeLessThanOrEqual(challenges.length);
+  for (const [url, text] of consoleErrors) {
+    expect(url).toBe(anonymous);
+    expect(text).toMatch(/^Failed to load resource: the server responded with a status of 401 \(Unauthorized\)$/u);
+  }
+  expect(page.__uxQaDiagnostics.console.filter((message) => message.type === 'error').map((message) => message.classification))
+    .toEqual(consoleErrors.map(() => 'EXPECTED_ANONYMOUS_SESSION'));
   expect(page.__uxQaDiagnostics.networkErrors).toEqual([]);
   expect(page.__uxQaDiagnostics.fixtureMisses).toEqual([]);
 });

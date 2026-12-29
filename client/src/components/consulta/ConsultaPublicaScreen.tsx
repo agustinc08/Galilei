@@ -86,6 +86,7 @@ function ConsultaPublicaScreenContent() {
   const contextualReturn = safeContextualReturnTarget(searchParams.get('returnTo'));
   const router = useRouter();
   const pathname = usePathname();
+  const Content = pathname === '/busqueda' || pathname === '/jurisprudencia' ? 'div' : 'main';
   const { user } = useAuth();
   const {
     salas: catalogoSalas,
@@ -424,7 +425,7 @@ function ConsultaPublicaScreenContent() {
   };
 
   return (
-    <main className={styles.page}>
+    <Content className={styles.page}>
       <section className={styles.hero}>
         {user && contextualReturn ? (
           <Link className={styles.contextualReturnLink} href={contextualReturn.href}>
@@ -699,7 +700,7 @@ function ConsultaPublicaScreenContent() {
         onClose={() => setSaveDialogOpen(false)}
         onSave={handleSaveSearch}
       />
-    </main>
+    </Content>
   );
 }
 

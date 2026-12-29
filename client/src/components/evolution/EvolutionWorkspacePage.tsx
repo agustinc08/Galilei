@@ -91,6 +91,7 @@ function yearGroups(judgments: EvolutionJudgment[]) {
 export function EvolutionWorkspacePage() {
   const { id: routeId } = useParams<{ id?: string }>();
   const savedId = routeId ?? null;
+  const Content = savedId ? 'div' : 'main';
   const query = useSearchParams();
   const router = useRouter();
   const selection = useEvolutionSelection();
@@ -326,7 +327,7 @@ export function EvolutionWorkspacePage() {
   if (savedTimelineLoading || (savedId && authLoading)) return <LoadingSpinner label="Cargando espacio de evolución…" />;
 
   return (
-    <main className={styles.page}>
+    <Content className={styles.page}>
       <div className={styles.topActions}>
         <ButtonLink href={savedId ? '/evolucion' : '/consulta'} variant="ghost">{savedId ? 'Volver a evolución' : 'Volver a búsqueda'}</ButtonLink>
         {!savedId ? <Button variant="secondary" onClick={() => void copyPublicLink()} disabled={requestedSlugs.length < 2 || copyingLink}>{copyingLink ? 'Copiando…' : 'Copiar enlace público'}</Button> : null}
@@ -339,8 +340,8 @@ export function EvolutionWorkspacePage() {
       {savedTimelineError ? <StatusMessage variant="error" title="Espacio no disponible" message="El espacio de evolución no está disponible." /> : null}
       {resolutionError ? <div className={styles.resolveError} role="alert"><StatusMessage variant="error" title="No se pudo preparar la línea de tiempo" message="Revisá los fallos seleccionados e intentá nuevamente." /><Button variant="secondary" onClick={() => setRetryCount((value) => value + 1)}>Reintentar</Button></div> : null}
       {notice ? <StatusMessage variant="success" title="Listo" message={notice} /> : null}
-      {payload?.omittedCount ? <StatusMessage variant="info" title="Fallos omitidos" message={`${payload.omittedCount} fallo(s) no se pudieron incluir por falta de acceso o porque dejaron de estar publicados.`} /> : null}
-      {savedTimeline?.omittedCount && !payload ? <StatusMessage variant="info" title="Membresía revalidada" message={`${savedTimeline.omittedCount} referencia(s) ya no están disponibles y se omitieron sin mostrar sus datos.`} /> : null}
+      {payload?.omittedCount ? <StatusMessage variant="info" title="Fallos omitidos" message={`${payload.omittedCount} ${payload.omittedCount === 1 ? 'fallo no se pudo incluir' : 'fallos no se pudieron incluir'} por falta de acceso o porque dejaron de estar publicados.`} /> : null}
+      {savedTimeline?.omittedCount && !payload ? <StatusMessage variant="info" title="Membresía revalidada" message={`${savedTimeline.omittedCount} ${savedTimeline.omittedCount === 1 ? 'referencia ya no está disponible' : 'referencias ya no están disponibles'} y se omitieron sin mostrar sus datos.`} /> : null}
 
       {savedId && savedTimeline ? (
         <Card>
@@ -427,7 +428,7 @@ export function EvolutionWorkspacePage() {
                           </div>
                           <p className={styles.citation}>{judgment.cita}</p>
                           <p className={styles.metadata}>
-                            {[judgment.numeroSentencia ? `Sentencia ${judgment.numeroSentencia}` : null, judgment.tipoFallo, judgment.expediente ? `Expte. ${judgment.expediente}` : null, `${judgment.sumarioCount} sumarios publicados`, `${judgment.verifiedCitesCount} citas verificadas · citado ${judgment.verifiedCitedByCount} vez/veces`].filter(Boolean).join(' · ')}
+                            {[judgment.numeroSentencia ? `Sentencia ${judgment.numeroSentencia}` : null, judgment.tipoFallo, judgment.expediente ? `Expte. ${judgment.expediente}` : null, `${judgment.sumarioCount} ${judgment.sumarioCount === 1 ? 'sumario publicado' : 'sumarios publicados'}`, `${judgment.verifiedCitesCount} ${judgment.verifiedCitesCount === 1 ? 'cita verificada' : 'citas verificadas'} · citado ${judgment.verifiedCitedByCount} ${judgment.verifiedCitedByCount === 1 ? 'vez' : 'veces'}`].filter(Boolean).join(' · ')}
                           </p>
                           <div className={styles.eventActions}>
                             <ButtonLink href={`/consulta/sentencia/${encodeURIComponent(judgment.slug)}`} variant="secondary">Abrir fallo</ButtonLink>
@@ -476,6 +477,6 @@ export function EvolutionWorkspacePage() {
           </section>
         </>
       ) : null}
-    </main>
+    </Content>
   );
 }

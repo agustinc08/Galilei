@@ -114,30 +114,36 @@ export function ComparisonSelectionProvider({ children }: { children: React.Reac
   return (
     <ComparisonSelectionContext.Provider value={value}>
       {children}
-      {showResearchSelection(pathname) && items.length > 0 ? (
-        <aside className={styles.tray} aria-label="Fallos seleccionados para comparar">
-          <div className={styles.trayItems}>
-            <strong>Comparar fallos</strong>
-            <span className={styles.count}>{items.length} de 4</span>
-            {items.map((item, index) => (
-              <span className={styles.chip} key={item.slug} title={item.title}>
-                <span>{String.fromCharCode(65 + index)} · {item.title}</span>
-                <button type="button" aria-label={`Quitar ${item.title}`} onClick={() => toggle(item)}>×</button>
-              </span>
-            ))}
-          </div>
-          <div className={styles.trayActions}>
-            {message ? <span className={styles.message} role="status">{message}</span> : null}
-            <Button variant="ghost" onClick={clear}>Vaciar</Button>
-            {items.length < 2 ? (
-              <Button disabled>Comparar</Button>
-            ) : (
-              <ButtonLink href={`/comparar?ids=${items.map((item) => encodeURIComponent(item.slug)).join(',')}`}>Comparar</ButtonLink>
-            )}
-          </div>
-        </aside>
-      ) : null}
     </ComparisonSelectionContext.Provider>
+  );
+}
+
+export function ComparisonTray() {
+  const pathname = usePathname();
+  const { items, message, toggle, clear } = useComparisonSelection();
+  if (!showResearchSelection(pathname) || !items.length) return null;
+  return (
+    <aside className={styles.tray} aria-label="Fallos seleccionados para comparar">
+      <div className={styles.trayItems}>
+        <strong>Comparar fallos</strong>
+        <span className={styles.count}>{items.length} de 4</span>
+        {items.map((item, index) => (
+          <span className={styles.chip} key={item.slug} title={item.title}>
+            <span>{String.fromCharCode(65 + index)} · {item.title}</span>
+            <button type="button" aria-label={`Quitar ${item.title}`} onClick={() => toggle(item)}>×</button>
+          </span>
+        ))}
+      </div>
+      <div className={styles.trayActions}>
+        {message ? <span className={styles.message} role="status">{message}</span> : null}
+        <Button variant="ghost" onClick={clear}>Vaciar</Button>
+        {items.length < 2 ? (
+          <Button disabled>Comparar</Button>
+        ) : (
+          <ButtonLink href={`/comparar?ids=${items.map((item) => encodeURIComponent(item.slug)).join(',')}`}>Comparar</ButtonLink>
+        )}
+      </div>
+    </aside>
   );
 }
 

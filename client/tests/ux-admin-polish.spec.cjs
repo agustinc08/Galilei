@@ -370,12 +370,13 @@ test('workspace preview uses a full-width tablet detail view and a sequential mo
   });
 
   const leftPanel = page.getByRole('complementary', { name: 'Carpetas de Sala QA' });
-  const results = page.getByRole('main', { name: 'Búsqueda y resultados' });
+  const results = page.getByRole('region', { name: 'Búsqueda y resultados' });
   const preview = page.getByRole('complementary', { name: 'Vista previa del documento' });
 
   await page.setViewportSize({ width: 768, height: 1024 });
   await page.goto(`/spaces?workspaceId=${workspaceId}`);
   await expect(page.getByRole('button', { name: 'Vista previa de fallo-qa.txt' })).toBeVisible();
+  await expect(page.getByRole('main')).toHaveCount(1);
   const [tabletLeftBounds, tabletResultsBounds] = await Promise.all([leftPanel.boundingBox(), results.boundingBox()]);
   expect(tabletLeftBounds).not.toBeNull();
   expect(tabletResultsBounds).not.toBeNull();
@@ -666,7 +667,7 @@ test('workspace search explains OCR coverage and distinguishes body, filename, a
     await expect(coverage).toContainText('17');
     await expect(coverage).toContainText('3');
     await expect(coverage).toContainText('El texto indexado puede ser nativo o provenir de OCR aprobado.');
-    await expect(page.getByRole('main', { name: 'Búsqueda y resultados' })).not.toContainText('0 coincidencias por contenido');
+    await expect(page.getByRole('region', { name: 'Búsqueda y resultados' })).not.toContainText('0 coincidencias por contenido');
     expect(await page.locator('body').evaluate((element) => element.scrollWidth <= window.innerWidth), `workspace search should not overflow at ${viewport.width}px`).toBe(true);
   }
 
