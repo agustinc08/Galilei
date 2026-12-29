@@ -8,8 +8,9 @@ const { createMockServer } = require('./mock-server.cjs');
 const frontDir = path.resolve(__dirname, '..');
 const mode = process.argv[2] || 'public';
 const grepByMode = { public: '@public', responsive: '@responsive', viewer: '@viewer', auth: '@auth', 'folder-upload': '@folder-upload', 'workspace-list': '@workspace-list', sidebar: '@sidebar', 'ocr-review': '@ocr-review', 'workspace-ocr': '@workspace-ocr', 'workspace-preview': '@workspace-preview' };
-if (!grepByMode[mode]) {
-  process.stderr.write('Usage: node ux-qa/run.cjs public|responsive|viewer|auth|folder-upload|workspace-list|sidebar|ocr-review|workspace-ocr|workspace-preview\n');
+const pixel = mode === 'pixel' || mode === 'pixel-candidates';
+if (!pixel && !grepByMode[mode]) {
+  process.stderr.write('Usage: node ux-qa/run.cjs public|responsive|viewer|auth|folder-upload|workspace-list|sidebar|ocr-review|workspace-ocr|workspace-preview|pixel|pixel-candidates\n');
   process.exit(2);
 }
 
@@ -61,7 +62,7 @@ async function main() {
   let runnerProcess;
   let mockServer;
   let mockOrigin;
-  let baseURL = process.env.UX_QA_BASE_URL;
+  let baseURL = pixel ? undefined : process.env.UX_QA_BASE_URL;
   try {
     if (!baseURL) {
       mockServer = createMockServer();
@@ -86,10 +87,11 @@ async function main() {
     }
 
     const playwrightCli = require.resolve('@playwright/test/cli');
-    const configPath = path.join(__dirname, 'playwright.config.ts');
-    runnerProcess = spawn(process.execPath, [playwrightCli, 'test', '--config', configPath, '--grep', process.env.UX_QA_GREP || grepByMode[mode]], {
+    const configPath = path.join(__dirname, pixel ? 'pixel.config.ts' : 'playwright.config.ts');
+    const selectors = pixel ? ['--update-snapshots=none'] : ['--grep', process.env.UX_QA_GREP || grepByMode[mode]];
+    runnerProcess = spawn(process.execPath, [playwrightCli, 'test', '--config', configPath, ...selectors], {
       cwd: frontDir,
-      env: { ...process.env, UX_QA_BASE_URL: baseURL },
+      env: { ...process.env, UX_QA_BASE_URL: baseURL, GALILEI_CANDIDATES: mode === 'pixel-candidates' ? '1' : '0' },
       stdio: 'inherit',
       windowsHide: true,
     });

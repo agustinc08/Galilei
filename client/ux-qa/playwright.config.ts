@@ -15,6 +15,16 @@ if (!['127.0.0.1', 'localhost', '::1'].includes(baseHost)) {
   throw new Error('UX QA only accepts a loopback preview URL. Do not point it at production or institutional services.');
 }
 
+const browsers = {
+  chromium: { browserName: 'chromium' },
+  chrome: { browserName: 'chromium', channel: 'chrome' },
+  edge: { browserName: 'chromium', channel: 'msedge' },
+  firefox: { browserName: 'firefox' },
+  webkit: { browserName: 'webkit' },
+} as const;
+const selected = process.env.UX_QA_BROWSER ?? (process.platform === 'win32' ? 'edge' : 'chromium');
+if (!Object.hasOwn(browsers, selected)) throw new Error('Unknown UX_QA_BROWSER');
+
 export default defineConfig({
   testDir: path.resolve(configDir, '../tests'),
   testMatch: 'ux-*.spec.cjs',
@@ -26,8 +36,7 @@ export default defineConfig({
   reporter: [['list'], [path.resolve(configDir, 'reporter.cjs')]],
   use: {
     baseURL,
-    browserName: 'chromium',
-    ...(process.platform === 'win32' ? { channel: 'msedge' as const } : {}),
+    ...browsers[selected as keyof typeof browsers],
     headless: true,
     reducedMotion: 'reduce',
     deviceScaleFactor: 1,

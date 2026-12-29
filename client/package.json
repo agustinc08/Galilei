@@ -16,6 +16,8 @@
     "lint:ux": "eslint ux-qa tests/ux-*.spec.cjs",
     "qa:ux": "node --test ux-qa/self-test.cjs && node ux-qa/run.cjs public",
     "qa:ux:self": "node --test ux-qa/self-test.cjs",
+    "qa:visual": "node ux-qa/run.cjs pixel",
+    "qa:visual:candidates": "node ux-qa/run.cjs pixel-candidates",
     "qa:ux:public": "node ux-qa/run.cjs public",
     "qa:ux:responsive": "node ux-qa/run.cjs responsive",
     "qa:ux:viewer": "node ux-qa/run.cjs viewer",

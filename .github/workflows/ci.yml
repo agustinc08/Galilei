@@ -61,7 +61,10 @@ jobs:
         run: pnpm --filter front run qa:ux:workspace-ocr
       - name: Public and authenticated layout regressions (synthetic API)
         env:
-          UX_QA_GREP: '@public|@responsive|@viewer|@workspace-list|@sidebar|@ocr-review|@product-polish'
+          # Keep the original layout selection. On TEST also cover every UX case
+          # outside the workspace batch, including new, as-yet untagged tests.
+          UX_QA_GREP: >-
+            @public|@responsive|@viewer|@workspace-list|@sidebar|@ocr-review|@product-polish${{ github.event_name == 'push' && github.ref == 'refs/heads/test' && '|^(?!.*(?:@workspace-ocr|@folder-upload|@personal-preview)).*$' || '' }}
           UX_QA_REPORT_DIR: ${{ runner.temp }}/galilei-visual-qa
         run: pnpm --filter front run qa:ux:responsive
       - name: Save synthetic visual QA evidence
@@ -73,6 +76,20 @@ jobs:
             ${{ runner.temp }}/galilei-visual-qa/*.json
             ${{ runner.temp }}/galilei-visual-qa/*.md
             ${{ runner.temp }}/galilei-visual-qa/screenshots/*.png
+      - name: Render TEST candidates for visual review (no baseline approval)
+        if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/test' }}
+        env:
+          GALILEI_VISUAL_OUTPUT: ${{ runner.temp }}/galilei-visual-pixel
+        run: |
+          node server/scripts/dev/hosted-certification-guard.cjs
+          pnpm --filter front run qa:visual:candidates
+      - name: Save visual review candidates
+        if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/test' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: galilei-visual-pixel
+          if-no-files-found: error
+          path: ${{ runner.temp }}/galilei-visual-pixel/results/**/*.png
 
   server:
     name: Server validation
