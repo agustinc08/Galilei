@@ -76,7 +76,9 @@ export default function AdminUsersPage() {
   const [myWorkspaces, setMyWorkspaces] = useState<MyWorkspace[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [notice, setNotice] = useState<{ message: string; error?: boolean } | null>(null);
+  const auditRequest = useRef(0);
+  const listRequest = useRef(0);
   const [query, setQuery] = useState('');
   const [activeFilter, setActiveFilter] = useState('ALL');
   const [roleFilter, setRoleFilter] = useState('ALL');
@@ -96,6 +98,7 @@ export default function AdminUsersPage() {
   const selectedUser = users.find((item) => item.id === selectedId) ?? null;
 
   const loadData = useCallback(async () => {
+    const request = ++listRequest.current;
     setIsLoading(true);
     setLoadError(null);
     try {
@@ -104,13 +107,14 @@ export default function AdminUsersPage() {
         api.get<ApiList<Rol>>('/roles'),
         api.get<MyWorkspace[]>('/workspaces/mine'),
       ]);
+      if (request !== listRequest.current) return;
       setUsers(usersResponse.data);
       setRoles(rolesResponse.data);
       setMyWorkspaces(workspacesResponse);
     } catch {
-      setLoadError('No pudimos cargar la administración de usuarios. Verificá tu acceso y volvé a intentar.');
+      if (request === listRequest.current) setLoadError('No pudimos cargar la administración de usuarios. Verificá tu acceso y volvé a intentar.');
     } finally {
-      setIsLoading(false);
+      if (request === listRequest.current) setIsLoading(false);
     }
   }, []);
 
@@ -151,24 +155,27 @@ export default function AdminUsersPage() {
   }, [activeFilter, dependencyFilter, query, roleFilter, users]);
 
   const pageCount = Math.max(1, Math.ceil(filteredUsers.length / PAGE_SIZE));
-  const visibleUsers = filteredUsers.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
+  const currentPage = Math.min(page, pageCount);
+  const visibleUsers = filteredUsers.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
 
   const loadAudit = useCallback(async (id: number) => {
+    const request = ++auditRequest.current;
     setAuditLoading(true);
     setAuditError(null);
     try {
       const response = await api.get<ApiList<UserAudit>>(`/usuarios/${id}/auditoria`);
-      setAudit(response.data);
+      if (request === auditRequest.current) setAudit(response.data);
     } catch {
+      if (request !== auditRequest.current) return;
       setAuditError('No se pudo cargar la auditoría de esta cuenta.');
       setAudit([]);
     } finally {
-      setAuditLoading(false);
+      if (request === auditRequest.current) setAuditLoading(false);
     }
   }, []);
 
-  const openDetail = (item: AdminUser) => {
-    returnFocusRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  const openDetail = (item: AdminUser, trigger: HTMLElement) => {
+    returnFocusRef.current = trigger;
     setSelectedId(item.id);
     setSelectedRoleId(String(item.rolId));
     setNewPassword('');
@@ -177,7 +184,9 @@ export default function AdminUsersPage() {
   };
 
   const closeDetail = () => {
+    ++auditRequest.current;
     setSelectedId(null);
+    setNewPassword('');
     window.requestAnimationFrame(() => returnFocusRef.current?.focus());
   };
 
@@ -203,22 +212,25 @@ export default function AdminUsersPage() {
   };
 
   useEffect(() => {
-    if (selectedId === null) return;
+    if (selectedId === null || isLoading) return;
     const frame = window.requestAnimationFrame(() => {
       dialogRef.current?.querySelector<HTMLElement>('[aria-label="Cerrar detalle"]')?.focus();
     });
     return () => window.cancelAnimationFrame(frame);
-  }, [selectedId]);
+  }, [selectedId, isLoading]);
 
-  const refreshSelected = async (id: number) => {
+  const refreshSelected = async (item: AdminUser, request: number, trigger?: HTMLElement) => {
     await loadData();
-    await loadAudit(id);
-    setSelectedId(id);
+    if (request !== auditRequest.current) return;
+    if (trigger) openDetail(item, trigger);
+    else await loadAudit(item.id);
   };
 
   const createUser = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!identity.rolId || busy) return;
+    const submitter = event.currentTarget.querySelector<HTMLButtonElement>('button[type="submit"]');
+    const request = auditRequest.current;
     setBusy(true);
     setNotice(null);
     try {
@@ -232,13 +244,15 @@ export default function AdminUsersPage() {
       });
       const created = response.data;
       setIdentity({ nombre: '', apellido: '', email: '', password: '', rolId: '' });
-      setNotice('Usuario creado. La contraseña no se vuelve a mostrar.');
+      setNotice({ message: 'Usuario creado. La contraseña no se vuelve a mostrar.' });
       await loadData();
+      if (request !== auditRequest.current) return;
+      returnFocusRef.current = submitter;
       setSelectedId(created.id);
       setSelectedRoleId(String(created.rolId));
       await loadAudit(created.id);
     } catch {
-      setNotice('No se pudo crear el usuario. Revisá el correo, el rol y los campos requeridos.');
+      setNotice({ error: true, message: 'No se pudo crear el usuario. Revisá el correo, el rol y los campos requeridos.' });
     } finally {
       setBusy(false);
     }
@@ -247,32 +261,34 @@ export default function AdminUsersPage() {
   const updateRole = async () => {
     if (!selectedUser || !selectedRoleId || Number(selectedRoleId) === selectedUser.rolId || busy) return;
     if (!window.confirm(`¿Cambiar el rol global de ${displayName(selectedUser)}?`)) return;
+    const request = auditRequest.current;
     setBusy(true);
     setNotice(null);
     try {
       await api.patch(`/usuarios/${selectedUser.id}`, { rolId: Number(selectedRoleId) });
-      setNotice('Rol actualizado y registrado en auditoría.');
-      await refreshSelected(selectedUser.id);
+      setNotice({ message: 'Rol actualizado y registrado en auditoría.' });
+      await refreshSelected(selectedUser, request);
     } catch {
-      setNotice('No se pudo actualizar el rol. El último administrador activo está protegido.');
+      setNotice({ error: true, message: 'No se pudo actualizar el rol. El último administrador activo está protegido.' });
     } finally {
       setBusy(false);
     }
   };
 
-  const setActive = async (item: AdminUser, active: boolean) => {
+  const setActive = async (item: AdminUser, active: boolean, trigger?: HTMLElement) => {
     if (busy || (item.id === currentUser?.id && !active)) return;
     const action = active ? 'reactivar' : 'desactivar';
     if (!window.confirm(`¿Querés ${action} la cuenta ${item.email}?`)) return;
+    const request = auditRequest.current;
     setBusy(true);
     setNotice(null);
     try {
       if (active) await api.patch(`/usuarios/${item.id}`, { activo: true });
       else await api.delete(`/usuarios/${item.id}`);
-      setNotice(`Cuenta ${active ? 'activada' : 'desactivada'} y acción registrada en auditoría.`);
-      await refreshSelected(item.id);
+      setNotice({ message: `Cuenta ${active ? 'activada' : 'desactivada'} y acción registrada en auditoría.` });
+      await refreshSelected(item, request, trigger);
     } catch {
-      setNotice('No se pudo cambiar el estado. No podés desactivar tu propia cuenta ni el último administrador.');
+      setNotice({ error: true, message: 'No se pudo cambiar el estado. No podés desactivar tu propia cuenta ni el último administrador.' });
     } finally {
       setBusy(false);
     }
@@ -281,22 +297,25 @@ export default function AdminUsersPage() {
   const resetPassword = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!selectedUser || newPassword.length < 6 || busy) return;
+    const request = auditRequest.current;
     setBusy(true);
     setNotice(null);
     try {
       await api.post(`/usuarios/${selectedUser.id}/reset-password`, { newPassword });
       setNewPassword('');
-      setNotice('Contraseña restablecida; no se muestra ni se conserva en el formulario.');
-      await loadAudit(selectedUser.id);
+      setNotice({ message: 'Contraseña restablecida; no se muestra ni se conserva en el formulario.' });
+      if (request === auditRequest.current) await loadAudit(selectedUser.id);
     } catch {
-      setNotice('No se pudo restablecer la contraseña.');
+      setNotice({ error: true, message: 'No se pudo restablecer la contraseña.' });
     } finally {
       setBusy(false);
     }
   };
 
-  if (isLoading) return <LoadingSpinner label="Cargando usuarios…" />;
+  if (isLoading && !users.length) return <LoadingSpinner label="Cargando usuarios…" />;
   if (loadError) return <StatusMessage variant="error" title="Administración no disponible" message={loadError} />;
+
+  const feedback = notice ? <p className={styles.notice} role={notice.error ? 'alert' : 'status'}>{notice.message}</p> : null;
 
   return (
     <div className={styles.page}>
@@ -304,7 +323,7 @@ export default function AdminUsersPage() {
         title="Administración de usuarios"
         description="Consultá cuentas, roles globales y dependencias. Las acciones administrativas quedan auditadas."
       />
-      {notice ? <p className={styles.notice} role="status">{notice}</p> : null}
+      {!selectedUser && feedback}
 
       <Card>
         <div className={styles.sectionHeader}>
@@ -345,17 +364,18 @@ export default function AdminUsersPage() {
                 <td data-label="Estado"><span className={item.activo ? styles.active : styles.inactive}>{item.activo ? 'Activo' : 'Inactivo'}</span></td>
                 <td data-label="Rol global">{roleLabel[item.rol.nombre] ?? item.rol.nombre}</td>
                 <td data-label="Dependencias">{userMemberships(item).length ? userMemberships(item).map((membership) => <span className={styles.dependencyTag} key={membership.workspace.dependency.id}>{membership.workspace.dependency.name} · {workspaceRoleLabel[membership.role]}{!membership.active ? ' · inactiva' : ''}</span>) : 'Sin dependencias'}</td>
-                <td data-label="Acciones"><div className={styles.rowActions}><Button variant="secondary" onClick={() => openDetail(item)}>Ver detalle</Button>{item.activo ? <Button variant="secondary" disabled={busy || item.id === currentUser?.id} onClick={() => void setActive(item, false)}>Desactivar</Button> : <Button variant="secondary" disabled={busy} onClick={() => void setActive(item, true)}>Activar</Button>}</div></td>
+                <td data-label="Acciones"><div className={styles.rowActions}><Button variant="secondary" onClick={(event) => { setNotice(null); openDetail(item, event.currentTarget); }}>Ver detalle</Button>{item.activo ? <Button variant="secondary" disabled={busy || item.id === currentUser?.id} onClick={(event) => void setActive(item, false, event.currentTarget)}>Desactivar</Button> : <Button variant="secondary" disabled={busy} onClick={(event) => void setActive(item, true, event.currentTarget)}>Activar</Button>}</div></td>
               </tr>)}</tbody>
             </table>
           </div>
         ) : <EmptyState title="No hay usuarios para estos filtros" description="Probá cambiar el texto o limpiar los filtros." />}
-        {filteredUsers.length > PAGE_SIZE ? <nav className={styles.pagination} aria-label="Paginación de usuarios"><Button variant="secondary" disabled={page <= 1} onClick={() => setPage((value) => value - 1)}>Anterior</Button><span>Página {page} de {pageCount}</span><Button variant="secondary" disabled={page >= pageCount} onClick={() => setPage((value) => value + 1)}>Siguiente</Button></nav> : null}
+        {filteredUsers.length > PAGE_SIZE ? <nav className={styles.pagination} aria-label="Paginación de usuarios"><Button variant="secondary" disabled={currentPage <= 1} onClick={() => setPage(currentPage - 1)}>Anterior</Button><span>Página {currentPage} de {pageCount}</span><Button variant="secondary" disabled={currentPage >= pageCount} onClick={() => setPage(currentPage + 1)}>Siguiente</Button></nav> : null}
       </Card>
 
       {selectedUser ? <div className={styles.backdrop} role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) closeDetail(); }}>
         <dialog open ref={dialogRef} className={styles.dialog} aria-modal="true" aria-labelledby="user-detail-title" onKeyDown={handleDialogKeyDown}>
           <div className={styles.dialogHeader}><div><p className={styles.eyebrow}>Cuenta ID {selectedUser.id}</p><h2 id="user-detail-title">{displayName(selectedUser)}</h2></div><button type="button" aria-label="Cerrar detalle" onClick={closeDetail}>×</button></div>
+          {feedback}
           <dl className={styles.identityGrid}><div><dt>Correo / identificador</dt><dd>{selectedUser.email}</dd></div><div><dt>Estado</dt><dd>{selectedUser.activo ? 'Activo' : 'Inactivo'}</dd></div><div><dt>Rol global</dt><dd>{roleLabel[selectedUser.rol.nombre] ?? selectedUser.rol.nombre}</dd></div><div><dt>Creado</dt><dd>{formatDateTime(selectedUser.createdAt)}</dd></div><div><dt>Último acceso</dt><dd>No disponible: el modelo actual no lo registra.</dd></div></dl>
           <section className={styles.detailSection}><h3>Rol global</h3><div className={styles.inlineForm}><label htmlFor="user-global-role">Cambiar rol</label><select id="user-global-role" value={selectedRoleId} onChange={(event) => setSelectedRoleId(event.target.value)}>{roles.map((role) => <option key={role.id} value={role.id}>{roleLabel[role.nombre] ?? role.nombre}</option>)}</select><Button disabled={busy || Number(selectedRoleId) === selectedUser.rolId} onClick={() => void updateRole()}>Guardar rol</Button></div></section>
           <section className={styles.detailSection}><h3>Dependencias y permisos</h3>{userMemberships(selectedUser).length ? <ul className={styles.memberships}>{userMemberships(selectedUser).map((membership) => {

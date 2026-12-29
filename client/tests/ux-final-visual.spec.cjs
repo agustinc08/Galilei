@@ -114,8 +114,20 @@ test.describe('Galilei · navegación y lectura @product-polish @visual-final', 
     await page.setViewportSize({ width: 390, height: 844 });
     await expect(sidebar).toBeHidden();
     await trigger.click();
+    await expect(sidebar.getByRole('link', { name: 'Jurisprudencia', exact: true })).toBeFocused();
     await sidebar.getByRole('button', { name: 'Cerrar menú' }).click();
     await expect(trigger).toBeFocused();
+  });
+
+  test('el botón para copiar la búsqueda se alinea con el selector de orden', async ({ page }) => {
+    await page.setViewportSize({ width: 1366, height: 768 });
+    await page.goto('/consulta');
+    const copy = page.getByRole('button', { name: 'Copiar enlace de búsqueda' });
+    const order = page.getByRole('combobox', { name: 'Ordenar resultados' });
+    await expect(copy).toBeVisible();
+    await expect(order).toBeVisible();
+    const [button, field] = await Promise.all([copy.boundingBox(), order.boundingBox()]);
+    expect(Math.abs(button.y + button.height - field.y - field.height)).toBeLessThanOrEqual(1);
   });
 
   test('comparación y evolución simultáneas dejan legibles el formulario y las acciones', async ({ page }) => {

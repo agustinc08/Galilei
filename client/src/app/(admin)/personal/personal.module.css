@@ -13,7 +13,7 @@
 .sectionHeader h2, .resultsHeader h2 { margin: 0; font-size: 17px; }
 .sectionHeader p { margin: 4px 0 0; color: #51697e; font-size: 13px; }
 .breadcrumb { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 13px 0 7px; color: #486581; font-size: 13px; }
-.breadcrumb button, .textButton { border: 0; background: none; color: #1667a8; text-decoration: underline; cursor: pointer; padding: 0; font: inherit; }
+.breadcrumb button, .textButton { border: 0; background: none; color: #1667a8; text-decoration: underline; cursor: pointer; min-height: 32px; padding: 4px 0; font: inherit; }
 .folderList, .documentList { list-style: none; padding: 0; margin: 0; }
 .folderList li + li { border-top: 1px solid #e6edf3; }
 .folderButton { display: grid; grid-template-columns: 24px minmax(0, 1fr) auto; width: 100%; align-items: center; gap: 8px; padding: 10px 4px; border: 0; background: transparent; text-align: left; color: #102a43; cursor: pointer; }

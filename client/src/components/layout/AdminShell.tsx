@@ -2,7 +2,7 @@
 
 import { Link } from "@/lib/router-compat";
 import { usePathname, useSearchParams } from "@/lib/router-compat";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useAuth } from "@/hooks/use-auth";
 import { cn } from "@/lib/utils";
 import { Button } from "../ui/Button";
@@ -153,6 +153,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
   const { user, logout } = useAuth();
   const [menuOpen, setMenuOpen] = useState(false);
   const menuButtonRef = useRef<HTMLButtonElement>(null);
+  const restoreMenuFocus = useRef(false);
   const sidebarRef = useRef<HTMLElement>(null);
   const active = activeDestination(pathname);
   const breadcrumb = sectionTitles[pathname] ?? breadcrumbLabel(active);
@@ -179,22 +180,28 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
       window.removeEventListener("popstate", closeAfterHistoryNavigation);
   }, []);
 
-  useEffect(() => {
-    if (!menuOpen) return;
-    const menuButton = menuButtonRef.current;
+  useLayoutEffect(() => {
+    if (!menuOpen) {
+      if (restoreMenuFocus.current) menuButtonRef.current?.focus({ preventScroll: true });
+      restoreMenuFocus.current = false;
+      return;
+    }
+    restoreMenuFocus.current = true;
     const sidebar = sidebarRef.current;
     const desktop = window.matchMedia("(min-width: 981px)");
     const closeOnDesktop = () => {
       if (desktop.matches) setMenuOpen(false);
     };
-    // Focus only after the drawer is visible, including with reduced motion.
-    let frame = window.requestAnimationFrame(() => {
-      frame = window.requestAnimationFrame(() => {
-        if (!sidebar?.contains(document.activeElement)) {
-          sidebar?.querySelector<HTMLElement>("#galilei-primary-navigation a")?.focus();
-        }
-      });
-    });
+    // Set focus as soon as the drawer opens. A delayed paint should never leave
+    // keyboard users behind the overlay, or move them after they started tabbing.
+    const focusFirst = () => {
+      if (!sidebar?.contains(document.activeElement)) {
+        sidebar?.querySelector<HTMLElement>("#galilei-primary-navigation a")?.focus({ preventScroll: true });
+      }
+    };
+    if (sidebar) sidebar.scrollTop = 0;
+    focusFirst();
+    const frame = window.requestAnimationFrame(focusFirst);
     const handleKey = (event: KeyboardEvent) => {
       if (event.key === "Escape") setMenuOpen(false);
       if (event.key !== "Tab" || !sidebar) return;
@@ -216,7 +223,6 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
       window.cancelAnimationFrame(frame);
       desktop.removeEventListener("change", closeOnDesktop);
       window.removeEventListener("keydown", handleKey);
-      menuButton?.focus();
     };
   }, [menuOpen]);
 

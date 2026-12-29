@@ -31,7 +31,7 @@ export function BusquedaResultados({ data, internal = false, query, returnTo }: 
     return (
       <EmptyState
         title="Sin resultados"
-        description="Prueba cambiar el texto o relajar algunos filtros."
+        description="Probá cambiar el texto o quitar algunos filtros."
       />
     );
   }
@@ -42,10 +42,10 @@ export function BusquedaResultados({ data, internal = false, query, returnTo }: 
         <Table>
           <thead>
             <tr>
-              <th>Caratula</th>
+              <th>Carátula</th>
               <th>Sala</th>
               <th>Fecha</th>
-              <th>Resumen y highlights</th>
+              <th>Resumen y coincidencias</th>
               <th>Relevancia</th>
               <th>Acciones</th>
             </tr>
@@ -80,7 +80,9 @@ export function BusquedaResultados({ data, internal = false, query, returnTo }: 
                   <div className={styles.section}>
                     <strong>{item.score}</strong>
                     <span className={styles.mutedText}>
-                      {item.matchInfo.exactPhraseMatches} frases exactas | {item.matchInfo.termMatches} terminos
+                      {item.matchInfo.exactPhraseMatches} {item.matchInfo.exactPhraseMatches === 1 ? 'frase exacta' : 'frases exactas'}
+                      {' · '}
+                      {item.matchInfo.termMatches} {item.matchInfo.termMatches === 1 ? 'término' : 'términos'}
                     </span>
                     {item.criterioPrincipal ? (
                       <span className={styles.mutedText}>

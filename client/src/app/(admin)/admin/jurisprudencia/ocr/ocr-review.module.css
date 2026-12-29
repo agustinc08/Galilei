@@ -45,7 +45,6 @@
 .ocrGuide > summary {
   display: flex;
   align-items: center;
-  justify-content: space-between;
   flex-wrap: wrap;
   gap: .35rem .8rem;
   color: #27384d;
@@ -56,7 +55,7 @@
 .ocrGuide > summary::-webkit-details-marker { display: none; }
 .ocrGuide > summary::before { content: '›'; color: #376889; font-size: 1.35rem; font-weight: 800; transform: rotate(0); }
 .ocrGuide[open] > summary::before { transform: rotate(90deg); }
-.ocrGuide > summary strong { font-size: 1.05rem; }
+.ocrGuide > summary strong { margin-inline-end: auto; font-size: 1.05rem; }
 .ocrGuide > summary span { color: #5d7284; font-size: .82rem; }
 .ocrGuideCopy { margin-block: .65rem; }
 

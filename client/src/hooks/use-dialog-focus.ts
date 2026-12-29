@@ -20,10 +20,13 @@ export function useDialogFocus<T extends HTMLElement = HTMLElement>({
 }: DialogOptions) {
   const dialogRef = useRef<T | null>(null);
   const cancelRef = useRef<HTMLButtonElement | null>(null);
+  // WebKit leaves focus on the page when a button is activated by pointer.
+  const triggerRef = useRef<HTMLElement | null>(null);
+  const rememberTrigger = (trigger: HTMLElement) => { triggerRef.current = trigger; };
 
   useLayoutEffect(() => {
     if (!open) return;
-    const trigger = document.activeElement;
+    const trigger = triggerRef.current ?? document.activeElement;
     cancelRef.current?.focus();
     return () => {
       if (trigger instanceof HTMLElement && trigger.isConnected) trigger.focus();
@@ -55,5 +58,5 @@ export function useDialogFocus<T extends HTMLElement = HTMLElement>({
     return () => document.removeEventListener("keydown", handleKeys);
   }, [open, busy, onDismiss]);
 
-  return { dialogRef, cancelRef };
+  return { dialogRef, cancelRef, rememberTrigger };
 }

@@ -506,6 +506,11 @@ test('OCR queue labels numeric legacy titles and reviewer assignment without ope
   await expect(page.getByText('Metadatos de carátula incompletos')).toBeVisible();
   await expect(page.getByText('En revisión · tomado por otro revisor')).toBeVisible();
   await expect(page.getByText('0 sin revisar · 0 listos para aprobar')).toBeVisible();
+  await page.setViewportSize({ width: 1366, height: 768 });
+  const offset = await guide.locator('summary').evaluate((el) =>
+    el.querySelector('strong').getBoundingClientRect().left - el.getBoundingClientRect().left);
+  expect(offset).toBeGreaterThan(0);
+  expect(offset).toBeLessThan(45);
   expect(methods.some(({ method, pathname }) => method !== 'GET' && pathname.includes('/ocr-human-review/'))).toBe(false);
   expect(page.__uxQaDiagnostics.pageErrors).toEqual([]);
   expect(page.__uxQaDiagnostics.networkErrors).toEqual([]);

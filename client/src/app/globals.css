@@ -59,6 +59,11 @@ textarea {
   outline-offset: 2px;
 }
 
+:where(details > summary) {
+  min-block-size: 24px;
+  align-content: center;
+}
+
 ::selection {
   color: #102a43;
   background: #d8ecff;
@@ -71,6 +76,7 @@ textarea {
     scroll-behavior: auto !important;
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
+    /* An inherited visibility change must not animate each descendant in WebKit. */
+    transition-duration: 0s !important;
   }
 }

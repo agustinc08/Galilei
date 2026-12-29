@@ -145,6 +145,7 @@
 
 .checkboxRow {
   display: inline-flex;
+  min-height: 28px;
   align-items: center;
   gap: 10px;
 }

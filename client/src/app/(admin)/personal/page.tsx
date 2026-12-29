@@ -140,7 +140,7 @@ export default function PersonalDocumentsPage() {
   const [previewPageCount, setPreviewPageCount] = useState(0);
   const [shareableWorkspaces, setShareableWorkspaces] = useState<ShareWorkspace[]>([]);
   const [shareDialogDocumentId, setShareDialogDocumentId] = useState<string | null>(null);
-  const { dialogRef, cancelRef } = useDialogFocus({
+  const { dialogRef, cancelRef, rememberTrigger } = useDialogFocus({
     open: Boolean(shareDialogDocumentId),
     busy,
     onDismiss: () => setShareDialogDocumentId(null),
@@ -574,8 +574,9 @@ export default function PersonalDocumentsPage() {
     }
   }
 
-  function openShareDialog(documentId: string) {
+  function openShareDialog(documentId: string, trigger: HTMLButtonElement) {
     if (!shareableWorkspaces.length) return;
+    rememberTrigger(trigger);
     setShareWorkspaceId((current) => shareableWorkspaces.some((workspace) => workspace.id === current) ? current : shareableWorkspaces[0].id);
     setShareDialogDocumentId(documentId);
   }
@@ -809,7 +810,7 @@ export default function PersonalDocumentsPage() {
                     <button className={styles.secondary} onClick={() => void preview(result.sourceId, result.title ?? filename)}>Vista previa</button>
                     <button className={styles.textButton} onClick={() => void downloadFile(result.sourceId, filename)}>Descargar</button>
                     {entry?.document.updatedAt && <button className={styles.secondary} type="button" disabled={busy} onClick={()=>setOrganizing({item:{documentId:entry.documentId,filename,version:entry.document.updatedAt,folderId:entry.folder?.id??null}})}>Organizar</button>}
-                    {shareableWorkspaces.length ? <button className={styles.secondary} disabled={busy} onClick={() => openShareDialog(result.sourceId)}>Compartir con una dependencia</button> : null}
+                    {shareableWorkspaces.length ? <button className={styles.secondary} disabled={busy} onClick={(event) => openShareDialog(result.sourceId, event.currentTarget)}>Compartir con una dependencia</button> : null}
                   </div>
                 </li>;
               }) : null}

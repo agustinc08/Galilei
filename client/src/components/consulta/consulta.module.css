@@ -162,6 +162,8 @@
   gap: 12px;
 }
 
+.toolbarRight .copySearchLink { align-self: flex-end; min-height: 44px; }
+
 .toolbarLeft,
 .toolbarRight {
   display: flex;

@@ -10,9 +10,11 @@ import { formatAuditAction } from "@/lib/utils";
 import { useAuth } from "@/hooks/use-auth";
 import { useDialogFocus } from "@/hooks/use-dialog-focus";
 import { PageHeader } from "@/components/ui/PageHeader";
+import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { LineIcon } from "@/components/ui/LineIcon";
 import styles from "../spaces.module.css";
+import manageStyles from "./manage.module.css";
 import {
   inspectWorkspaceFolderFiles,
   type WorkspaceFolderFile,
@@ -442,7 +444,7 @@ function WorkspaceLocation({ directory, workspaceId }: {
       ? "INHERIT"
       : newFolderScope;
   const folderForAccessModal = folders.find((folder) => folder.id === manageAccessFolderId);
-  const { dialogRef: confirmationDialogRef, cancelRef: confirmationCancelRef } = useDialogFocus({
+  const { dialogRef: confirmationDialogRef, cancelRef: confirmationCancelRef, rememberTrigger } = useDialogFocus({
     open: Boolean(pendingConfirmation || pendingMoveConfirmation),
     busy,
     onDismiss: () => {
@@ -749,10 +751,9 @@ function WorkspaceLocation({ directory, workspaceId }: {
     update(selected.includes(userId) ? selected.filter((id) => id !== userId) : [...selected, userId]);
   }
 
-  async function openFolderAccess(folder: Folder) {
+  async function openFolderAccess(folder: Folder, trigger: HTMLButtonElement) {
     if (!workspaceId) return;
-    accessDialogTriggerRef.current =
-      document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    accessDialogTriggerRef.current = trigger;
     setBusy(true);
     setError("");
     try {
@@ -1336,7 +1337,7 @@ function WorkspaceLocation({ directory, workspaceId }: {
     }
   }
 
-  async function moveDocument(documentId: string) {
+  async function moveDocument(documentId: string, trigger: HTMLButtonElement) {
     if (!workspaceId) return;
     const document = documents.find((item) => item.documentId === documentId);
     const destinationId = documentMoveTargets[documentId] ?? "";
@@ -1350,6 +1351,7 @@ function WorkspaceLocation({ directory, workspaceId }: {
       const consequence = nextScope === "Compartido"
         ? `Al mover este documento, todos los integrantes autorizados de ${selectedWorkspace?.name ?? "la dependencia"} podrán verlo.`
         : `Después de moverlo, sólo podrán verlo las personas autorizadas para la carpeta “${destination?.name ?? "Restringida"}” y quienes administran la dependencia.`;
+      rememberTrigger(trigger);
       setPendingMoveConfirmation({ kind: "FOLDER_MOVE", documentId, destinationId, consequence });
       return;
     }
@@ -1402,9 +1404,10 @@ function WorkspaceLocation({ directory, workspaceId }: {
     }
   }
 
-  function makeDocumentPersonal(documentId: string) {
+  function makeDocumentPersonal(documentId: string, trigger: HTMLButtonElement) {
     const document = documents.find((item) => item.documentId === documentId);
     if (!document?.canMakePersonal) return;
+    rememberTrigger(trigger);
     setPendingMoveConfirmation({
       kind: "MAKE_PERSONAL",
       documentId,
@@ -2163,7 +2166,7 @@ function WorkspaceLocation({ directory, workspaceId }: {
                           data-testid="workspace-folder-actions"
                         >
                           {folder.effectiveVisibilityScope === "RESTRICTED" && folder.canManageAccess ? (
-                            <button aria-label={`Administrar quién puede ver ${folder.name}`} onClick={() => void openFolderAccess(folder)}>
+                            <button aria-label={`Administrar quién puede ver ${folder.name}`} onClick={(event) => void openFolderAccess(folder, event.currentTarget)}>
                               Personas autorizadas
                             </button>
                           ) : null}
@@ -2331,7 +2334,7 @@ function WorkspaceLocation({ directory, workspaceId }: {
                             (documentMoveTargets[item.documentId] ?? "") ===
                               (item.folder?.id ?? "")
                           }
-                          onClick={() => void moveDocument(item.documentId)}
+                          onClick={(event) => void moveDocument(item.documentId, event.currentTarget)}
                         >
                           Mover
                         </button>
@@ -2339,7 +2342,7 @@ function WorkspaceLocation({ directory, workspaceId }: {
                           <button
                             type="button"
                             disabled={busy}
-                            onClick={() => makeDocumentPersonal(item.documentId)}
+                            onClick={(event) => makeDocumentPersonal(item.documentId, event.currentTarget)}
                           >
                             Hacer personal
                           </button>
@@ -2353,7 +2356,7 @@ function WorkspaceLocation({ directory, workspaceId }: {
               <p className={styles.emptyState}>
                 {folderId
                   ? canEdit ? "Esta carpeta está vacía. Podés subir archivos o mover documentos acá." : "Esta carpeta está vacía."
-                  : canEdit ? "No hay documentos sin carpeta. Revisá las carpetas de la izquierda o subí un archivo a la raíz." : "No hay documentos sin carpeta. Revisá las carpetas de la izquierda."}
+                  : canEdit ? "No hay documentos sin carpeta. Revisá las carpetas de la dependencia o subí un archivo a la raíz." : "No hay documentos sin carpeta. Revisá las carpetas de la dependencia."}
               </p>
             )}
           </Card>
@@ -2368,7 +2371,7 @@ function WorkspaceLocation({ directory, workspaceId }: {
                   No se guardan credenciales de red.
                 </p>
               </div>
-              <form className={styles.inlineForm} onSubmit={(event) => void createSource(event)}>
+              <form className={`${styles.inlineForm} ${manageStyles.alignedForm}`} onSubmit={(event) => void createSource(event)}>
                 <label>
                   Nombre
                   <input
@@ -2451,23 +2454,24 @@ function WorkspaceLocation({ directory, workspaceId }: {
               <div>
                 <p className={styles.eyebrow}>Administración del espacio</p>
                 <h2>Miembros y permisos</h2>
-                <p className={styles.muted}>
-                  Buscá una persona activa por nombre o correo. Los cambios
-                  afectan únicamente este espacio.
+                <p className={styles.muted} id="member-query-hint">
+                  Ingresá al menos 3 caracteres del nombre o correo de una persona activa.
+                  Los cambios afectan únicamente este espacio.
                 </p>
               </div>
               <form
                 className={styles.memberSearch}
                 onSubmit={(event) => void findMemberCandidates(event)}
               >
-                <div className={styles.inlineForm}>
+                <div className={`${styles.inlineForm} ${manageStyles.alignedForm}`}>
                   <label>
                     Buscar persona
                     <input
                       aria-label="Buscar persona por nombre o correo"
+                      aria-describedby="member-query-hint"
                       value={memberQuery}
                       onChange={(event) => setMemberQuery(event.target.value)}
-                      placeholder="Nombre o correo (3 caracteres mínimo)"
+                      placeholder="Nombre o correo"
                     />
                   </label>
                   <label>
@@ -2574,14 +2578,15 @@ function WorkspaceLocation({ directory, workspaceId }: {
                         <button
                           className={styles.dangerButton}
                           disabled={busy || member.userId === user?.id}
-                          onClick={() =>
+                          onClick={(event) => {
+                            rememberTrigger(event.currentTarget);
                             setPendingConfirmation({
                               kind: "member",
                               id: String(member.userId),
                               label: `${member.user.nombre} ${member.user.apellido ?? ""}`,
                               active: false,
-                            })
-                          }
+                            });
+                          }}
                         >
                           Quitar de esta dependencia
                         </button>
@@ -2666,18 +2671,19 @@ function WorkspaceLocation({ directory, workspaceId }: {
                 sigue dependiendo de la membresía de cada espacio.
               </p>
             </div>
-            <button
+            <Button
               className={styles.primaryButton}
+              aria-expanded={showCreateWorkspace}
               onClick={() => setShowCreateWorkspace((value) => !value)}
             >
               {showCreateWorkspace
                 ? "Cerrar formulario"
                 : "Crear espacio documental"}
-            </button>
+            </Button>
           </div>
           {showCreateWorkspace && (
             <form
-              className={styles.inlineForm}
+              className={`${styles.inlineForm} ${manageStyles.alignedForm}`}
               onSubmit={(event) => {
                 event.preventDefault();
                 void createWorkspace();
@@ -2748,14 +2754,15 @@ function WorkspaceLocation({ directory, workspaceId }: {
                   <button
                     className={workspace.active ? styles.dangerButton : ""}
                     disabled={busy}
-                    onClick={() =>
+                    onClick={(event) => {
+                      rememberTrigger(event.currentTarget);
                       setPendingConfirmation({
                         kind: "workspace",
                         id: workspace.id,
                         label: workspace.name,
                         active: !workspace.active,
-                      })
-                    }
+                      });
+                    }}
                   >
                     {workspace.active
                       ? "Desactivar espacio"
