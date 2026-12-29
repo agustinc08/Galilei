@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - dev
+      - test
       - "feature/**"
   workflow_dispatch:
 
@@ -106,10 +107,10 @@ jobs:
           node server/scripts/dev/hosted-download-budget.cjs
 
       - name: Compare synthetic OCR against the frozen original processor
-        if: github.event_name == 'push' && (github.ref == 'refs/heads/feature/galilei-final-stability-certification' || github.ref == 'refs/heads/feature/galilei-maintenance-sprint-a')
+        if: github.event_name == 'push' && github.ref == 'refs/heads/test'
         run: bash server/scripts/dev/hosted-ocr-benchmark.sh
       - name: Save paired OCR measurements
-        if: ${{ !cancelled() && github.event_name == 'push' && (github.ref == 'refs/heads/feature/galilei-final-stability-certification' || github.ref == 'refs/heads/feature/galilei-maintenance-sprint-a') }}
+        if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/test' }}
         uses: actions/upload-artifact@v7
         with:
           name: galilei-recognition
@@ -119,10 +120,10 @@ jobs:
       - name: Verify memory, latency, duration, coverage and queue acceptance checks
         run: node server/scripts/dev/test-soak-verifier.cjs
       - name: Exercise sustained activity on a separate ephemeral TEST stack
-        if: github.event_name == 'push' && (github.ref == 'refs/heads/feature/galilei-final-stability-certification' || github.ref == 'refs/heads/feature/galilei-maintenance-sprint-a')
+        if: github.event_name == 'push' && github.ref == 'refs/heads/test'
         run: bash server/scripts/dev/hosted-test-services.sh soak
       - name: Save synthetic session and idle measurements
-        if: ${{ !cancelled() && github.event_name == 'push' && (github.ref == 'refs/heads/feature/galilei-final-stability-certification' || github.ref == 'refs/heads/feature/galilei-maintenance-sprint-a') }}
+        if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/test' }}
         uses: actions/upload-artifact@v7
         with:
           name: galilei-soak
@@ -151,7 +152,7 @@ jobs:
 
   native-sqlite:
     name: Native SQLite (${{ matrix.os }})
-    if: github.event_name == 'push' && (github.ref == 'refs/heads/feature/galilei-final-stability-certification' || github.ref == 'refs/heads/feature/galilei-maintenance-sprint-a')
+    if: github.event_name == 'push' && github.ref == 'refs/heads/test'
     strategy:
       fail-fast: false
       matrix:
@@ -192,7 +193,7 @@ jobs:
 
   isolated-integration:
     name: PostgreSQL, OpenSearch and OCR integration
-    if: github.event_name == 'push' && (github.ref == 'refs/heads/feature/galilei-final-stability-certification' || github.ref == 'refs/heads/feature/galilei-maintenance-sprint-a')
+    if: github.event_name == 'push' && github.ref == 'refs/heads/test'
     runs-on: ubuntu-24.04
     # Covers the extra session windows, browser flows and recovery checks.
     # Individual timeouts, JWT lifetime and latency thresholds stay in force.
