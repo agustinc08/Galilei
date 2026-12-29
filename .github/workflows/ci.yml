@@ -77,7 +77,7 @@ jobs:
             ${{ runner.temp }}/galilei-visual-qa/*.md
             ${{ runner.temp }}/galilei-visual-qa/screenshots/*.png
       - name: Render TEST candidates for visual review (no baseline approval)
-        if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/test' }}
+        if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/test' }}
         env:
           GALILEI_VISUAL_OUTPUT: ${{ runner.temp }}/galilei-visual-pixel
         run: |
