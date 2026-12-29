@@ -3,7 +3,13 @@ const assert = require('node:assert/strict');
 const { requireBranch, requireRunner } = require('./hosted-certification-guard.cjs');
 
 // Pure input checks only. Never set or override the runner environment.
+requireBranch('refs/heads/test');
 const rejected = [undefined, '', 'refs/heads/main', 'refs/heads/dev', 'refs/pull/123/merge',
+  'refs/heads/feature/galilei-final-stability-certification',
+  'refs/heads/feature/galilei-maintenance-sprint-a',
+  'refs/heads/test\n',
+  'refs/tags/test',
+  'refs/heads/test/fork',
   'refs/heads/feature/galilei-maintenance-sprint-a-test',
   'refs/heads/feature/galilei-maintenance-sprint-a\n',
   'refs/tags/feature/galilei-maintenance-sprint-a',
