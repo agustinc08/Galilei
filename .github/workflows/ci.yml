@@ -212,9 +212,10 @@ jobs:
     name: PostgreSQL, OpenSearch and OCR integration
     if: github.event_name == 'push' && github.ref == 'refs/heads/test'
     runs-on: ubuntu-24.04
-    # Covers the extra session windows, browser flows and recovery checks.
+    # Keep time for hosted apt downloads, browser flows and recovery checks.
+    # Run 52523779540 spent 23 minutes in system package provisioning.
     # Individual timeouts, JWT lifetime and latency thresholds stay in force.
-    timeout-minutes: 35
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v6
         with:
