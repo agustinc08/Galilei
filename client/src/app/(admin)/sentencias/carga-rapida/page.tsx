@@ -182,11 +182,11 @@ export default function CargaRapidaPage() {
     } catch (error) {
       if (error instanceof Error && error.message.includes('No existe una sentencia')) {
         const shouldCreate = window.confirm(
-          'No existe el registro buscado. ¿Confirma la creación del nuevo registro?',
+          'No existe el registro buscado. ¿Querés crear un registro nuevo?',
         );
         if (shouldCreate) {
           resetForNewSentencia(numero);
-          setFeedback('Puedes completar el formulario para crear la sentencia y su primer sumario.');
+          setFeedback('Podés completar el formulario para crear la sentencia y su primer sumario.');
         }
       } else {
         setError(error instanceof Error ? error.message : 'No se pudo buscar la sentencia.');
@@ -303,7 +303,7 @@ export default function CargaRapidaPage() {
       return;
     }
 
-    if (!window.confirm('Se desactivara el sumario actual. ¿Desea continuar?')) {
+    if (!window.confirm('Se desactivará el sumario actual. ¿Querés continuar?')) {
       return;
     }
 
@@ -367,7 +367,7 @@ export default function CargaRapidaPage() {
         <Card>
           <div className={styles.section}>
             <strong>Accesos de consulta</strong>
-            <p>Use la carga rápida para altas simples. Para revisar o editar en profundidad, utilice el detalle de la sentencia.</p>
+            <p>Usá la carga rápida para altas simples. Para revisar o editar más datos, abrí el detalle de la sentencia.</p>
             <div className={styles.inlineActions}>
               <ButtonLink href="/sentencias" variant="secondary">Listado de sentencias</ButtonLink>
               <ButtonLink href="/sumarios" variant="secondary">Listado de sumarios</ButtonLink>
@@ -380,7 +380,7 @@ export default function CargaRapidaPage() {
       {tab === 'sumarios' ? (
         <>
           <Card>
-            <div className={styles.inlineActions}>
+            <div className={`${styles.inlineActions} ${styles.sentenceSearch}`}>
               <Input
                 label="Sentencia"
                 value={searchNumero}
@@ -540,7 +540,7 @@ export default function CargaRapidaPage() {
                     {!existingSentencia ? (
                       <EmptyState
                         title="Sin sentencia cargada"
-                        description="Busque un número de sentencia o confirme la creación de un nuevo registro."
+                        description="Buscá una sentencia por su número o confirmá la creación de un nuevo registro."
                       />
                     ) : (
                       <>

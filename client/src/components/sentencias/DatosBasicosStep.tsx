@@ -82,7 +82,7 @@ export function DatosBasicosStep({
         ) : (
           <Input label="Tribunal de origen" value={values.tribunalOrigen} onChange={(event) => onChange('tribunalOrigen', event.target.value)} />
         )}
-        <Input label="Caratula" value={values.caratula} onChange={(event) => onChange('caratula', event.target.value)} />
+        <Input label="Carátula" value={values.caratula} onChange={(event) => onChange('caratula', event.target.value)} />
         <Input label="Actor" value={values.actor} onChange={(event) => onChange('actor', event.target.value)} />
         <Input label="Demandado" value={values.demandado} onChange={(event) => onChange('demandado', event.target.value)} />
         <Input label="Magistrados" value={values.magistrados} onChange={(event) => onChange('magistrados', event.target.value)} />

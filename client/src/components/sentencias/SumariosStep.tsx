@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useId, useMemo, useState } from 'react';
 import styles from './wizard.module.css';
 import baseStyles from './sentencias.module.css';
 import { Button } from '@/components/ui/Button';
@@ -31,6 +31,8 @@ const emptyItem = (): WizardSumarioItem => ({
 export function SumariosStep({ items, onChange, canPublish, canSetActive }: Props) {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draft, setDraft] = useState<WizardSumarioItem>(emptyItem);
+  const ayudaId = useId();
+  const tieneTexto = Boolean(draft.texto.trim());
 
   const isEditing = useMemo(
     () => editingId !== null && editingId === draft.localId,
@@ -43,7 +45,7 @@ export function SumariosStep({ items, onChange, canPublish, canSetActive }: Prop
   };
 
   const save = () => {
-    if (!draft.texto.trim()) {
+    if (!tieneTexto) {
       return;
     }
 
@@ -62,16 +64,19 @@ export function SumariosStep({ items, onChange, canPublish, canSetActive }: Prop
         <Input label="N° de sumario" value={draft.numeroSumario} onChange={(event) => setDraft((current) => ({ ...current, numeroSumario: event.target.value }))} />
         <Input label="Tema" value={draft.tema} onChange={(event) => setDraft((current) => ({ ...current, tema: event.target.value }))} />
       </div>
-      <Textarea label="Texto" value={draft.texto} onChange={(event) => setDraft((current) => ({ ...current, texto: event.target.value }))} />
+      <Textarea label="Texto" aria-describedby={ayudaId} value={draft.texto} onChange={(event) => setDraft((current) => ({ ...current, texto: event.target.value }))} />
+      <p id={ayudaId} className={baseStyles.mutedText}>Para guardar un sumario, completá Texto.</p>
       {canPublish ? <div className={baseStyles.checkboxGrid}>
         <Checkbox label="Publicado" checked={draft.publicado} onChange={(event) => setDraft((current) => ({ ...current, publicado: event.target.checked }))} />
         {canSetActive ? <Checkbox label="Activo" checked={draft.activo} onChange={(event) => setDraft((current) => ({ ...current, activo: event.target.checked }))} /> : null}
       </div> : null}
       <div className={baseStyles.inlineActions}>
-        <Button onClick={save}>{isEditing ? 'Actualizar sumario' : 'Agregar sumario'}</Button>
+        <Button onClick={save} aria-describedby={ayudaId} disabled={!tieneTexto}>
+          {isEditing ? 'Actualizar sumario' : 'Agregar sumario'}
+        </Button>
         {isEditing ? (
           <Button variant="secondary" onClick={resetDraft}>
-            Cancelar edicion
+            Cancelar edición
           </Button>
         ) : null}
       </div>
@@ -79,7 +84,7 @@ export function SumariosStep({ items, onChange, canPublish, canSetActive }: Prop
       {items.length === 0 ? (
         <EmptyState
           title="Sin sumarios preparados"
-          description="Agrega uno o varios sumarios antes de finalizar."
+          description="Agregá uno o varios sumarios antes de finalizar."
         />
       ) : (
         <div className={styles.list}>

@@ -16,7 +16,7 @@ export function PdfStep({ draftId, file, archivos, onFileChange }: Props) {
   return (
     <div className={styles.stepCard}>
       <p className={styles.helper}>
-        El borrador se crea al cerrar el paso 1. Puedes subir un PDF ahora o
+        El borrador se crea al cerrar el paso 1. Podés subir un PDF ahora o
         continuar sin PDF y cargarlo más adelante desde el detalle de la sentencia.
       </p>
       <div className={styles.fileRow}>

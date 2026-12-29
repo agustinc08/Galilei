@@ -53,7 +53,7 @@ export function BatchSumariosForm({ sentenciaId, onSubmitted }: Props) {
     try {
       await api.post(`/sentencias/${sentenciaId}/sumarios/lote`, { sumarios });
       setRawValue('');
-      setFeedback(`Se cargaron ${sumarios.length} sumarios.`);
+      setFeedback(sumarios.length === 1 ? 'Se cargó 1 sumario.' : `Se cargaron ${sumarios.length} sumarios.`);
       await onSubmitted();
     } catch (submitError) {
       setError(
@@ -72,7 +72,7 @@ export function BatchSumariosForm({ sentenciaId, onSubmitted }: Props) {
       {error ? <StatusMessage variant="error" title="Carga fallida" message={error} /> : null}
       <Textarea
         label="Lote de sumarios"
-        placeholder="numeroSumario | tema | texto"
+        placeholder="Número de sumario | Tema | Texto"
         value={rawValue}
         onChange={(event) => setRawValue(event.target.value)}
       />

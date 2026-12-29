@@ -27,7 +27,7 @@ export function AnonimizacionPanel({
   return (
     <div className={styles.section}>
       <p className={styles.mutedText}>
-        La vista publica usa siempre actorPublico y demandadoPublico cuando la sentencia esta anonimizada.
+        Cuando la sentencia está anonimizada, la consulta pública muestra los datos de «Actor público» y «Demandado público».
       </p>
       <div className={styles.summaryGrid}>
         <article className={styles.summaryItem}>
@@ -35,7 +35,7 @@ export function AnonimizacionPanel({
           <strong>{actor ?? '-'}</strong>
         </article>
         <article className={styles.summaryItem}>
-          <span>Actor publico</span>
+          <span>Actor público</span>
           <strong>{actorPublico ?? '-'}</strong>
         </article>
         <article className={styles.summaryItem}>
@@ -43,7 +43,7 @@ export function AnonimizacionPanel({
           <strong>{demandado ?? '-'}</strong>
         </article>
         <article className={styles.summaryItem}>
-          <span>Demandado publico</span>
+          <span>Demandado público</span>
           <strong>{demandadoPublico ?? '-'}</strong>
         </article>
       </div>

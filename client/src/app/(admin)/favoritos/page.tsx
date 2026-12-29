@@ -76,7 +76,7 @@ export default function FavoritosPage() {
       {isLoading ? (
         <LoadingSpinner label="Cargando favoritos..." />
       ) : favoritos.length === 0 ? (
-        <EmptyState title="No hay favoritos" description="Guarda sentencias desde el detalle para encontrarlas rapido aqui." />
+        <EmptyState title="No hay favoritos" description="Guardá sentencias desde el detalle para encontrarlas rápido aquí." />
       ) : (
         <Card>
           <Table>

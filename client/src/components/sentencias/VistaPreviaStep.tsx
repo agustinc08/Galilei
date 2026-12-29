@@ -46,7 +46,7 @@ export function VistaPreviaStep({ snapshot }: Props) {
           {snapshot.pdfFile
             ? `Listo para subir: ${snapshot.pdfFile.name}`
             : snapshot.archivos.length
-              ? `${snapshot.archivos.length} PDF asociado(s) al borrador`
+              ? `${snapshot.archivos.length} PDF ${snapshot.archivos.length === 1 ? 'asociado' : 'asociados'} al borrador`
               : 'Sin PDF'}
         </span>
       </div>

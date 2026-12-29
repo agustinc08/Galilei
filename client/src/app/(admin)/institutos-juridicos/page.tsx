@@ -2,12 +2,14 @@
 
 import { useEffect, useState } from 'react';
 import styles from '@/components/sentencias/sentencias.module.css';
+import catalogStyles from './institutos-juridicos.module.css';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { Input } from '@/components/ui/Input';
 import { LoadingSpinner } from '@/components/ui/LoadingSpinner';
 import { PageHeader } from '@/components/ui/PageHeader';
+import { Select } from '@/components/ui/Select';
 import { StatusMessage } from '@/components/ui/StatusMessage';
 import { Textarea } from '@/components/ui/Textarea';
 import { useAuth } from '@/hooks/use-auth';
@@ -275,8 +277,8 @@ export default function InstitutosJuridicosPage() {
             <Input label="Materia" value={materia} onChange={(event) => setMateria(event.target.value)} />
             <Input label="Fuente de procedencia" value={fuente} onChange={(event) => setFuente(event.target.value)} />
             <Input label="Identificador en la fuente" value={identificadorFuente} onChange={(event) => setIdentificadorFuente(event.target.value)} />
-            <Textarea label="Descripción" value={descripcion} onChange={(event) => setDescripcion(event.target.value)} />
           </div>
+          <Textarea label="Descripción" value={descripcion} onChange={(event) => setDescripcion(event.target.value)} />
           {possibleDuplicates.length ? (
             <StatusMessage variant="info" title="Revisá posibles duplicados" message={possibleDuplicates.map((item) => `${item.term} (${item.relation})`).join(' · ')} />
           ) : null}
@@ -290,18 +292,20 @@ export default function InstitutosJuridicosPage() {
       </Card>
 
       <Card>
-        <div className={styles.formGrid}>
+        <div className={`${styles.formGrid} ${catalogStyles.filters}`}>
           <Input label="Buscar voz, materia, procedencia o equivalencia" value={query} onChange={(event) => setQuery(event.target.value)} />
-          <label>
-            Estado de uso
-            <select aria-label="Filtrar voces por estado" value={statusFilter} onChange={(event) => setStatusFilter(event.target.value as LegalVocabularyStatusFilter)}>
-              <option value="ALL">Todos</option>
-              <option value="ACTIVE">Activos</option>
-              <option value="INACTIVE">Inactivos / propuestas</option>
-            </select>
-          </label>
+          <Select
+            label="Estado de uso"
+            value={statusFilter}
+            onChange={(event) => setStatusFilter(event.target.value as LegalVocabularyStatusFilter)}
+            options={[
+              { value: 'ALL', label: 'Todos' },
+              { value: 'ACTIVE', label: 'Activos' },
+              { value: 'INACTIVE', label: 'Inactivos / propuestas' },
+            ]}
+          />
         </div>
-        <p>Coincidencias: {filteredItems.length}</p>
+        <p role="status">Coincidencias: {filteredItems.length}</p>
       </Card>
 
       {isLoading ? <LoadingSpinner label="Cargando catálogo..." /> : filteredItems.length === 0 ? (

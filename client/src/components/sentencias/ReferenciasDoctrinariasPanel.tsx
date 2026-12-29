@@ -1,6 +1,7 @@
 'use client';
 
-import { useState } from 'react';
+import { useId, useState } from 'react';
+import { requisitoDoctrinaria } from './requisitos-referencias';
 import styles from './sentencias.module.css';
 import { Button } from '@/components/ui/Button';
 import { EmptyState } from '@/components/ui/EmptyState';
@@ -40,13 +41,15 @@ export function ReferenciasDoctrinariasPanel({
   onDelete,
 }: Props) {
   const [values, setValues] = useState<FormValues>(initialValues);
+  const ayudaId = useId();
+  const requisito = requisitoDoctrinaria(values);
 
   const updateField = <K extends keyof FormValues>(key: K, value: FormValues[K]) => {
     setValues((current) => ({ ...current, [key]: value }));
   };
 
   const handleCreate = async () => {
-    if (!values.autor.trim() && !values.titulo.trim() && !values.textoReferencia.trim()) {
+    if (!requisito.completo) {
       return;
     }
 
@@ -56,14 +59,17 @@ export function ReferenciasDoctrinariasPanel({
 
   return (
     <div className={styles.section}>
+      <p id={ayudaId} className={styles.mutedText}>{requisito.ayuda}</p>
       <div className={styles.formGrid}>
         <Input
           label="Autor"
+          aria-describedby={ayudaId}
           value={values.autor}
           onChange={(event) => updateField('autor', event.target.value)}
         />
         <Input
-          label="Titulo"
+          label="Título"
+          aria-describedby={ayudaId}
           value={values.titulo}
           onChange={(event) => updateField('titulo', event.target.value)}
         />
@@ -87,11 +93,12 @@ export function ReferenciasDoctrinariasPanel({
       </div>
       <Textarea
         label="Texto de referencia"
+        aria-describedby={ayudaId}
         value={values.textoReferencia}
         onChange={(event) => updateField('textoReferencia', event.target.value)}
       />
       <div className={styles.inlineActions}>
-        <Button onClick={() => void handleCreate()} disabled={isSaving}>
+        <Button onClick={() => void handleCreate()} aria-describedby={ayudaId} disabled={isSaving || !requisito.completo}>
           {isSaving ? 'Guardando...' : 'Agregar referencia'}
         </Button>
       </div>
@@ -99,7 +106,7 @@ export function ReferenciasDoctrinariasPanel({
       {referencias.length === 0 ? (
         <EmptyState
           title="Sin doctrina relacionada"
-          description="Carga autores, obras o articulos doctrinarios vinculados."
+          description="Cargá autores, obras o artículos doctrinarios vinculados."
         />
       ) : (
         <div className={styles.listGrid}>

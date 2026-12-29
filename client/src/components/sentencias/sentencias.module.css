@@ -367,17 +367,19 @@
 }
 
 .stickyAside {
-  position: sticky;
-  top: 20px;
+  align-self: start;
+}
+
+@media (min-width: 981px) and (min-height: 640px) {
+  .stickyAside {
+    position: sticky;
+    top: 20px;
+  }
 }
 
 @media (max-width: 980px) {
   .twoColumn {
     grid-template-columns: 1fr;
-  }
-
-  .stickyAside {
-    position: static;
   }
 }
 
@@ -452,6 +454,14 @@
 
 .inlineActions {
   align-items: center;
+}
+
+.sentenceSearch {
+  align-items: flex-end;
+}
+
+.citationFields {
+  align-items: start;
 }
 
 .inlineActions > a {

@@ -16,7 +16,7 @@ export function SentenciaTimeline({ items }: Props) {
     return (
       <EmptyState
         title="Sin historial"
-        description="Todavia no hay acciones auditadas vinculadas a este fallo."
+        description="Todavía no hay acciones auditadas vinculadas a este fallo."
       />
     );
   }

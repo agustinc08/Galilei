@@ -271,7 +271,7 @@ function SentenciaDetail({ id }: { id: number }) {
       }
       setFeedback(
         response.data.message ??
-          `Borrador de reseña generada con ${response.data.documentos.length} documentos de referencia.`,
+          `Borrador de reseña generado con ${response.data.documentos.length} ${response.data.documentos.length === 1 ? 'documento' : 'documentos'} de referencia.`,
       );
     } catch {
       setError('No se pudo conectar con el servicio de IA. Verificá su configuración y estado.');
@@ -362,7 +362,7 @@ function SentenciaDetail({ id }: { id: number }) {
         ApiResponse<{ encontradas: number; creadas: number; duplicadas: number; errores: number }>
       >(`/sentencias/${id}/citas/detectar`);
       setFeedback(
-        `Deteccion finalizada. ${response.data.creadas} creadas, ${response.data.duplicadas} duplicadas, ${response.data.encontradas} encontradas.`,
+        `Detección finalizada. ${response.data.creadas} creadas, ${response.data.duplicadas} duplicadas, ${response.data.encontradas} encontradas.`,
       );
       await refreshSentencia();
     } finally {
@@ -542,7 +542,7 @@ function SentenciaDetail({ id }: { id: number }) {
     setIsSavingAnonimizacion(true);
     try {
       await api.patch(`/sentencias/${id}/anonimizar`);
-      setFeedback('Sentencia anonimizada para vista publica.');
+      setFeedback('Sentencia anonimizada para la consulta pública.');
       await refreshSentencia();
     } finally {
       setIsSavingAnonimizacion(false);
@@ -565,7 +565,7 @@ function SentenciaDetail({ id }: { id: number }) {
   }
 
   if (!sentencia) {
-    return <EmptyState title="Sentencia no encontrada" description={error ?? 'No se encontro la sentencia solicitada.'} />;
+    return <EmptyState title="Sentencia no encontrada" description={error ?? 'No se encontró la sentencia solicitada.'} />;
   }
 
   const internalLink = typeof window !== 'undefined' ? window.location.href : '';
@@ -573,6 +573,11 @@ function SentenciaDetail({ id }: { id: number }) {
     ? new URL('/fallos/' + encodeURIComponent(sentencia.slugPublico), window.location.origin).href
     : '';
   const isAdmin = user?.rol.nombre === 'ADMIN';
+  const accionDestacada = canManageSources ? (
+    <Button variant="secondary" disabled={actionPending} onClick={() => void runAction(toggleDestacada)}>
+      {sentencia.destacada ? 'Quitar destacada' : 'Marcar destacada'}
+    </Button>
+  ) : null;
 
   return (
     <div className={styles.section}>
@@ -598,11 +603,7 @@ function SentenciaDetail({ id }: { id: number }) {
             <Link href={contextualReturn?.href ?? '/sentencias'} className={`${ui.button} ${ui.ghost}`}>
               {contextualReturn ? `← ${contextualReturn.label}` : 'Volver a gestión'}
             </Link>
-            {isAdmin ? (
-              <Button variant="secondary" disabled={actionPending} onClick={() => void runAction(toggleDestacada)}>
-                {sentencia.destacada ? 'Quitar destacada' : 'Marcar destacada'}
-              </Button>
-            ) : null}
+            {accionDestacada}
           </div>
         }
       />
@@ -611,7 +612,7 @@ function SentenciaDetail({ id }: { id: number }) {
       {error ? <StatusMessage variant="error" title="Error" message={error} /> : null}
       {possibleDuplicates.length ? (
         <SectionCard title="Posibles fallos relacionados">
-          <p>Encontramos decisiones que podrían corresponder al mismo expediente. Revisa antes de continuar; no se fusionaron automáticamente.</p>
+          <p>Encontramos decisiones que podrían corresponder al mismo expediente. Revisá las coincidencias antes de continuar. Los fallos siguen separados.</p>
           <ul>{possibleDuplicates.map((item) => <li key={item.id}><Link href={`/sentencias/${item.id}`}>{item.caratula || item.expediente || `Fallo ${item.id}`}</Link> · {item.sala || 'Sin Sala informada'} · {item.fecha ? formatDate(item.fecha) : 'Fecha no informada'}</li>)}</ul>
         </SectionCard>
       ) : null}
@@ -723,7 +724,7 @@ function SentenciaDetail({ id }: { id: number }) {
             {similares.length === 0 ? (
               <EmptyState
                 title="Sin fallos similares"
-                description="Complete tema y sala para obtener fallos relacionados."
+                description="Completá el tema y la sala para obtener fallos relacionados."
               />
             ) : (
               <div className={styles.listGrid}>
@@ -792,7 +793,7 @@ function SentenciaDetail({ id }: { id: number }) {
 
           <SectionCard title="Sumarios">
             {sentencia.sumarios.length === 0 ? (
-              <EmptyState title="No hay sumarios" description="Puedes cargarlos manualmente o por lote." />
+              <EmptyState title="No hay sumarios" description="Podés cargarlos manualmente o por lote." />
             ) : (
               <div className={styles.listGrid}>
                 {sentencia.sumarios.map((sumario) => (
@@ -872,11 +873,7 @@ function SentenciaDetail({ id }: { id: number }) {
                   Generar enlace público
                 </Button>
               ) : null}
-              {isAdmin ? (
-                <Button variant="secondary" disabled={actionPending} onClick={() => void runAction(toggleDestacada)}>
-                  {sentencia.destacada ? 'Quitar destacada' : 'Marcar destacada'}
-                </Button>
-              ) : null}
+              {accionDestacada}
             </div>
             <div className={styles.badgeRow}>
               <span className={`${styles.badge} ${sentencia.publicado ? styles.badgeSuccess : styles.badgeWarning}`}>{!sentencia.activo ? 'Archivado' : sentencia.publicado ? 'Publicado' : 'Borrador'}</span>

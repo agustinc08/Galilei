@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import styles from '@/components/sentencias/sentencias.module.css';
 import { Button } from '@/components/ui/Button';
+import { ButtonLink } from '@/components/ui/ButtonLink';
 import { Card } from '@/components/ui/Card';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { Input } from '@/components/ui/Input';
@@ -30,6 +31,11 @@ export default function NormasPage() {
   });
   const [equivalencias, setEquivalencias] = useState<Record<number, EquivalenciaNormativa[]>>({});
   const [equivForm, setEquivForm] = useState<Record<number, { articuloDestinoId: string; tipoRelacion: string; observacion: string }>>({});
+  const normaCompleta = Boolean(form.codigo.trim() && form.articulo.trim());
+  const equivalenciaCompleta = (id: number) => {
+    const values = equivForm[id];
+    return Boolean(values?.articuloDestinoId.trim() && Number.isSafeInteger(Number(values.articuloDestinoId)) && values.tipoRelacion.trim());
+  };
 
   const load = async () => {
     setIsLoading(true);
@@ -70,7 +76,7 @@ export default function NormasPage() {
   }, []);
 
   const crear = async () => {
-    if (!form.codigo.trim() || !form.articulo.trim()) return;
+    if (!normaCompleta) return;
     setIsSaving(true);
     try {
       await api.post('/normas', {
@@ -113,7 +119,7 @@ export default function NormasPage() {
 
   const crearEquivalencia = async (id: number) => {
     const values = equivForm[id];
-    if (!values?.articuloDestinoId || !values.tipoRelacion.trim()) return;
+    if (!equivalenciaCompleta(id)) return;
     setIsSaving(true);
     try {
       await api.post(`/normas/${id}/equivalencias`, {
@@ -145,23 +151,24 @@ export default function NormasPage() {
 
   return (
     <div className={styles.section}>
-      <PageHeader title="Normas y articulos" description="Base normativa y tabla de equivalencias." />
+      <PageHeader title="Normas y artículos" description="Base normativa y tabla de equivalencias." />
 
-      {feedback ? <StatusMessage variant="success" title="Operacion realizada" message={feedback} /> : null}
+      {feedback ? <StatusMessage variant="success" title="Operación realizada" message={feedback} /> : null}
       {error ? <StatusMessage variant="error" title="Error" message={error} /> : null}
 
       <Card>
         <div className={styles.section}>
+          <p className={styles.mutedText}>Para crear una norma, completá el código y el artículo.</p>
           <div className={styles.formGrid}>
-            <Input label="Codigo" value={form.codigo} onChange={(event) => setForm((current) => ({ ...current, codigo: event.target.value }))} />
+            <Input label="Código" required value={form.codigo} onChange={(event) => setForm((current) => ({ ...current, codigo: event.target.value }))} />
             <Input label="N° norma" value={form.numeroNorma} onChange={(event) => setForm((current) => ({ ...current, numeroNorma: event.target.value }))} />
-            <Input label="Articulo" value={form.articulo} onChange={(event) => setForm((current) => ({ ...current, articulo: event.target.value }))} />
-            <Input label="Titulo" value={form.titulo} onChange={(event) => setForm((current) => ({ ...current, titulo: event.target.value }))} />
+            <Input label="Artículo" required value={form.articulo} onChange={(event) => setForm((current) => ({ ...current, articulo: event.target.value }))} />
+            <Input label="Título" value={form.titulo} onChange={(event) => setForm((current) => ({ ...current, titulo: event.target.value }))} />
             <Input label="URL" value={form.url} onChange={(event) => setForm((current) => ({ ...current, url: event.target.value }))} />
           </div>
           <Textarea label="Texto" value={form.texto} onChange={(event) => setForm((current) => ({ ...current, texto: event.target.value }))} />
           <div className={styles.inlineActions}>
-            <Button onClick={() => void crear()} disabled={isSaving}>
+            <Button onClick={() => void crear()} disabled={isSaving || !normaCompleta}>
               {isSaving ? 'Guardando...' : 'Crear norma'}
             </Button>
           </div>
@@ -171,7 +178,7 @@ export default function NormasPage() {
       {isLoading ? (
         <LoadingSpinner label="Cargando normas..." />
       ) : items.length === 0 ? (
-        <EmptyState title="Sin normas" description="Todavia no hay articulos cargados." />
+        <EmptyState title="Sin normas" description="Todavía no hay artículos cargados." />
       ) : (
         <div className={styles.listGrid}>
           {items.map((item) => (
@@ -193,14 +200,17 @@ export default function NormasPage() {
                     Desactivar
                   </Button>
                   {item.url ? (
-                    <a href={item.url} target="_blank" rel="noreferrer">
-                      <Button variant="secondary">Abrir link</Button>
-                    </a>
+                    <ButtonLink href={item.url} target="_blank" rel="noreferrer" variant="secondary">
+                      Abrir enlace
+                    </ButtonLink>
                   ) : null}
                 </div>
+                <p className={styles.mutedText}>Para agregar una equivalencia, ingresá el ID numérico del artículo de destino y el tipo de relación.</p>
                 <div className={styles.formGrid}>
                   <Input
-                    label="Articulo destino ID"
+                    label="ID del artículo de destino"
+                    required
+                    inputMode="numeric"
                     value={equivForm[item.id]?.articuloDestinoId ?? ''}
                     onChange={(event) =>
                       setEquivForm((current) => ({
@@ -214,7 +224,8 @@ export default function NormasPage() {
                     }
                   />
                   <Input
-                    label="Tipo relacion"
+                    label="Tipo de relación"
+                    required
                     value={equivForm[item.id]?.tipoRelacion ?? ''}
                     onChange={(event) =>
                       setEquivForm((current) => ({
@@ -228,7 +239,7 @@ export default function NormasPage() {
                     }
                   />
                   <Input
-                    label="Observacion"
+                    label="Observación"
                     value={equivForm[item.id]?.observacion ?? ''}
                     onChange={(event) =>
                       setEquivForm((current) => ({
@@ -243,7 +254,7 @@ export default function NormasPage() {
                   />
                 </div>
                 <div className={styles.inlineActions}>
-                  <Button variant="secondary" onClick={() => void crearEquivalencia(item.id)} disabled={isSaving}>
+                  <Button variant="secondary" onClick={() => void crearEquivalencia(item.id)} disabled={isSaving || !equivalenciaCompleta(item.id)}>
                     Agregar equivalencia
                   </Button>
                 </div>

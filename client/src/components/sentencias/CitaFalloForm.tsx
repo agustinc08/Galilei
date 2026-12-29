@@ -22,7 +22,7 @@ type Props = {
 export function CitaFalloForm({ values, isSaving, onChange, onSubmit }: Props) {
   return (
     <div className={styles.section}>
-      <div className={styles.formGrid}>
+      <div className={`${styles.formGrid} ${styles.citationFields}`}>
         <Input
           label="Tipo"
           value={values.tipo}

@@ -141,7 +141,7 @@ export function SentenciaWizard() {
 
   const validateDatosBasicos = () => {
     if (sentencia.fecha && Number.isNaN(new Date(sentencia.fecha).getTime())) {
-      throw new Error('La fecha ingresada no es valida.');
+      throw new Error('La fecha ingresada no es válida.');
     }
   };
 
@@ -181,7 +181,7 @@ export function SentenciaWizard() {
       throw new Error(
         uploadError instanceof Error
           ? `No se pudo subir el PDF: ${uploadError.message}`
-          : 'No se pudo subir el PDF. Verifica que el archivo sea PDF y vuelve a intentar.',
+          : 'No se pudo subir el PDF. Verificá que el archivo sea PDF y volvé a intentarlo.',
       );
     }
     setPdfFile(null);
@@ -196,7 +196,7 @@ export function SentenciaWizard() {
     try {
       validateDatosBasicos();
       const id = await persistDraft('BORRADOR');
-      setFeedback(`Borrador guardado como sentencia #${id}. Puedes retomar luego desde su detalle.`);
+      setFeedback(`Borrador guardado como sentencia #${id}. Podés retomar la carga desde el detalle del fallo.`);
       router.push(`/sentencias/${id}`);
     } catch (saveError) {
       setError(saveError instanceof Error ? saveError.message : 'No se pudo guardar el borrador.');
@@ -319,16 +319,16 @@ export function SentenciaWizard() {
         validateDatosBasicos();
         const id = await persistDraft('BORRADOR');
         await refreshDraft(id);
-        setFeedback(`Borrador #${id} listo. Puedes continuar con el resto de la carga.`);
+        setFeedback(`Borrador #${id} listo. Podés continuar con el resto de la carga.`);
       }
 
       if (canManageSources && currentStep === 1) {
         const id = draftId ?? await persistDraft('BORRADOR');
         if (pdfFile) {
           await uploadPendingPdf(id);
-          setFeedback('PDF asociado al borrador. Puedes continuar con los sumarios.');
+          setFeedback('PDF asociado al borrador. Podés continuar con los sumarios.');
         } else {
-          setFeedback('Continúas sin PDF. Puedes cargarlo más adelante desde el detalle de la sentencia.');
+          setFeedback('Seguís sin PDF. Podés cargarlo más adelante desde el detalle de la sentencia.');
         }
       }
 

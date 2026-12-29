@@ -40,8 +40,8 @@ export function CitasFalloPanel({
   return (
     <div className={styles.section}>
       <p className={styles.mutedText}>
-        La deteccion automatica identifica referencias frecuentes como Fallos,
-        CSJ, CAF, CIV, expedientes y salas. Revise y confirme las citas antes de
+        La detección automática identifica referencias frecuentes como Fallos,
+        CSJ, CAF, CIV, expedientes y salas. Revisá y confirmá las citas antes de
         publicarlas.
       </p>
       <div className={styles.inlineActions}>
@@ -60,7 +60,7 @@ export function CitasFalloPanel({
       {citas.length === 0 ? (
         <EmptyState
           title="Sin citas detectadas"
-          description="Puedes detectarlas automaticamente o cargarlas manualmente."
+          description="Podés detectarlas automáticamente o cargarlas manualmente."
         />
       ) : (
         <div className={styles.listGrid}>

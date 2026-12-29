@@ -38,7 +38,7 @@ export function CitaFalloItem({
       </div>
       <div className={styles.badgeRow}>
         <span className={styles.badge}>
-          {cita.confirmada ? 'Confirmada' : 'Pendiente de revision'}
+          {cita.confirmada ? 'Confirmada' : 'Pendiente de revisión'}
         </span>
         <span className={styles.badge}>
           {cita.creadaManual ? 'Manual' : 'Detectada'}

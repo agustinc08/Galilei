@@ -1,6 +1,7 @@
 'use client';
 
-import { useState } from 'react';
+import { useId, useState } from 'react';
+import { requisitoJurisprudencial } from './requisitos-referencias';
 import styles from './sentencias.module.css';
 import { Button } from '@/components/ui/Button';
 import { EmptyState } from '@/components/ui/EmptyState';
@@ -34,13 +35,15 @@ export function ReferenciasJurisprudencialesPanel({
   onDelete,
 }: Props) {
   const [values, setValues] = useState<FormValues>(initialValues);
+  const ayudaId = useId();
+  const requisito = requisitoJurisprudencial(values);
 
   const updateField = <K extends keyof FormValues>(key: K, value: FormValues[K]) => {
     setValues((current) => ({ ...current, [key]: value }));
   };
 
   const handleCreate = async () => {
-    if (!values.referencia.trim()) {
+    if (!requisito.completo) {
       return;
     }
 
@@ -50,9 +53,11 @@ export function ReferenciasJurisprudencialesPanel({
 
   return (
     <div className={styles.section}>
+      <p id={ayudaId} className={styles.mutedText}>{requisito.ayuda}</p>
       <div className={styles.formGrid}>
         <Input
           label="Referencia"
+          aria-describedby={ayudaId}
           value={values.referencia}
           onChange={(event) => updateField('referencia', event.target.value)}
           placeholder="Fallos 342:533"
@@ -71,7 +76,7 @@ export function ReferenciasJurisprudencialesPanel({
         />
       </div>
       <div className={styles.inlineActions}>
-        <Button onClick={() => void handleCreate()} disabled={isSaving}>
+        <Button onClick={() => void handleCreate()} aria-describedby={ayudaId} disabled={isSaving || !requisito.completo}>
           {isSaving ? 'Guardando...' : 'Agregar referencia'}
         </Button>
       </div>
@@ -79,7 +84,7 @@ export function ReferenciasJurisprudencialesPanel({
       {referencias.length === 0 ? (
         <EmptyState
           title="Sin jurisprudencia relacionada"
-          description="Carga otros fallos citados o vinculados."
+          description="Cargá otros fallos citados o vinculados."
         />
       ) : (
         <div className={styles.listGrid}>

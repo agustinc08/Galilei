@@ -1,6 +1,7 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useId, useMemo, useState } from 'react';
+import { requisitoDoctrinaria, requisitoJurisprudencial, requisitoNormativa } from './requisitos-referencias';
 import styles from './wizard.module.css';
 import baseStyles from './sentencias.module.css';
 import { Button } from '@/components/ui/Button';
@@ -66,6 +67,12 @@ export function ReferenciasStep({
   const [normativa, setNormativa] = useState(createNormativa);
   const [jurisprudencial, setJurisprudencial] = useState(createJurisprudencial);
   const [doctrinaria, setDoctrinaria] = useState(createDoctrinaria);
+  const ayudaId = useId();
+  const requisitos = {
+    normativas: requisitoNormativa(normativa),
+    jurisprudenciales: requisitoJurisprudencial(jurisprudencial),
+    doctrinarias: requisitoDoctrinaria(doctrinaria),
+  };
 
   const activeCount = useMemo(
     () => ({
@@ -79,16 +86,18 @@ export function ReferenciasStep({
   const renderNormativas = () => (
     <div className={baseStyles.section}>
       <div className={baseStyles.formGrid}>
-        <Input label="Tipo de norma" value={normativa.tipoNorma} onChange={(event) => setNormativa((current) => ({ ...current, tipoNorma: event.target.value }))} />
+        <Input label="Tipo de norma" aria-describedby={ayudaId} value={normativa.tipoNorma} onChange={(event) => setNormativa((current) => ({ ...current, tipoNorma: event.target.value }))} />
         <Input label="N° de norma" value={normativa.numeroNorma} onChange={(event) => setNormativa((current) => ({ ...current, numeroNorma: event.target.value }))} />
-        <Input label="Articulo" value={normativa.articulo} onChange={(event) => setNormativa((current) => ({ ...current, articulo: event.target.value }))} />
+        <Input label="Artículo" value={normativa.articulo} onChange={(event) => setNormativa((current) => ({ ...current, articulo: event.target.value }))} />
         <Input label="Inciso" value={normativa.inciso} onChange={(event) => setNormativa((current) => ({ ...current, inciso: event.target.value }))} />
         <Input label="URL" value={normativa.url} onChange={(event) => setNormativa((current) => ({ ...current, url: event.target.value }))} />
       </div>
       <Textarea label="Texto de referencia" value={normativa.textoReferencia} onChange={(event) => setNormativa((current) => ({ ...current, textoReferencia: event.target.value }))} />
       <Button
+        disabled={!requisitos.normativas.completo}
+        aria-describedby={ayudaId}
         onClick={() => {
-          if (!normativa.tipoNorma.trim()) return;
+          if (!requisitos.normativas.completo) return;
           onNormativasChange([...normativas, normativa]);
           setNormativa(createNormativa());
         }}
@@ -96,7 +105,7 @@ export function ReferenciasStep({
         Agregar referencia normativa
       </Button>
       {normativas.length === 0 ? (
-        <EmptyState title="Sin normas relacionadas" description="Agrega articulos o normas vinculadas." />
+        <EmptyState title="Sin normas relacionadas" description="Agregá artículos o normas vinculadas." />
       ) : (
         <div className={styles.list}>
           {normativas.map((item) => (
@@ -134,13 +143,15 @@ export function ReferenciasStep({
   const renderJurisprudenciales = () => (
     <div className={baseStyles.section}>
       <div className={baseStyles.formGrid}>
-        <Input label="Referencia" value={jurisprudencial.referencia} onChange={(event) => setJurisprudencial((current) => ({ ...current, referencia: event.target.value }))} />
+        <Input label="Referencia" aria-describedby={ayudaId} value={jurisprudencial.referencia} onChange={(event) => setJurisprudencial((current) => ({ ...current, referencia: event.target.value }))} />
         <Input label="Fallo relacionado ID" value={jurisprudencial.falloRelacionadoId} onChange={(event) => setJurisprudencial((current) => ({ ...current, falloRelacionadoId: event.target.value }))} />
       </div>
       <Textarea label="Texto original" value={jurisprudencial.textoOriginal} onChange={(event) => setJurisprudencial((current) => ({ ...current, textoOriginal: event.target.value }))} />
       <Button
+        disabled={!requisitos.jurisprudenciales.completo}
+        aria-describedby={ayudaId}
         onClick={() => {
-          if (!jurisprudencial.referencia.trim()) return;
+          if (!requisitos.jurisprudenciales.completo) return;
           onJurisprudencialesChange([...jurisprudenciales, jurisprudencial]);
           setJurisprudencial(createJurisprudencial());
         }}
@@ -148,7 +159,7 @@ export function ReferenciasStep({
         Agregar referencia jurisprudencial
       </Button>
       {jurisprudenciales.length === 0 ? (
-        <EmptyState title="Sin jurisprudencia relacionada" description="Agrega fallos vinculados o citados." />
+        <EmptyState title="Sin jurisprudencia relacionada" description="Agregá fallos vinculados o citados." />
       ) : (
         <div className={styles.list}>
           {jurisprudenciales.map((item) => (
@@ -183,16 +194,18 @@ export function ReferenciasStep({
   const renderDoctrinarias = () => (
     <div className={baseStyles.section}>
       <div className={baseStyles.formGrid}>
-        <Input label="Autor" value={doctrinaria.autor} onChange={(event) => setDoctrinaria((current) => ({ ...current, autor: event.target.value }))} />
-        <Input label="Titulo" value={doctrinaria.titulo} onChange={(event) => setDoctrinaria((current) => ({ ...current, titulo: event.target.value }))} />
+        <Input label="Autor" aria-describedby={ayudaId} value={doctrinaria.autor} onChange={(event) => setDoctrinaria((current) => ({ ...current, autor: event.target.value }))} />
+        <Input label="Título" aria-describedby={ayudaId} value={doctrinaria.titulo} onChange={(event) => setDoctrinaria((current) => ({ ...current, titulo: event.target.value }))} />
         <Input label="Fuente" value={doctrinaria.fuente} onChange={(event) => setDoctrinaria((current) => ({ ...current, fuente: event.target.value }))} />
         <Input label="Año" type="number" value={doctrinaria.anio} onChange={(event) => setDoctrinaria((current) => ({ ...current, anio: event.target.value }))} />
         <Input label="URL" value={doctrinaria.url} onChange={(event) => setDoctrinaria((current) => ({ ...current, url: event.target.value }))} />
       </div>
-      <Textarea label="Texto de referencia" value={doctrinaria.textoReferencia} onChange={(event) => setDoctrinaria((current) => ({ ...current, textoReferencia: event.target.value }))} />
+      <Textarea label="Texto de referencia" aria-describedby={ayudaId} value={doctrinaria.textoReferencia} onChange={(event) => setDoctrinaria((current) => ({ ...current, textoReferencia: event.target.value }))} />
       <Button
+        disabled={!requisitos.doctrinarias.completo}
+        aria-describedby={ayudaId}
         onClick={() => {
-          if (!doctrinaria.autor.trim() && !doctrinaria.titulo.trim() && !doctrinaria.textoReferencia.trim()) return;
+          if (!requisitos.doctrinarias.completo) return;
           onDoctrinariasChange([...doctrinarias, doctrinaria]);
           setDoctrinaria(createDoctrinaria());
         }}
@@ -200,7 +213,7 @@ export function ReferenciasStep({
         Agregar referencia doctrinaria
       </Button>
       {doctrinarias.length === 0 ? (
-        <EmptyState title="Sin doctrina" description="Agrega doctrina relacionada si corresponde." />
+        <EmptyState title="Sin doctrina" description="Agregá doctrina relacionada si corresponde." />
       ) : (
         <div className={styles.list}>
           {doctrinarias.map((item) => (
@@ -245,6 +258,7 @@ export function ReferenciasStep({
         </Button>
       </div>
 
+      <p id={ayudaId} className={baseStyles.mutedText}>{requisitos[tab].ayuda}</p>
       {tab === 'normativas' ? renderNormativas() : null}
       {tab === 'jurisprudenciales' ? renderJurisprudenciales() : null}
       {tab === 'doctrinarias' ? renderDoctrinarias() : null}

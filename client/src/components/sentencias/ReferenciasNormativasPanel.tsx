@@ -1,6 +1,7 @@
 'use client';
 
-import { useState } from 'react';
+import { useId, useState } from 'react';
+import { requisitoNormativa } from './requisitos-referencias';
 import styles from './sentencias.module.css';
 import { Button } from '@/components/ui/Button';
 import { EmptyState } from '@/components/ui/EmptyState';
@@ -46,13 +47,15 @@ export function ReferenciasNormativasPanel({
   onDetect,
 }: Props) {
   const [values, setValues] = useState<FormValues>(initialValues);
+  const ayudaId = useId();
+  const requisito = requisitoNormativa(values);
 
   const updateField = <K extends keyof FormValues>(key: K, value: FormValues[K]) => {
     setValues((current) => ({ ...current, [key]: value }));
   };
 
   const handleCreate = async () => {
-    if (!values.normaArticuloId.trim() && !values.tipoNorma.trim()) {
+    if (!requisito.completo) {
       return;
     }
 
@@ -62,9 +65,7 @@ export function ReferenciasNormativasPanel({
 
   return (
     <div className={styles.section}>
-      <p className={styles.mutedText}>
-        Puedes vincular una norma cargada por ID o completar la referencia manualmente.
-      </p>
+      <p id={ayudaId} className={styles.mutedText}>{requisito.ayuda}</p>
       <div className={styles.inlineActions}>
         <Button
           variant="secondary"
@@ -77,12 +78,14 @@ export function ReferenciasNormativasPanel({
       <div className={styles.formGrid}>
         <Input
           label="Norma cargada (ID)"
+          aria-describedby={ayudaId}
           value={values.normaArticuloId}
           onChange={(event) => updateField('normaArticuloId', event.target.value)}
           placeholder="Opcional"
         />
         <Input
           label="Tipo de norma"
+          aria-describedby={ayudaId}
           value={values.tipoNorma}
           onChange={(event) => updateField('tipoNorma', event.target.value)}
           placeholder="CCyC, CPCCN, ley"
@@ -115,7 +118,7 @@ export function ReferenciasNormativasPanel({
         onChange={(event) => updateField('textoReferencia', event.target.value)}
       />
       <div className={styles.inlineActions}>
-        <Button onClick={() => void handleCreate()} disabled={isSaving}>
+        <Button onClick={() => void handleCreate()} aria-describedby={ayudaId} disabled={isSaving || !requisito.completo}>
           {isSaving ? 'Guardando...' : 'Agregar referencia'}
         </Button>
       </div>
@@ -123,7 +126,7 @@ export function ReferenciasNormativasPanel({
       {referencias.length === 0 ? (
         <EmptyState
           title="Sin normas relacionadas"
-          description="Carga artículos o normas relacionadas con este fallo."
+          description="Cargá artículos o normas relacionadas con este fallo."
         />
       ) : (
         <div className={styles.listGrid}>
