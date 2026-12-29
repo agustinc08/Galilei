@@ -84,6 +84,7 @@ export default function LoginPage() {
             />
           ) : null}
           <Input
+            id="login-email"
             label="Correo electrónico"
             type="email"
             value={email}
@@ -91,6 +92,7 @@ export default function LoginPage() {
             onChange={(event) => setEmail(event.target.value)}
           />
           <Input
+            id="login-password"
             label="Contraseña"
             type="password"
             value={password}

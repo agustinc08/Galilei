@@ -1205,7 +1205,7 @@ test('cancel remaining files and resume the original Sala selection without dupl
   expect(resumed.status()).toBe(201);
   expect(resumed.request().postDataJSON()).toMatchObject({addedFiles:partial.notSentFiles,duplicateFiles:0,failedFiles:0,notSentFiles:0});
   expect(sent).toBe(names.length);
-  await expect(page.getByText(/12 archivo\(s\) incorporado\(s\).*0 con error/u)).toBeVisible();
+  await expect(page.getByText('12 archivos admitidos · 12 incorporados · 0 duplicados omitidos · 0 con error.', { exact: true })).toBeVisible();
   await page.reload();
   const folders = await page.request.get(space+'/folders');
   expect(folders.status()).toBe(200);

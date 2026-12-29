@@ -713,7 +713,7 @@ export function CopernicWorkspaceSearch() {
           if (controller.signal.aborted) return;
           const listing = normalizeWorkspaceListResponse(response, 20);
           setWorkspaceListPage(listing);
-          setResultsAnnouncement(`${listing.total} documentos disponibles en la dependencia.`);
+          setResultsAnnouncement(listing.total === 1 ? '1 documento disponible en la dependencia.' : `${listing.total} documentos disponibles en la dependencia.`);
           if (Array.isArray(response) && pageNumber > 1) navigate({ page: null }, true);
           if (selectedIdRef.current && !listing.results.some((row) => row.document.id === selectedIdRef.current)) {
             navigate({ selected: null, match: null }, true);

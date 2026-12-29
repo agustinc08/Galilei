@@ -95,6 +95,14 @@ type FolderUploadReport = {
   done: boolean;
 };
 
+function countLabel(count: number, singular: string, plural = singular + "s") {
+  return `${count} ${count === 1 ? singular : plural}`;
+}
+
+function alreadySaved(count: number) {
+  return countLabel(count, "ya estaba guardado", "ya estaban guardados");
+}
+
 function folderLookupKey(parentId: string | null, name: string) {
   return `${parentId ?? "ROOT"}\u0000${name}`;
 }
@@ -276,7 +284,10 @@ export default function PersonalDocumentsPage() {
         }
       }
       const failed = results.filter((item) => item.status === "ERROR");
-      setNotice(failed.length ? `Se cargaron ${results.length - failed.length} archivo(s); ${failed.length} no se pudieron procesar.` : `${results.length} archivo(s) guardado(s) en ${destination}. Acceso: ${access}.`);
+      setNotice(failed.length
+        ? `${countLabel(results.length - failed.length, "archivo cargado", "archivos cargados")} · ${countLabel(failed.length, "no se pudo procesar", "no se pudieron procesar")}.`
+        : `${countLabel(results.length, "archivo guardado", "archivos guardados")} en ${destination}. Acceso: ${access}.`,
+      );
       if (failed.length) setError(failed.map((item) => item.message).filter(Boolean).join(" "));
       setSelectedFiles([]);
       await refresh();
@@ -395,7 +406,12 @@ export default function PersonalDocumentsPage() {
         duplicates: outcomes.filter((item) => item.status === "DUPLICATE").length,
         errors: outcomes.filter((item) => item.status === "ERROR").length, outcomes: [...outcomes], done: true };
       setFolderReport(finished);
-      setNotice(`${finished.added} documento(s) incorporado(s); ${finished.duplicates} ya estaban guardados; ${finished.omitted.length} omitidos; ${finished.errors} con error.`);
+      setNotice([
+        countLabel(finished.added, "documento incorporado", "documentos incorporados"),
+        alreadySaved(finished.duplicates),
+        countLabel(finished.omitted.length, "omitido"),
+        `${finished.errors} con error.`,
+      ].join(" · "));
       await refresh();
     } catch (cause) {
       setError(message(cause));
@@ -639,7 +655,7 @@ export default function PersonalDocumentsPage() {
                 <span className={styles.filePickerButton}>Elegir carpeta</span>
                 <span className={styles.filePickerSummary} aria-live="polite">
                   {selectedFolderName
-                    ? `${selectedFolderName} · ${folderSelection.files.length} válidos · ${folderSelection.omitted.length} omitidos`
+                    ? `${selectedFolderName} · ${countLabel(folderSelection.files.length, "válido")} · ${countLabel(folderSelection.omitted.length, "omitido")}`
                     : "Elegí una carpeta de tu equipo"}
                 </span>
               </label>
@@ -649,7 +665,8 @@ export default function PersonalDocumentsPage() {
               {!directoryPickerSupported ? <p className={styles.fieldHelp}>Este navegador no permite elegir carpetas. Abrí Galilei en un navegador compatible para usar esta opción.</p> : null}
               {folderSelection.files.length || folderSelection.omitted.length || folderSelection.errors.length ? (
                 <p className={styles.selectionSummary} role="status">
-                  {folderSelection.files.length} documento(s) listos; {folderSelection.omitted.length} omitidos y {folderSelection.errors.length} con error previo.
+                  {countLabel(folderSelection.files.length, "documento listo", "documentos listos")} ·{" "}
+                  {countLabel(folderSelection.omitted.length, "omitido")} · {folderSelection.errors.length} con error previo.
                 </p>
               ) : <p className={styles.uploadEmptyState}>Al elegir una carpeta vas a ver acá el destino y la cantidad de archivos válidos.</p>}
               {folderSelection.omitted.length ? (
@@ -672,10 +689,12 @@ export default function PersonalDocumentsPage() {
               {folderReport ? (
                 <div className={styles.folderProgress}>
                   <p role="status" aria-live="polite">
-                    {folderReport.done ? "Carpeta procesada." : "Analizando carpeta…"} {folderReport.processed} procesados, {Math.max(0, folderReport.total - folderReport.processed)} pendientes, {folderReport.omitted.length} omitidos y {folderReport.errors} con error.
+                    {folderReport.done ? "Carpeta procesada." : "Analizando carpeta…"}{" "}
+                    {countLabel(folderReport.processed, "procesado")}, {countLabel(Math.max(0, folderReport.total - folderReport.processed), "pendiente")},{" "}
+                    {countLabel(folderReport.omitted.length, "omitido")} y {folderReport.errors} con error.
                   </p>
                   <progress max={Math.max(1, folderReport.total)} value={folderReport.processed} aria-label="Progreso de carga de carpeta" />
-                  <p className={styles.fieldHelp}>{folderReport.added} incorporados · {folderReport.duplicates} ya estaban guardados</p>
+                  <p className={styles.fieldHelp}>{countLabel(folderReport.added, "incorporado")} · {alreadySaved(folderReport.duplicates)}</p>
                   {folderReport.done && (folderReport.errors > 0 || folderReport.omitted.length > 0) ? (
                     <Button type="button" variant="secondary" onClick={() => downloadUploadIssues([
                       ...folderReport.outcomes.filter((item) => item.status === "ERROR").map((item) => ({ name: item.name, status: "Error", reason: item.message ?? "No se pudo procesar" })),

@@ -260,7 +260,10 @@ export function PdfViewer({
       }
     };
 
-    void load();
+    // A mount cancelled in the same turn must not download the original twice.
+    queueMicrotask(() => {
+      if (active) void load();
+    });
 
     return () => {
       active = false;

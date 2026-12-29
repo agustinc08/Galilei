@@ -62,6 +62,10 @@ for (const role of ['REVISOR', 'ADMIN', 'OPERADOR', 'JURISPRUDENCIA']) {
     await installFixture(page, role, '/api/research/citation-candidates', { data: [item], meta: { total: 1 } });
     if (role === 'REVISOR') await page.setViewportSize({ width: 390, height: 844 });
     await page.goto('/citas-pendientes');
+    const source = page.locator('#citation-source-id');
+    await expect(source).toBeVisible();
+    await expect(source).toHaveAccessibleDescription(/referencias de este fallo/);
+    expect(await source.evaluate((el) => el.getBoundingClientRect().height)).toBeGreaterThanOrEqual(40);
     const card = page.getByRole('article').filter({ hasText: item.rawCitation });
     await expect(card.getByText(item.sourceSentence.caratula, { exact: true })).toBeVisible();
     await expect(card.getByText(/página física del PDF 2 · texto del PDF/)).toBeVisible();

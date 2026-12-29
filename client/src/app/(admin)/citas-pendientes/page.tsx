@@ -11,6 +11,7 @@ import { LoadingSpinner } from '@/components/ui/LoadingSpinner';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { StatusMessage } from '@/components/ui/StatusMessage';
 import type { ApiResponse } from '@/types/common';
+import ui from '@/components/ui/ui.module.css';
 import styles from './citation-review.module.css';
 
 type Candidate = {
@@ -116,16 +117,16 @@ export default function CitationReviewPage() {
   };
 
   return (
-    <section>
+    <section className={styles.page}>
       <PageHeader title="Revisión de citas" description="Las referencias detectadas son candidatas. Solo una revisión editorial las publica como relaciones verificadas." />
       <Card>
         <form className={styles.extractForm} onSubmit={(event) => void extract(event)}>
           <label htmlFor="citation-source-id">Detectar citas de un fallo específico</label>
           <div className={styles.extractControls}>
-            <input id="citation-source-id" type="number" min="1" step="1" value={sourceId} onChange={(event) => setSourceId(event.target.value)} placeholder="ID del fallo" required />
+            <input className={ui.input} aria-describedby="citation-source-help" id="citation-source-id" type="number" min="1" step="1" value={sourceId} onChange={(event) => setSourceId(event.target.value)} placeholder="ID del fallo" required />
             <Button type="submit" disabled={!sourceId}>Detectar candidatas</Button>
           </div>
-          <p>Analiza referencias cargadas y el texto paginado del PDF vinculado cuando coincide con el archivo del visor. No ejecuta un backfill ni cambia la búsqueda.</p>
+          <p id="citation-source-help">Analiza las referencias de este fallo y las páginas del PDF cuando coincide con el archivo del visor. La búsqueda y los demás fallos se mantienen sin cambios.</p>
         </form>
       </Card>
       {error ? <StatusMessage variant="error" title="Revisión no completada" message={error} /> : null}
@@ -154,7 +155,7 @@ export default function CitationReviewPage() {
                 {item.resolutionOutcome ? <p>Resolución automática: <strong>{item.resolutionOutcome}</strong>{item.resolutionReason ? ` · ${item.resolutionReason}` : ''}</p> : null}
                 <p>El destino propuesto se usa como sugerencia; una cita no determina vigencia ni autoridad legal.</p>
                 <label htmlFor={`target-${item.id}`}>ID del fallo destino publicado</label>
-                <input className={styles.targetInput} id={`target-${item.id}`} type="number" min="1" step="1" value={targetIds[item.id] ?? ''} onChange={(event) => setTargetIds((current) => ({ ...current, [item.id]: event.target.value }))} />
+                <input className={`${ui.input} ${styles.targetInput}`} id={`target-${item.id}`} type="number" min="1" step="1" value={targetIds[item.id] ?? ''} onChange={(event) => setTargetIds((current) => ({ ...current, [item.id]: event.target.value }))} />
                 <div className={styles.actions}>
                   <Button disabled={busyId === item.id || !targetIds[item.id]} onClick={() => void review(item, 'VERIFIED')}>Verificar relación</Button>
                   <Button variant="secondary" disabled={busyId === item.id} onClick={() => void review(item, 'UNRESOLVED')}>Sin resolver</Button>

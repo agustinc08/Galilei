@@ -105,6 +105,11 @@ test('navegación de colección, copy y confirmación accesible de borrado @coll
   await deleteTrigger.click();
   const dialog = page.getByRole('alertdialog', { name: 'Eliminar colección' });
   await expect(dialog).toBeVisible();
+  expect(await dialog.evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    return el.matches(':modal') && Math.abs(2 * r.x + r.width - document.documentElement.clientWidth) <= 2 &&
+      Math.abs(2 * r.y + r.height - innerHeight) <= 2;
+  })).toBe(true);
   await expect(dialog.getByRole('button', { name: 'Cancelar' })).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(dialog).toBeHidden();

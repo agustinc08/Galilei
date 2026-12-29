@@ -9,6 +9,7 @@ import { Card } from '@/components/ui/Card';
 import { LoadingSpinner } from '@/components/ui/LoadingSpinner';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { Pagination } from '@/components/ui/Pagination';
+import { Select } from '@/components/ui/Select';
 import { StatusMessage } from '@/components/ui/StatusMessage';
 import { SuggestionTag } from '@/components/ui/SuggestionTag';
 import { useCatalogos } from '@/hooks/use-catalogos';
@@ -19,10 +20,11 @@ import { downloadBlob } from '@/lib/utils';
 import { highlightSearchSnippet } from '@/lib/search-snippet-highlight';
 import { useAuth } from '@/hooks/use-auth';
 import { canAccessAdvancedJurisprudenceSearch } from '@/lib/jurisprudence-search-access';
-import { Link, useSearchParams } from '@/lib/router-compat';
+import { useSearchParams } from '@/lib/router-compat';
 import { safeContextualReturnTarget } from '@/lib/contextual-navigation';
 import type { PaginatedResponse } from '@/types/common';
 import type { BusquedaAvanzadaFilters, BusquedaResultado, FederatedSearchPage } from '@/types/busqueda';
+import advancedStyles from './busqueda-avanzada.module.css';
 
 type AdvancedResponse = PaginatedResponse<BusquedaResultado> & {
   federated?: FederatedSearchPage;
@@ -204,7 +206,7 @@ export default function BusquedaAvanzadaPage() {
   };
 
   return (
-    <div className={styles.section}>
+    <div className={`${styles.section} ${advancedStyles.advanced}`}>
       <PageHeader
         title="Búsqueda avanzada"
         description="Buscá sentencias o elegí Corpus para consultar documentos y transcripciones aprobadas."
@@ -216,17 +218,26 @@ export default function BusquedaAvanzadaPage() {
       {feedback ? <StatusMessage variant="success" title="Operacion realizada" message={feedback} /> : null}
       {error ? <StatusMessage variant="error" title="Error" message={error} /> : null}
 
-      <Card>
-        <label htmlFor="search-source">Buscar en</label>{' '}
-        <select id="search-source" value={corpusOnlySearch ? 'CORPUS' : 'SENTENCIAS'} onChange={event=>{
-          const corpus=event.target.value==='CORPUS';
-          setFilters(current=>({...current,fuenteDocumental:corpus?'CORPUS':undefined,page:1,
-            ...(!corpus?{digestoCollectionId:'',digestoTopicId:'',digestoTagId:''}:{})}));
-          clearResults();
-        }}>
-          <option value="SENTENCIAS">Sentencias</option>
-          <option value="CORPUS">Corpus general</option>
-        </select>
+      <Card className={advancedStyles.source}>
+        <Select
+          id="search-source"
+          label="Fuente documental"
+          value={corpusOnlySearch ? 'CORPUS' : 'SENTENCIAS'}
+          onChange={(event) => {
+            const corpus = event.target.value === 'CORPUS';
+            setFilters((current) => ({
+              ...current,
+              fuenteDocumental: corpus ? 'CORPUS' : undefined,
+              page: 1,
+              ...(!corpus ? { digestoCollectionId: '', digestoTopicId: '', digestoTagId: '' } : {}),
+            }));
+            clearResults();
+          }}
+          options={[
+            { label: 'Sentencias', value: 'SENTENCIAS' },
+            { label: 'Corpus general', value: 'CORPUS' },
+          ]}
+        />
       </Card>
 
       <BusquedaJurisprudenciaForm
@@ -254,22 +265,40 @@ export default function BusquedaAvanzadaPage() {
         mostrarGuardarBusqueda={canAdministerSearch}
       />
 
-      <Card>
-        <label htmlFor="digestoCollectionId">Colección Digesto</label>{' '}
-        <select id="digestoCollectionId" value={filters.digestoCollectionId ?? ''} onChange={(event) => selectTaxonomy('digestoCollectionId', event.target.value)}>
-          <option value="">Todas las colecciones</option>
-          {collections.map((collection) => <option key={collection.id} value={collection.id}>{collection.name}{collection._count ? ` (${collection._count.memberships})` : ''}</option>)}
-        </select>
-        {' '}<label htmlFor="digestoTopicId">Tema Digesto</label>{' '}
-        <select id="digestoTopicId" value={filters.digestoTopicId ?? ''} onChange={(event) => selectTaxonomy('digestoTopicId', event.target.value)}>
-          <option value="">Todos los temas</option>
-          {topics.map((topic) => <option key={topic.id} value={topic.id}>{topic.name}</option>)}
-        </select>
-        {' '}<label htmlFor="digestoTagId">Etiqueta Digesto</label>{' '}
-        <select id="digestoTagId" value={filters.digestoTagId ?? ''} onChange={(event) => selectTaxonomy('digestoTagId', event.target.value)}>
-          <option value="">Todas las etiquetas</option>
-          {tags.map((tag) => <option key={tag.id} value={tag.id}>{tag.name}</option>)}
-        </select>
+      <Card className={advancedStyles.digesto}>
+        <Select
+          id="digestoCollectionId"
+          label="Colección Digesto"
+          value={filters.digestoCollectionId ?? ''}
+          onChange={(event) => selectTaxonomy('digestoCollectionId', event.target.value)}
+          options={[
+            { label: 'Todas las colecciones', value: '' },
+            ...collections.map((collection) => ({
+              label: collection._count ? `${collection.name} (${collection._count.memberships})` : collection.name,
+              value: collection.id,
+            })),
+          ]}
+        />
+        <Select
+          id="digestoTopicId"
+          label="Tema Digesto"
+          value={filters.digestoTopicId ?? ''}
+          onChange={(event) => selectTaxonomy('digestoTopicId', event.target.value)}
+          options={[
+            { label: 'Todos los temas', value: '' },
+            ...topics.map((topic) => ({ label: topic.name, value: topic.id })),
+          ]}
+        />
+        <Select
+          id="digestoTagId"
+          label="Etiqueta Digesto"
+          value={filters.digestoTagId ?? ''}
+          onChange={(event) => selectTaxonomy('digestoTagId', event.target.value)}
+          options={[
+            { label: 'Todas las etiquetas', value: '' },
+            ...tags.map((tag) => ({ label: tag.name, value: tag.id })),
+          ]}
+        />
       </Card>
 
       {isLoading ? (
@@ -311,7 +340,7 @@ export default function BusquedaAvanzadaPage() {
           ) : null}
           {!corpusOnlySearch ? <ResultadosJurisprudencia modo="admin" data={result.data} query={filters.q} returnTo={advancedSearchReturnTo} /> : null}
           {corpusResults.length > 0 ? (
-            <section className={styles.section} aria-label="Documentos del Corpus">
+            <section className={`${styles.section} ${advancedStyles.corpus}`} aria-label="Documentos del Corpus">
               <PageHeader title="Corpus documental" description={`${corpusResults.length} ${corpusResults.length === 1 ? 'documento del corpus' : 'documentos del corpus'} en esta página de resultados federados.`} />
               {corpusResults.map((item) => (
                 <Card key={item.id}>
@@ -329,7 +358,15 @@ export default function BusquedaAvanzadaPage() {
                     {item.snippet ? <p>{highlightSearchSnippet(item.snippet, { query: filters.q, exactPhrase: filters.fraseExacta, excluded: filters.excluir, className: styles.snippetMatch })}</p> : null}
                     {typeof item.metadata.pageNumber === 'number' && item.metadata.pageNumber > 0 ? <span>Página física {item.metadata.pageNumber}</span> : null}
                     <div className={styles.inlineActions}>
-                      <Link aria-label={typeof item.metadata.pageNumber === 'number' && item.metadata.pageNumber > 0 ? `Abrir ${item.title ?? 'documento'} en página ${item.metadata.pageNumber}` : `Abrir ${item.title ?? 'documento'}`} href={`/corpus/${encodeURIComponent(item.sourceId)}?q=${encodeURIComponent(filters.q ?? '')}${typeof item.metadata.pageNumber === 'number' && item.metadata.pageNumber > 0 ? `&page=${item.metadata.pageNumber}` : ''}`}>{typeof item.metadata.pageNumber === 'number' && item.metadata.pageNumber > 0 ? `Abrir en página ${item.metadata.pageNumber}` : 'Abrir documento'}</Link>
+                      <ButtonLink
+                        variant="secondary"
+                        href={`/corpus/${encodeURIComponent(item.sourceId)}?q=${encodeURIComponent(filters.q ?? '')}${typeof item.metadata.pageNumber === 'number' && item.metadata.pageNumber > 0 ? `&page=${item.metadata.pageNumber}` : ''}`}
+                      >
+                        Abrir {item.title ?? 'documento'}
+                        {typeof item.metadata.pageNumber === 'number' && item.metadata.pageNumber > 0
+                          ? ` en página ${item.metadata.pageNumber}`
+                          : ''}
+                      </ButtonLink>
                     </div>
                   </div>
                 </Card>

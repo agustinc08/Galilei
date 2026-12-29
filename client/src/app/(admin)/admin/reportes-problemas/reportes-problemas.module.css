@@ -1,5 +1,6 @@
 .page {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 1rem;
 }
 
@@ -35,6 +36,8 @@
 
 .report {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
   gap: 0.85rem;
   padding: 1rem;
 }
@@ -72,7 +75,15 @@
   font-size: 0.9rem;
 }
 
+.tracking {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem;
+}
+
 .controls {
+  border: 0;
+  min-width: 0;
   align-items: start;
   flex-wrap: wrap;
 }
@@ -113,6 +124,10 @@
   resize: vertical;
 }
 
+.field input:invalid {
+  border-color: #b42318;
+}
+
 .footer,
 .pagination {
   flex-wrap: wrap;
@@ -124,6 +139,11 @@
 }
 
 @media (max-width: 640px) {
+  .filters > label { flex: 1 1 100%; }
+  .total { padding: 0; }
+  .controls > label { min-width: 0; flex-basis: 100%; }
+  .footer button { width: 100%; }
+
   .report {
     padding: 0.75rem;
   }

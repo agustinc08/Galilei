@@ -1,0 +1,36 @@
+.source,
+.digesto {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+/* El campo de origen coincide con la primera columna de Digesto. */
+@media (min-width: 761px) {
+  .source,
+  .digesto {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+/* Reservar espacio para la opción más extensa de Coincidencia. */
+@media (min-width: 601px) {
+  .advanced form > div:has(> label > select) {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  }
+}
+
+/* Alinear Limpiar filtros con el borde inferior del control Formato. */
+.advanced form > div > button {
+  align-self: end;
+}
+
+.corpus {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.corpus a {
+  min-height: 44px;
+  padding-block: 8px;
+}

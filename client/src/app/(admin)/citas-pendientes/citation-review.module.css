@@ -1,8 +1,32 @@
+.page {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem;
+}
+
 .extractForm {
   display: grid;
   gap: 0.5rem;
   max-width: 38rem;
-  margin-bottom: 1rem;
+}
+
+.extractForm label,
+.candidate label {
+  font-weight: 600;
+}
+
+.extractForm p {
+  line-height: 1.5;
+  color: var(--text-secondary, #475569);
+}
+
+.extractControls input {
+  flex: 1 1 12rem;
+  min-width: 0;
+}
+
+@media (max-width: 600px) {
+  .extractControls input { flex: none; }
 }
 
 .extractControls,
@@ -16,7 +40,6 @@
 .candidateList {
   display: grid;
   gap: 1rem;
-  margin-top: 1rem;
 }
 
 .candidate {

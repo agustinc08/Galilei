@@ -126,6 +126,7 @@ test('Ingreso conserva el motivo de rechazo del PDF al actualizar la cola @produ
   await page.getByRole('button', { name: 'Recibir PDF' }).click();
   await expect(page.getByText('lista-2.pdf')).toBeVisible();
   await expect(page.getByText('No se pudo validar el PDF de prueba.')).toBeVisible();
+  await page.screenshot({ path: test.info().outputPath('G35-3.png'), fullPage: true, animations: 'disabled' });
 });
 
 for (const role of editableRoles) {

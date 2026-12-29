@@ -1188,9 +1188,7 @@ function WorkspaceLocation({ directory, workspaceId }: {
     const finalRows = Array.from(outcomes.values()).filter((row) =>
       folderImportRows.some((selected) => selected.id === row.id),
     );
-    const completed = finalRows.filter(
-      (row) => row.status === "Completado" || row.status === "Ya estaba cargado",
-    ).length;
+    const added = finalRows.filter((row) => row.status === "Completado").length;
     const failures = finalRows.filter((row) => row.status === "Error").length;
     const notSent = finalRows.filter((row) => row.status === "No enviado").length;
     const duplicates = finalRows.filter(
@@ -1229,9 +1227,14 @@ function WorkspaceLocation({ directory, workspaceId }: {
       );
     }
     setUploading(false);
-    setNotice(
-      `${completed} archivo(s) incorporado(s); ${duplicates} duplicado(s) omitido(s); ${failures} con error${notSent ? `; ${notSent} no enviados` : ""}.`,
-    );
+    const summary = [
+      countLabel(finalRows.length, "archivo admitido", "archivos admitidos"),
+      countLabel(added, "incorporado"),
+      countLabel(duplicates, "duplicado omitido", "duplicados omitidos"),
+      `${failures} con error`,
+    ];
+    if (notSent) summary.push(countLabel(notSent, "no enviado", "no enviados"));
+    setNotice(summary.join(" · ") + ".");
   }
 
   function cancelRemainingFolderUploads() {

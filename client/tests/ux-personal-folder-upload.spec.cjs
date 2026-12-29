@@ -15,6 +15,59 @@ const QA_USER = {
   rol: { id: 1, nombre: 'ADMIN' },
 };
 
+test('Mis documentos distingue archivos cargados, omitidos y duplicados @folder-upload @upload-summary', async ({ page }) => {
+  await page.route('**/api/auth/me', (route) => route.fulfill({ json: QA_USER }));
+  await page.route('**/api/workspaces/mine', (route) => route.fulfill({ json: [] }));
+  await page.route('**/api/personal/folders**', (route) => route.fulfill({
+    json: route.request().method() === 'POST' ? { id: 'personal-folder-qa' } : [],
+  }));
+  await page.route('**/api/personal/documents**', async (route) => {
+    const request = route.request();
+    if (request.method() === 'GET') return route.fulfill({ json: [] });
+    const names = [...request.postDataBuffer().toString('latin1').matchAll(/filename="([^"]+)"/gu)].map((match) => match[1]);
+    const results = names.map((name) => name.startsWith('error')
+      ? { status: 'ERROR', message: 'Archivo de prueba inválido.' }
+      : { status: 'INDEXED', duplicate: name === 'repetido.pdf' });
+    return route.fulfill({ json: { destination: 'Mis documentos', access: 'Sólo vos', results } });
+  });
+  await page.goto('/personal');
+  const upload = async (names, summary) => {
+    await page.locator('#personal-upload-files').setInputFiles(names.map((name) => ({
+      name, mimeType: 'application/pdf', buffer: Buffer.from('%PDF synthetic QA'),
+    })));
+    await page.getByRole('button', { name: 'Guardar en Mis documentos' }).click();
+    await expect(page.getByText(summary, { exact: true })).toBeVisible();
+  };
+  await upload(['uno.pdf'], '1 archivo guardado en Mis documentos. Acceso: Sólo vos.');
+  await upload(['dos.pdf', 'tres.pdf'], '2 archivos guardados en Mis documentos. Acceso: Sólo vos.');
+  await upload(['bien.pdf', 'error.pdf'], '1 archivo cargado · 1 no se pudo procesar.');
+  await upload(['error-1.pdf', 'error-2.pdf'], '0 archivos cargados · 2 no se pudieron procesar.');
+
+  const select = async (name) => {
+    await page.locator('#personal-folder-upload').evaluate((input, filename) => {
+      const transfer = new DataTransfer();
+      for (const fileName of [filename, 'nota.png']) {
+        const file = new File(['contenido sintético'], fileName, { type: fileName.endsWith('.pdf') ? 'application/pdf' : 'image/png' });
+        Object.defineProperty(file, 'webkitRelativePath', { value: 'Muestra/' + fileName });
+        transfer.items.add(file);
+      }
+      input.files = transfer.files;
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+    }, name);
+    await expect(page.getByText('Muestra · 1 válido · 1 omitido', { exact: true })).toBeVisible();
+    await expect(page.getByText('1 documento listo · 1 omitido · 0 con error previo.', { exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Incorporar documentos válidos' }).click();
+    await expect(page.getByText('Carpeta procesada. 1 procesado, 0 pendientes, 1 omitido y 0 con error.', { exact: true })).toBeVisible();
+  };
+  await select('nuevo.pdf');
+  await expect(page.getByText('1 documento incorporado · 0 ya estaban guardados · 1 omitido · 0 con error.', { exact: true })).toBeVisible();
+  await select('repetido.pdf');
+  await expect(page.getByText('0 documentos incorporados · 1 ya estaba guardado · 1 omitido · 0 con error.', { exact: true })).toBeVisible();
+  await expect(page.getByText('0 incorporados · 1 ya estaba guardado', { exact: true })).toBeVisible();
+  expect(page.__uxQaDiagnostics.pageErrors).toEqual([]);
+  expect(page.__uxQaDiagnostics.networkErrors).toEqual([]);
+});
+
 test('sube una carpeta con estructura, omite formatos ajenos y aísla un archivo inválido @folder-upload', async ({ page }, testInfo) => {
   const folders = [];
   const documentsByFolder = new Map();
@@ -104,10 +157,10 @@ test('sube una carpeta con estructura, omite formatos ajenos y aísla un archivo
   await expect(selectionLabel).toContainText('Lote legal');
   await expect(selectionLabel).toContainText('5 válidos');
   await expect(page.getByText('Antes de subir, revisá el resumen detectado.', { exact: false })).toBeVisible();
-  await expect(page.getByRole('status').filter({ hasText: '5 documento(s) listos; 3 omitidos y 0 con error previo.' })).toBeVisible();
+  await expect(page.getByRole('status').filter({ hasText: '5 documentos listos · 3 omitidos · 0 con error previo.' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Incorporar documentos válidos' })).toBeEnabled();
   await page.getByRole('button', { name: 'Incorporar documentos válidos' }).click();
-  await expect(page.getByRole('status').filter({ hasText: '4 documento(s) incorporado(s); 0 ya estaban guardados; 3 omitidos; 1 con error.' })).toBeVisible();
+  await expect(page.getByRole('status').filter({ hasText: '4 documentos incorporados · 0 ya estaban guardados · 3 omitidos · 1 con error.' })).toBeVisible();
   await expect(page.getByText('Carpeta procesada.', { exact: false })).toBeVisible();
   expect(uploadedNames).toContain('ilegible.pdf');
   expect(uploadedNames).toContain('informe.docx');

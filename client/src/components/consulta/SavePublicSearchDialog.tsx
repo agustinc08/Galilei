@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import styles from './consulta.module.css';
@@ -14,30 +14,38 @@ type Props = {
 
 export function SavePublicSearchDialog({ open, saving, onClose, onSave }: Props) {
   const dialogRef = useRef<HTMLDialogElement>(null);
-  const returnFocusRef = useRef<HTMLElement | null>(null);
   const [name, setName] = useState('');
 
-  useEffect(() => {
-    if (!open) return;
-    returnFocusRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    dialogRef.current?.querySelector<HTMLInputElement>('input')?.focus();
-    return () => returnFocusRef.current?.focus();
+  useLayoutEffect(() => {
+    const dialog = dialogRef.current;
+    if (!open || !dialog) return;
+    const trigger = document.activeElement;
+    if (!dialog.open) dialog.showModal();
+    dialog.querySelector<HTMLInputElement>('input')?.focus();
+    return () => {
+      dialog.close();
+      if (trigger instanceof HTMLElement && trigger.isConnected) trigger.focus();
+    };
   }, [open]);
 
   if (!open) return null;
 
   return (
     <dialog
-      open
       ref={dialogRef}
+      onCancel={(event) => {
+        event.preventDefault();
+        if (!saving) onClose();
+      }}
       className={styles.modalOverlay}
       aria-modal="true"
       aria-labelledby="save-public-search-title"
       aria-describedby="save-public-search-description"
       onKeyDown={(event) => {
-        if (event.key === 'Escape' && !saving) {
+        if (event.key === 'Escape') {
+          event.preventDefault();
           event.stopPropagation();
-          onClose();
+          if (!saving) onClose();
           return;
         }
         if (event.key !== 'Tab') return;

@@ -227,8 +227,14 @@ test.describe('Galilei · navegación y lectura @product-polish @visual-final', 
     await field.fill('2147483648');
     await expect(field).toHaveAttribute('aria-invalid', 'true');
     await expect(lookup).toBeDisabled();
-    const original = await field.evaluate((el) => getComputedStyle(el).borderColor);
+    const original = 'rgb(180, 35, 24)';
+    await expect(field).toHaveCSS('border-color', original);
     await field.hover();
+    await field.evaluate(async (el) => {
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+      await Promise.all(el.getAnimations().filter((animation) => animation instanceof CSSTransition)
+        .map((animation) => animation.finished));
+    });
     await expect(field).toHaveCSS('border-color', original);
     await expect(field).toHaveCSS('outline-color', 'rgb(23, 105, 170)');
     await field.fill('901');

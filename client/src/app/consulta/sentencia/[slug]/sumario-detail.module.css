@@ -48,7 +48,7 @@
 .relatedMeta dt { color: #51697e; }
 .relatedMeta dd { min-width: 0; margin: 0; color: #344e62; font-weight: 600; overflow-wrap: anywhere; }
 .relatedActions { display: grid; gap: 8px; margin-top: 2px; }
-.relatedActions :global(a) { display: block; }
+.relatedActions :global(a) { width: 100%; }
 .relatedActions :global(button) { width: 100%; }
 .pdfLink { display: flex !important; min-height: 40px; align-items: center; justify-content: center; padding: 8px 14px; border: 1px solid #b7ccd9; border-radius: 8px; color: #234c67; background: #f4f9fc; font-size: 14px; font-weight: 650; line-height: 1.3; text-align: center; text-decoration: none; }
 .pdfLink:hover { background: #eaf3f8; }

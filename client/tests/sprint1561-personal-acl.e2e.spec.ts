@@ -469,7 +469,7 @@ test('Sprint 15.6.1 personal, shared and restricted documents stay isolated thro
   await page.getByRole('heading', { name: 'Subir documento' }).locator('xpath=ancestor::section[1]')
     .screenshot({ path: resolve(screenshots, 'upload-private.png') });
   await page.getByRole('button', { name: 'Guardar en Mis documentos' }).click();
-  await expect(page.getByRole('status')).toContainText('1 archivo(s) guardado(s)', { timeout: 30_000 });
+  await expect(page.getByRole('status')).toContainText('1 archivo guardado', { timeout: 30_000 });
   const personalPdfName = `personal-viewer-${runId}.pdf`;
   const personalPdfBuffer = Buffer.concat([
     fixturePdf,
@@ -479,7 +479,7 @@ test('Sprint 15.6.1 personal, shared and restricted documents stay isolated thro
   saveManifest();
   await pageFileInput.setInputFiles({ name: personalPdfName, mimeType: 'application/pdf', buffer: personalPdfBuffer });
   await page.getByRole('button', { name: 'Guardar en Mis documentos' }).click();
-  await expect(page.getByRole('status')).toContainText('1 archivo(s) guardado(s)', { timeout: 30_000 });
+  await expect(page.getByRole('status')).toContainText('1 archivo guardado', { timeout: 30_000 });
   const personalListResponse = await request.get(`${apiBase}/personal/documents`, { headers: operatorHeaders, params: { folderId: 'ROOT' } });
   expect(personalListResponse.ok()).toBeTruthy();
   const personalList = await personalListResponse.json() as Array<{ documentId: string; document: { file: { filename: string } | null } }>;

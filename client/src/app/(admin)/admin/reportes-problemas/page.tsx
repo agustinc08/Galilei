@@ -61,7 +61,9 @@ export default function ReportesProblemasPage() {
   const [page, setPage] = useState(1);
   const [reloadKey, setReloadKey] = useState(0);
   const [reports, setReports] = useState<ReporteProblema[]>([]);
-  const [edits, setEdits] = useState<Record<number, EditState>>({});
+  // Keep only the fields changed locally. Refreshes can update the rest of each report.
+  const [edits, setEdits] = useState<Record<number, Partial<EditState>>>({});
+  const [loadFailed, setLoadFailed] = useState(false);
   const [meta, setMeta] = useState<ReportListResponse["meta"]>({
     total: 0,
     page: 1,
@@ -82,27 +84,22 @@ export default function ReportesProblemasPage() {
       .get<ReportListResponse>(`/admin/reportes-problemas?${query.toString()}`)
       .then((response) => {
         if (!active) return;
+        const lastPage = Math.max(1, response.meta.pageCount);
+        if (page > lastPage) {
+          active = false;
+          setPage(lastPage);
+          return;
+        }
+        setLoadFailed(false);
         setError(null);
         setReports(response.data);
         setMeta(response.meta);
-        setEdits(
-          Object.fromEntries(
-            response.data.map((report) => [
-              report.id,
-              {
-                estado: report.estado,
-                prioridad: report.prioridad,
-                notasAdmin: report.notasAdmin ?? "",
-                duplicadoDeId: report.duplicadoDeId
-                  ? String(report.duplicadoDeId)
-                  : "",
-              },
-            ]),
-          ),
-        );
       })
       .catch(() => {
-        if (active) setError("No se pudieron cargar los reportes.");
+        if (!active) return;
+        setLoadFailed(true);
+        setReports([]);
+        setError("No se pudieron cargar los reportes.");
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -112,13 +109,29 @@ export default function ReportesProblemasPage() {
     };
   }, [estado, page, prioridad, reloadKey]);
 
+  function changeList() {
+    setError(null);
+    setNotice(null);
+    setLoading(true);
+  }
+
+  function editFor(report: ReporteProblema): EditState {
+    return {
+      estado: report.estado,
+      prioridad: report.prioridad,
+      notasAdmin: report.notasAdmin ?? "",
+      duplicadoDeId: report.duplicadoDeId ? String(report.duplicadoDeId) : "",
+      ...edits[report.id],
+    };
+  }
+
   function updateEdit(id: number, patch: Partial<EditState>) {
     setEdits((current) => ({ ...current, [id]: { ...current[id], ...patch } }));
   }
 
   async function save(report: ReporteProblema) {
-    const edit = edits[report.id];
-    if (!edit || savingId !== null) return;
+    if (savingId !== null || loading || loadFailed) return;
+    const edit = editFor(report);
     setSavingId(report.id);
     setNotice(null);
     setError(null);
@@ -129,6 +142,11 @@ export default function ReportesProblemasPage() {
         prioridad: edit.prioridad,
         notasAdmin: edit.notasAdmin,
         duplicadoDeId: duplicate ? Number(duplicate) : null,
+      });
+      setEdits((current) => {
+        const remaining = { ...current };
+        delete remaining[report.id];
+        return remaining;
       });
       setNotice(`Se actualizó el reporte ${report.id}.`);
       setLoading(true);
@@ -154,8 +172,9 @@ export default function ReportesProblemasPage() {
           label="Estado"
           options={statuses}
           value={estado}
+          disabled={savingId !== null}
           onChange={(event) => {
-            setLoading(true);
+            changeList();
             setEstado(event.target.value as ReporteProblemaStatus | "");
             setPage(1);
           }}
@@ -165,13 +184,16 @@ export default function ReportesProblemasPage() {
           label="Prioridad"
           options={priorities}
           value={prioridad}
+          disabled={savingId !== null}
           onChange={(event) => {
-            setLoading(true);
+            changeList();
             setPrioridad(event.target.value as ReporteProblemaPriority | "");
             setPage(1);
           }}
         />
-        <span className={styles.total}>{meta.total} reporte(s)</span>
+        {!loading && !loadFailed ? (
+          <span className={styles.total} aria-live="polite">{meta.total} {meta.total === 1 ? "reporte" : "reportes"}</span>
+        ) : null}
       </div>
       {error ? (
         <StatusMessage
@@ -189,6 +211,13 @@ export default function ReportesProblemasPage() {
       ) : null}
       {loading ? (
         <p role="status">Cargando reportes…</p>
+      ) : loadFailed ? (
+        <div>
+          <Button variant="secondary" onClick={() => {
+            changeList();
+            setReloadKey((value) => value + 1);
+          }}>Reintentar</Button>
+        </div>
       ) : reports.length === 0 ? (
         <EmptyState
           title="No hay reportes"
@@ -197,8 +226,7 @@ export default function ReportesProblemasPage() {
       ) : (
         <div className={styles.list}>
           {reports.map((report) => {
-            const edit = edits[report.id];
-            if (!edit) return null;
+            const edit = editFor(report);
             const lastObservedAt = report.duplicados.reduce(
               (latest, duplicate) =>
                 new Date(duplicate.createdAt) > new Date(latest)
@@ -250,101 +278,111 @@ export default function ReportesProblemasPage() {
                       <span>Relacionado con #{report.duplicadoDe.id}</span>
                     ) : null}
                   </div>
-                  <div className={styles.controls}>
-                    <Select
-                      id={`report-${report.id}-status`}
-                      label="Estado"
-                      options={
-                        statuses.filter((option) => option.value !== "") as {
-                          label: string;
-                          value: string;
-                        }[]
-                      }
-                      value={edit.estado}
-                      onChange={(event) =>
-                        updateEdit(report.id, {
-                          estado: event.target.value as ReporteProblemaStatus,
-                        })
-                      }
-                    />
-                    <Select
-                      id={`report-${report.id}-priority`}
-                      label="Prioridad"
-                      options={
-                        priorities.filter((option) => option.value !== "") as {
-                          label: string;
-                          value: string;
-                        }[]
-                      }
-                      value={edit.prioridad}
-                      onChange={(event) =>
-                        updateEdit(report.id, {
-                          prioridad: event.target
-                            .value as ReporteProblemaPriority,
-                        })
-                      }
-                    />
-                    <label
-                      className={styles.field}
-                      htmlFor={`report-${report.id}-notes`}
-                    >
-                      <span>Observaciones internas</span>
-                      <textarea
-                        id={`report-${report.id}-notes`}
-                        value={edit.notasAdmin}
-                        maxLength={4000}
-                        rows={3}
+                  <form className={styles.tracking} onSubmit={(event) => {
+                    event.preventDefault();
+                    void save(report);
+                  }}>
+                    <fieldset className={styles.controls} disabled={savingId === report.id} aria-label={`Seguimiento del reporte ${report.id}`}>
+                      <Select
+                        id={`report-${report.id}-status`}
+                        label="Estado"
+                        options={
+                          statuses.filter((option) => option.value !== "") as {
+                            label: string;
+                            value: string;
+                          }[]
+                        }
+                        value={edit.estado}
                         onChange={(event) =>
                           updateEdit(report.id, {
-                            notasAdmin: event.target.value,
+                            estado: event.target.value as ReporteProblemaStatus,
                           })
                         }
                       />
-                    </label>
-                    <label
-                      className={styles.field}
-                      htmlFor={`report-${report.id}-duplicate`}
-                    >
-                      <span>
-                        Reporte original relacionado <em>Opcional</em>
-                      </span>
-                      <input
-                        id={`report-${report.id}-duplicate`}
-                        type="number"
-                        min={1}
-                        max={report.id - 1}
-                        value={edit.duplicadoDeId}
+                      <Select
+                        id={`report-${report.id}-priority`}
+                        label="Prioridad"
+                        options={
+                          priorities.filter((option) => option.value !== "") as {
+                            label: string;
+                            value: string;
+                          }[]
+                        }
+                        value={edit.prioridad}
                         onChange={(event) =>
                           updateEdit(report.id, {
-                            duplicadoDeId: event.target.value,
+                            prioridad: event.target
+                              .value as ReporteProblemaPriority,
                           })
                         }
                       />
-                    </label>
-                  </div>
-                  <footer className={styles.footer}>
-                    <span>Estado actual: {statusLabels[report.estado]}</span>
-                    <Button
-                      onClick={() => void save(report)}
-                      disabled={savingId !== null}
-                    >
-                      {savingId === report.id
-                        ? "Guardando…"
-                        : "Guardar seguimiento"}
-                    </Button>
-                  </footer>
+                      <label
+                        className={styles.field}
+                        htmlFor={`report-${report.id}-notes`}
+                      >
+                        <span>Observaciones internas</span>
+                        <textarea
+                          id={`report-${report.id}-notes`}
+                          value={edit.notasAdmin}
+                          maxLength={4000}
+                          rows={3}
+                          onChange={(event) =>
+                            updateEdit(report.id, {
+                              notasAdmin: event.target.value,
+                            })
+                          }
+                        />
+                      </label>
+                      <label
+                        className={styles.field}
+                        htmlFor={`report-${report.id}-duplicate`}
+                      >
+                        <span>
+                          Reporte original relacionado <em>Opcional</em>
+                        </span>
+                        <input
+                          id={`report-${report.id}-duplicate`}
+                          type="number"
+                          min={1}
+                          max={report.id - 1}
+                          disabled={report.id <= 1}
+                          aria-describedby={`report-${report.id}-range`}
+                          value={edit.duplicadoDeId}
+                          onChange={(event) =>
+                            updateEdit(report.id, {
+                              duplicadoDeId: event.target.value,
+                            })
+                          }
+                        />
+                        <em id={`report-${report.id}-range`}>
+                          {report.id > 1 ? `Ingresá un número de reporte anterior a ${report.id}.` : "Es el primer reporte."}
+                        </em>
+                      </label>
+                    </fieldset>
+                    <footer className={styles.footer}>
+                      <span>Estado actual: {statusLabels[report.estado]}</span>
+                      <Button
+                        type="submit"
+                        disabled={savingId !== null}
+                      >
+                        {savingId === report.id
+                          ? "Guardando…"
+                          : "Guardar seguimiento"}
+                      </Button>
+                    </footer>
+                  </form>
                 </article>
               </Card>
             );
           })}
         </div>
       )}
-      <nav className={styles.pagination} aria-label="Paginación de reportes">
+      {!loadFailed && meta.pageCount > 1 ? <nav className={styles.pagination} aria-label="Paginación de reportes">
         <Button
           variant="secondary"
-          disabled={page <= 1 || loading}
+          disabled={page <= 1 || loading || savingId !== null}
           onClick={() => {
-            setLoading(true);
+            changeList();
             setPage((value) => value - 1);
           }}
         >
@@ -355,15 +393,15 @@ export default function ReportesProblemasPage() {
         </span>
         <Button
           variant="secondary"
-          disabled={loading || page >= meta.pageCount}
+          disabled={loading || page >= meta.pageCount || savingId !== null}
           onClick={() => {
-            setLoading(true);
+            changeList();
             setPage((value) => value + 1);
           }}
         >
           Siguiente
         </Button>
-      </nav>
+      </nav> : null}
     </div>
   );
 }

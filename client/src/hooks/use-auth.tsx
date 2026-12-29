@@ -118,7 +118,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
     };
 
-    void bootstrap();
+    // Do not start a second request or consume the one-time notice on a discarded mount.
+    queueMicrotask(() => {
+      if (active) void bootstrap();
+    });
 
     return () => {
       active = false;

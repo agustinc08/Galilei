@@ -129,6 +129,9 @@ test('perfiles de Sala y Juzgado conservan navegación de trabajo sin herramient
   ]) {
     currentWorkspace = { id: `synthetic-${scenario.id}`, type: scenario.type, role: scenario.role };
     await page.goto(`/spaces?workspaceId=${currentWorkspace.id}`);
+    // Wait for the requested workspace, not only for the persistent shell.
+    await expect(page.getByText('documento-qa.pdf', { exact: true }).first()).toBeVisible();
+    await expect(page.getByText('1 documento disponible en la dependencia.', { exact: true })).toBeAttached();
 
     const mainNavigation = page.getByRole('navigation', { name: 'Navegación principal' });
     await expect(mainNavigation.getByRole('link', { name: /Mi Sala \/ Juzgado/u })).toBeVisible();

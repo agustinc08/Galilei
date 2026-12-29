@@ -774,6 +774,13 @@ test('authorized researcher can favorite results, copy an authoritative citation
   const saveSearchDialog = page.getByRole('dialog', { name: 'Guardar búsqueda' });
   await saveTrigger.click();
   await expect(saveSearchDialog.getByLabel('Nombre')).toBeFocused();
+  expect(await saveSearchDialog.evaluate((dialog) => {
+    const form = dialog.querySelector('form')!.getBoundingClientRect();
+    const overlay = dialog.getBoundingClientRect();
+    return dialog.matches(':modal') && overlay.width >= document.documentElement.clientWidth &&
+      overlay.height >= innerHeight && Math.abs(form.x + form.width / 2 - overlay.width / 2) < 2 &&
+      Math.abs(form.y + form.height / 2 - innerHeight / 2) < 2;
+  })).toBe(true);
   await page.keyboard.press('Escape');
   await expect(saveSearchDialog).toHaveCount(0);
   await expect(saveTrigger).toBeFocused();
@@ -1246,6 +1253,12 @@ test('private collections keep references and notes scoped while collection acti
   await page.locator('article').first().getByText('Más acciones', { exact: true }).click();
   await page.getByRole('button', { name: 'Agregar a colección' }).click();
   const dialog = page.getByRole('dialog', { name: 'Agregar a una colección' });
+  await expect(dialog).toBeVisible();
+  expect(await dialog.evaluate((element) => {
+    const rect = element.getBoundingClientRect();
+    return element.matches(':modal') && Math.abs(rect.left * 2 + rect.width - document.documentElement.clientWidth) <= 2 &&
+      Math.abs(rect.top * 2 + rect.height - innerHeight) <= 2;
+  })).toBe(true);
   await expect(dialog).toContainText('privadas de tu cuenta');
   await dialog.getByRole('button', { name: 'Agregar fallo' }).click();
   await expect(page.getByRole('status').filter({ hasText: 'Fallo agregado a la colección' })).toBeVisible();

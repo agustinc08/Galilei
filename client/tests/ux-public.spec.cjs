@@ -53,16 +53,24 @@ test.describe('public entry routes @public @responsive', () => {
       }
       expect(focused).not.toBeNull();
       expect(focused.focusVisible).toBe(true);
+      await expect(page.getByLabel('Correo electrónico')).toBeFocused();
+      await page.keyboard.press('Tab');
+      await expect(page.getByLabel('Contraseña')).toBeFocused();
+      expect(await page.getByLabel('Contraseña').evaluate((el) => el.matches(':focus-visible'))).toBe(true);
       await page.keyboard.press('Shift+Tab');
+      await expect(page.getByLabel('Correo electrónico')).toBeFocused();
       const reverseFocused = await page.evaluate(() => document.activeElement instanceof HTMLElement
         ? { tag: document.activeElement.tagName, id: document.activeElement.id, name: document.activeElement.getAttribute('name') }
         : null);
-      expect(reverseFocused).not.toEqual({ tag: focused.tag, id: focused.id, name: focused.name });
+      expect(reverseFocused).toEqual({ tag: focused.tag, id: focused.id, name: focused.name });
       await page.keyboard.press('Tab');
       const forwardFocused = await page.evaluate(() => document.activeElement instanceof HTMLElement
         ? { tag: document.activeElement.tagName, id: document.activeElement.id, name: document.activeElement.getAttribute('name') }
         : null);
-      expect(forwardFocused).toEqual({ tag: focused.tag, id: focused.id, name: focused.name });
+      expect(forwardFocused).not.toEqual(reverseFocused);
+      expect(forwardFocused).toMatchObject({ tag: 'INPUT', id: 'login-password' });
+      await page.keyboard.press('Shift+Tab');
+      await expect(page.getByLabel('Correo electrónico')).toBeFocused();
       await captureAndCheck(page, testInfo, { id: 'login', route: '/login', durationMs: Date.now() - started, notes: [`Tab / Shift+Tab focus: ${JSON.stringify(focused)}`] });
     });
   }
@@ -243,7 +251,20 @@ test.describe('public Search and Viewer journey @public @responsive @search @vie
       await expect(page.getByLabel('Página')).toBeVisible();
       await expect(page.getByLabel('Zoom')).toBeVisible();
       await expect(page.getByText('Documento de muestra.pdf')).toBeVisible();
-      await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+      const nativeClipboard = testInfo.project.use.browserName === 'chromium';
+      if (nativeClipboard) {
+        await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: new URL(page.url()).origin });
+      } else {
+        // Playwright's clipboard permissions are Chromium-only. Assert the browser
+        // API call and its complete payload separately from native clipboard I/O.
+        await page.evaluate(() => {
+          window.__qaPassageWrites = [];
+          Object.defineProperty(navigator, 'clipboard', {
+            configurable: true,
+            value: { writeText: async (text) => { window.__qaPassageWrites.push(text); } },
+          });
+        });
+      }
       await page.getByRole('button', { name: 'Buscar dentro del fallo' }).click();
       const pdfSearch = page.getByLabel('Buscar en este fallo');
       await expect(pdfSearch).toBeFocused();
@@ -252,12 +273,15 @@ test.describe('public Search and Viewer journey @public @responsive @search @vie
       await expect(page.getByRole('status').filter({ hasText: /1 de 1 · Página 1/u })).toBeVisible();
       await page.getByRole('button', { name: 'Copiar fragmento + cita' }).click();
       await expect(page.getByRole('status').filter({ hasText: 'Fragmento y cita copiados' })).toBeVisible();
-      const passageCitation = await page.evaluate(() => navigator.clipboard.readText());
-      expect(passageCitation).toBe('“responsabilidad civil” — Cámara Civil, Sala I, p. 1');
+      const citations = nativeClipboard
+        ? [await page.evaluate(() => navigator.clipboard.readText())]
+        : await page.evaluate(() => window.__qaPassageWrites);
+      expect(citations).toEqual(['“responsabilidad civil” — Cámara Civil, Sala I, p. 1']);
       await captureAndCheck(page, testInfo, {
         id: 'viewer', route: '/fallos/ux-qa-001', durationMs: Date.now() - started,
         pdfRenderStatus: 'DEFERRED_BROWSER_LIMITATION',
-        notes: ['Viewer shell and local passage citation are mandatory; PDF.js/native embedded rendering is reported separately.'],
+        notes: [nativeClipboard ? 'Native clipboard read-back.' : 'Clipboard write contract only. OS clipboard unavailable.',
+          'Viewer shell and local passage citation are mandatory; PDF.js/native embedded rendering is reported separately.'],
       });
       const frame = page.locator('iframe[title]');
       await expect(frame).toBeVisible();

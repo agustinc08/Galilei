@@ -233,7 +233,7 @@ test('Sala Editor imports a folder tree, handles partial failure, and retries on
 
   await page.getByRole('button', { name: 'Subir carpeta' }).click();
   await expect(page.getByRole('button', { name: 'Reintentar sólo fallidos' })).toBeVisible();
-  await expect(page.getByText(/2 archivo\(s\) incorporado\(s\); 1 duplicado\(s\) omitido\(s\); 1 con error/u)).toBeVisible();
+  await expect(page.getByText('3 archivos admitidos · 1 incorporado · 1 duplicado omitido · 1 con error.', { exact: true })).toBeVisible();
 
   expect(state.createdFolders.map((entry) => entry.name).sort()).toEqual([
     'Expediente 1234',
@@ -262,7 +262,7 @@ test('Sala Editor imports a folder tree, handles partial failure, and retries on
   expect(issueText).not.toContain('demanda.pdf');
 
   await page.getByRole('button', { name: 'Reintentar sólo fallidos' }).click();
-  await expect(page.getByText(/3 archivo\(s\) incorporado\(s\); 1 duplicado\(s\) omitido\(s\); 0 con error/u)).toBeVisible();
+  await expect(page.getByText('3 archivos admitidos · 2 incorporados · 1 duplicado omitido · 0 con error.', { exact: true })).toBeVisible();
   expect(state.uploads.filter((entry) => entry.filename === 'falla.pdf')).toHaveLength(2);
   expect(state.uploads.filter((entry) => entry.filename === 'demanda.pdf')).toHaveLength(1);
   expect(state.uploads.filter((entry) => entry.filename === 'repetido.pdf')).toHaveLength(1);
@@ -285,6 +285,35 @@ test('Sala Editor imports a folder tree, handles partial failure, and retries on
   expect(state.publicCalls).toEqual([]);
   expect(page.__uxQaDiagnostics.pageErrors).toEqual([]);
   expect(page.__uxQaDiagnostics.networkErrors).toEqual([]);
+});
+
+test('Workspace folder counts stay separate when a pending upload is cancelled and resumed @folder-upload @workspace @upload-summary', async ({ page }) => {
+  const state = await mountWorkspace(page, { role: 'EDITOR', type: 'SALA' });
+  await page.route('**/api/workspaces/upload-policy', (route) => json(route, { concurrency: 1 }));
+  let release;
+  const wait = new Promise((resolve) => { release = resolve; });
+  let started = false;
+  await page.route('**/api/workspaces/' + state.workspaceId + '/documents/upload*', async (route) => {
+    started = true;
+    await wait;
+    await route.fallback();
+  }, { times: 1 });
+  await selectSyntheticFolder(page, ['nuevo.pdf', 'repetido.pdf'].map((name) => ({
+    name, path: 'Muestra/' + name, content: '%PDF synthetic QA', mimeType: 'application/pdf',
+  })));
+  try {
+    await page.getByRole('button', { name: 'Subir carpeta' }).click();
+    await expect.poll(() => started).toBe(true);
+    await page.getByRole('button', { name: 'Cancelar archivos pendientes' }).click();
+  } finally {
+    release();
+  }
+  await expect(page.getByText('2 archivos admitidos · 1 incorporado · 0 duplicados omitidos · 0 con error · 1 no enviado.', { exact: true })).toBeVisible();
+  expect(state.summaries[0]).toMatchObject({ totalFiles: 2, addedFiles: 1, duplicateFiles: 0, notSentFiles: 1 });
+  await page.getByRole('button', { name: 'Reanudar no enviados' }).click();
+  await expect(page.getByText('2 archivos admitidos · 1 incorporado · 1 duplicado omitido · 0 con error.', { exact: true })).toBeVisible();
+  expect(state.summaries[1]).toMatchObject({ totalFiles: 2, addedFiles: 0, duplicateFiles: 1, notSentFiles: 0 });
+  expect(state.uploads.map((entry) => entry.filename)).toEqual(['nuevo.pdf', 'repetido.pdf']);
 });
 
 test('Juzgado Editor can confirm a folder upload without bypassing membership-based permissions @folder-upload @workspace', async ({ page }) => {
@@ -311,7 +340,7 @@ test('synthetic volume cases keep depth and respect the server concurrency polic
     await expect(page.getByText(new RegExp(`${rootCount} carpetas raíz`, 'u'))).toBeVisible();
     await expect(page.getByText(new RegExp(`${fileCount} archivos admitidos`, 'u'))).toBeVisible();
     await page.getByRole('button', { name: 'Subir carpeta' }).click();
-    await expect(page.getByText(new RegExp(`${fileCount} archivo\\(s\\) incorporado\\(s\\); 0 duplicado\\(s\\) omitido\\(s\\); 0 con error`, 'u'))).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText(`${fileCount} archivos admitidos · ${fileCount} incorporados · 0 duplicados omitidos · 0 con error.`, { exact: true })).toBeVisible({ timeout: 30_000 });
     expect(state.uploads.length).toBe(fileCount === 20 ? 20 : 120);
     expect(state.getMaxActive()).toBe(2);
     expect(state.createdFolders.length).toBe(fileCount === 20 ? 9 : 69);

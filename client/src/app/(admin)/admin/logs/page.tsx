@@ -109,6 +109,7 @@ export default function AdminLogsPage() {
   const listRequest = useRef(0);
   const detailRequest = useRef(0);
   const detailDialog = useRef<HTMLDialogElement>(null);
+  const detailTrigger = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     const dialog = detailDialog.current;
@@ -129,7 +130,8 @@ export default function AdminLogsPage() {
     }
   }, []);
 
-  const loadDetail = useCallback(async (id: number) => {
+  const loadDetail = useCallback(async (id: number, trigger?: HTMLButtonElement) => {
+    if (trigger) detailTrigger.current = trigger;
     const request = ++detailRequest.current;
     setSelectedId(id);
     setSelected(null);
@@ -147,6 +149,8 @@ export default function AdminLogsPage() {
 
   const closeDetail = () => {
     detailDialog.current?.close();
+    detailTrigger.current?.focus({ preventScroll: true });
+    detailTrigger.current = null;
     detailRequest.current += 1;
     setSelectedId(null);
     setSelected(null);
@@ -233,14 +237,14 @@ export default function AdminLogsPage() {
               <div className={styles.logList} aria-label="Registros de auditoría">
                 {result.data.map((item) => (
                   <article key={item.id} className={`${styles.logRow} ${selectedId === item.id ? styles.logRowSelected : ''}`}>
-                    <button type="button" className={styles.logSummary} onClick={() => void loadDetail(item.id)} aria-current={selectedId === item.id ? 'true' : undefined}>
+                    <button type="button" className={styles.logSummary} onClick={(event) => void loadDetail(item.id, event.currentTarget)} aria-current={selectedId === item.id ? 'true' : undefined}>
                       <span className={styles.accessibleAction}>Ver detalle del registro {item.id}</span>
                       <span><small>Fecha</small><strong>{formatDateTime(item.createdAt)}</strong></span>
                       <span><small>Usuario</small><strong>{item.usuario.nombre} {item.usuario.apellido ?? ''}</strong></span>
                       <span><small>Acción</small><strong>{formatAuditAction(item.accion)}</strong></span>
                       <span className={styles.logDescription}><small>Registro</small><strong>{formatAuditDescription(item.descripcion) ?? `${formatAuditEntity(item.entidad, item.accion)}${item.entidadId ? ` #${item.entidadId}` : ''}`}</strong><small>{formatAuditEntity(item.entidad, item.accion)}</small></span>
                     </button>
-                    <Button variant="secondary" onClick={() => void loadDetail(item.id)}>Ver detalle</Button>
+                    <Button variant="secondary" onClick={(event) => void loadDetail(item.id, event.currentTarget)}>Ver detalle</Button>
                   </article>
                 ))}
               </div>
