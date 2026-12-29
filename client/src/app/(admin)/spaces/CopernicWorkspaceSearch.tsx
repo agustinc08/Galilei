@@ -172,7 +172,7 @@ type DocumentMatches = {
 };
 type PreviewState = {
   document: DocumentInfo;
-  fileUrl: string;
+  file: { id: string; blob: Blob };
   matches: DocumentMatches;
 };
 
@@ -844,7 +844,6 @@ export function CopernicWorkspaceSearch() {
     setPreviewPage(selectedPage);
     setPreviewPageCount(0);
     setSelectedMatchIndex(0);
-    let fileUrl: string | null = null;
     const matchRequest = committedQuery.trim()
       ? api.get<DocumentMatches>(
           `/workspaces/${workspaceId}/documents/${selectedDocumentId}/matches`,
@@ -864,13 +863,13 @@ export function CopernicWorkspaceSearch() {
     ])
       .then(([document, blob, matches]) => {
         if (controller.signal.aborted) return;
-        fileUrl = URL.createObjectURL(blob);
+        const file = { id: `${workspaceId}/${selectedDocumentId}`, blob };
         const requestedMatchIndex = matches.matches.findIndex(
           (match) => match.ordinal === initialMatchOrdinalRef.current,
         );
         const preferredMatchIndex = requestedMatchIndex >= 0 ? requestedMatchIndex : 0;
         const preferredMatch = matches.matches[preferredMatchIndex];
-        setPreview({ document, fileUrl, matches });
+        setPreview({ document, file, matches });
         setSelectedMatchIndex(preferredMatchIndex);
         setPreviewPage(preferredMatch?.page ?? selectedPage);
       })
@@ -882,7 +881,6 @@ export function CopernicWorkspaceSearch() {
       });
     return () => {
       controller.abort();
-      if (fileUrl) URL.revokeObjectURL(fileUrl);
     };
   }, [workspaceId, selectedDocumentId, selectedPage, committedQuery]);
 
@@ -1934,7 +1932,7 @@ export function CopernicWorkspaceSearch() {
                       {preview.document.file?.mimeType === "application/pdf" ? (
                         <div className={styles.pdfPreview}>
                           <CorpusPdfViewer
-                            file={preview.fileUrl}
+                            file={preview.file}
                             page={previewPage}
                             matches={preview.matches.matches}
                             activeMatch={selectedMatchIndex}

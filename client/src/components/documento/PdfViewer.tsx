@@ -14,6 +14,7 @@ import {
   findPdfTextMatches,
   getPdfPageCount,
 } from '@/lib/pdf-text-search';
+import { CompatiblePdfViewer, PdfReaderControls, usePdfReaderMode } from './CompatiblePdfViewer';
 import styles from './documento.module.css';
 
 export type PdfViewerControls = {
@@ -76,6 +77,7 @@ export function PdfViewer({
   const searchStatusId = `${searchInputId}-status`;
   const [blobUrl, setBlobUrl] = useState<string | null>(null);
   const [blobData, setBlobData] = useState<Blob | null>(null);
+  const localFile = useMemo(() => blobUrl && blobData ? { id: blobUrl, blob: blobData } : null, [blobData, blobUrl]);
   const [isLoading, setIsLoading] = useState(Boolean(downloadPath));
   const [pdfRetry, setPdfRetry] = useState(0);
   const [error, setError] = useState<string | null>(null);
@@ -103,7 +105,8 @@ export function PdfViewer({
   const structureStatus = structureMatchesPath ? structureState?.status ?? '' : '';
   const structureLoading = Boolean(structurePath && !structureMatchesPath);
   const [copyStatus, setCopyStatus] = useState('');
-  const [zoom, setZoom] = useState('auto');
+  const reader = usePdfReaderMode();
+  const { compatible, zoom } = reader;
   const searchContextKey = `${downloadPath ?? ''}\u0000${filename}\u0000${searchQuery ?? ''}`;
   const [searchOpenState, setSearchOpenState] = useState({ contextKey: '', value: false });
   const searchOpen = searchOpenState.contextKey === searchContextKey
@@ -274,7 +277,8 @@ export function PdfViewer({
   }, [downloadPath, filename, onControlsChange, pdfRetry, skipAuth]);
 
   useEffect(() => {
-    if (!blobData) return;
+    // The compatible reader obtains the count while opening the file.
+    if (!blobData || compatible || pageCount) return;
     const controller = new AbortController();
     void getPdfPageCount(blobData, controller.signal)
       .then((count) => {
@@ -284,7 +288,7 @@ export function PdfViewer({
         if (!controller.signal.aborted) setPageCountState({ blob: blobData, count: null });
       });
     return () => controller.abort();
-  }, [blobData]);
+  }, [blobData, compatible, pageCount]);
 
   useEffect(() => {
     if (!structurePath) return;
@@ -358,6 +362,17 @@ export function PdfViewer({
   );
   const activeMatch = matches[activeMatchIndex] ?? null;
   const currentMatch = activeMatch?.page === currentPage ? activeMatch : null;
+
+  const highlights = useMemo(() => compatible && searchOpen
+    ? matches.map((match, ordinal) => ({
+        page: match.page,
+        ordinal,
+        start: match.sourceStart,
+        end: match.sourceEnd,
+        offset: match.offset,
+        term: match.passage,
+      }))
+    : [], [compatible, matches, searchOpen]);
 
   const goToMatch = useCallback((index: number) => {
     if (!matches.length) return;
@@ -483,7 +498,7 @@ export function PdfViewer({
     );
   }
 
-  if (error || !blobUrl) {
+  if (error || !blobUrl || !localFile) {
     return (
       <>
         <div className={styles.viewerToolbar}>
@@ -501,6 +516,13 @@ export function PdfViewer({
       </>
     );
   }
+
+  const readError = (
+    <div className={styles.pdfWarning} role="alert">
+      <span>No se pudieron leer las páginas del PDF. Podés volver a cargarlo o abrirlo en otra pestaña.</span>
+      <Button variant="secondary" onClick={() => setPdfRetry((value) => value + 1)}>Reintentar PDF</Button>
+    </div>
+  );
 
   return (
     <>
@@ -522,15 +544,7 @@ export function PdfViewer({
               }}
             />
           </label>
-          <label className={styles.compactControl}>
-            Zoom
-            <select value={zoom} onChange={(event) => setZoom(event.target.value)}>
-              <option value="auto">Ajustar</option>
-              <option value="100">100%</option>
-              <option value="125">125%</option>
-              <option value="150">150%</option>
-            </select>
-          </label>
+          <PdfReaderControls reader={reader} />
           <Button
             variant="secondary"
             onClick={() =>
@@ -600,12 +614,7 @@ export function PdfViewer({
           )}
         </details>
       ) : null}
-      {pageCountState?.blob === blobData && pageCountState.count === null ? (
-        <div className={styles.pdfWarning} role="alert">
-          <span>No se pudieron leer las páginas del PDF. Podés volver a cargarlo o abrirlo en otra pestaña.</span>
-          <Button variant="secondary" onClick={() => setPdfRetry((value) => value + 1)}>Reintentar PDF</Button>
-        </div>
-      ) : null}
+      {!compatible && pageCountState?.blob === blobData && pageCountState.count === null ? readError : null}
       {copyStatus ? (
         <p className={styles.copyStatus} role="status" aria-live="polite">
           {copyStatus}
@@ -685,15 +694,31 @@ export function PdfViewer({
           </p>
         </section>
       )}
-      <div className={styles.viewerFrameWrap}>
-        {/* Native PDF viewers can ignore fragment-only updates on a reused frame. */}
-        <iframe
-          key={buildPdfSrc(blobUrl)}
-          className={styles.viewerFrame}
-          src={buildPdfSrc(blobUrl)}
+      {compatible ? (
+        <CompatiblePdfViewer
           title={title}
+          file={localFile}
+          page={currentPage}
+          zoom={zoom}
+          documentError={readError}
+          sourceText={pageTexts?.[currentPage - 1]}
+          matches={highlights}
+          activeMatch={activeMatchIndex}
+          onLoadSuccess={(count) => {
+            if (blobData && pageCount !== count) setPageCountState({ blob: blobData, count });
+          }}
         />
-      </div>
+      ) : (
+        <div className={styles.viewerFrameWrap}>
+          {/* Native PDF viewers can ignore fragment-only updates on a reused frame. */}
+          <iframe
+            key={buildPdfSrc(blobUrl)}
+            className={styles.viewerFrame}
+            src={buildPdfSrc(blobUrl)}
+            title={title}
+          />
+        </div>
+      )}
     </>
   );
 }

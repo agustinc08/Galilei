@@ -34,9 +34,12 @@ export type PdfMatch = {
 };
 
 type Props = {
-  file: string;
+  /** Pass bytes directly if navigation can revoke an object URL during PDF.js loading. */
+  file: string | { id: string; blob: Blob };
   page: number;
   zoom?: number | 'page';
+  absoluteScale?: number;
+  onRenderTextLayerSuccess?: () => void;
   documentError?: ReactNode;
   sourceText?: string | null;
   matches: PdfMatch[];
@@ -46,7 +49,8 @@ type Props = {
   onGoToPage?: (page: number) => void;
 };
 
-export function CorpusPdfViewer({ file, page, zoom = 1, documentError, sourceText, matches, activeMatch, onLoadSuccess, structurePath, onGoToPage }: Props) {
+export function CorpusPdfViewer({ file: source, page, zoom = 1, absoluteScale, onRenderTextLayerSuccess, documentError, sourceText, matches, activeMatch, onLoadSuccess, structurePath, onGoToPage }: Props) {
+  const file = typeof source === 'string' ? source : source.id;
   const [space, setSpace] = useState({ width: 960, height: 0 });
   const [aspect, setAspect] = useState<{ key: string; ratio: number } | null>(null);
   const [textPageState, setTextPageState] = useState<{
@@ -70,7 +74,7 @@ export function CorpusPdfViewer({ file, page, zoom = 1, documentError, sourceTex
       : space.width
     : space.width * zoom;
   const width = Math.max(1, Math.floor(pageWidth));
-  const renderKey = JSON.stringify([file, renderedPage, activeMatch, width]);
+  const renderKey = JSON.stringify([file, renderedPage, activeMatch, absoluteScale ?? width]);
   if (renderState && renderState.key !== renderKey) setRenderState(null);
   const pageReady = renderState?.key === renderKey && renderState.status === 'ready';
   const pageError = renderState?.key === renderKey && renderState.status === 'error';
@@ -202,7 +206,7 @@ export function CorpusPdfViewer({ file, page, zoom = 1, documentError, sourceTex
     </p> : null}
     </div>
     {/* Use react-pdf's local error UI so a damaged file does not unmount the review. */}
-    <Document suspense={false} file={file} options={PDF_OPTIONS}
+    <Document suspense={false} file={typeof source === 'string' ? source : source.blob} options={PDF_OPTIONS}
       loading={<p role="status" aria-label="Cargando PDF">Cargando PDF…</p>}
       error={documentError ?? <p role="alert">No se pudo mostrar el PDF. Podés descargarlo y consultar la información del documento.</p>}
       onLoadSuccess={({ numPages }) => {
@@ -215,9 +219,10 @@ export function CorpusPdfViewer({ file, page, zoom = 1, documentError, sourceTex
       </p> : null}
       <Page
         suspense={false}
-        key={`${renderedPage}-${activeMatch}`}
+        key={`${renderedPage}-${activeMatch}-${absoluteScale ?? 'fit'}`}
         pageNumber={renderedPage}
-        width={width}
+        width={absoluteScale === undefined ? width : undefined}
+        scale={absoluteScale}
         loading={<p role="status">Cargando página…</p>}
         error={<p role="alert">No se pudo abrir esta página del PDF.</p>}
         onLoadSuccess={(pdfPage) => {
@@ -228,6 +233,7 @@ export function CorpusPdfViewer({ file, page, zoom = 1, documentError, sourceTex
         renderAnnotationLayer
         customTextRenderer={renderText}
         onGetTextSuccess={handleTextSuccess}
+        onRenderTextLayerSuccess={onRenderTextLayerSuccess}
         onRenderSuccess={() => setRenderState({ key: renderKey, status: 'ready' })}
         onRenderError={() => setRenderState({ key: renderKey, status: 'error' })}
       />

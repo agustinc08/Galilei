@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { expect, test } from '@playwright/test';
+import { expectPdfViewer } from './pdf-viewer-assertions';
 import { getE2eArtifactPath, loadE2eCredentials } from './qa-credentials';
 
 const credentials = loadE2eCredentials();
@@ -183,9 +184,11 @@ test('J9.0.1 operator valid PDF lifecycle is visible to readers then archived', 
   await search.getByRole('button', { name: 'Buscar', exact: true }).click();
   await expect(search.getByRole('status')).toHaveText('1 de 1 · Página 1');
   await expect(page.getByRole('spinbutton', { name: 'Página', exact: true })).toHaveValue('1');
-  await expect(page.locator('iframe')).toHaveAttribute('src', /^blob:/u);
+  const { native } = await expectPdfViewer(page, 1, 'Camara Nacional');
+  evidence.pdfViewer = native ? 'native' : 'pdfjs';
   evidence.pdfSearchFirstPageMs = Date.now() - viewerStartedAt;
   if (process.env.BJC_HOSTED_CERTIFICATION === '1') {
+    expect(native, 'Hosted certification requires full Chromium with its native reader').toBe(true);
     // Search uses the extracted text and can finish before the native frame paints.
     // Check for ink on a light sheet below the toolbar, excluding the frame edges.
     await expect.poll(async () => {

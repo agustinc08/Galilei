@@ -8,7 +8,7 @@ import { ApiError, api } from '@/lib/api';
 import { useAuth } from '@/hooks/use-auth';
 import { downloadBlob } from '@/lib/utils';
 import { clampPdfPage, parsePdfPageParam } from '@/lib/pdf-page';
-import { corpusDocumentStatusLabel } from '@/lib/corpus-document-status';
+import { corpusDocumentStatusLabel, curationStatusLabel } from '@/lib/corpus-document-status';
 import { formatPdfPassageCitation } from '@/lib/pdf-text-search';
 import { htmlToPlainText } from '@/lib/html-to-plain-text';
 import { Card } from '@/components/ui/Card';
@@ -365,8 +365,8 @@ export default function CorpusDocumentPage() {
           </Card>
           {curation ? <Card>
             <h2>Jurisprudencia</h2>
-            <p>Estado editorial: <strong>{curation.editorialStatus}</strong></p>
-            <p>Acceso: <strong>{curation.visibility}</strong> · Anonimización: <strong>{curation.anonymizationStatus}</strong></p>
+            <p>Estado editorial: <strong>{curationStatusLabel(curation.editorialStatus)}</strong></p>
+            <p>Acceso: <strong>{curationStatusLabel(curation.visibility)}</strong> · Anonimización: <strong>{curationStatusLabel(curation.anonymizationStatus)}</strong></p>
             {canSelectJurisprudence && ['NO_REVIEWED', 'NOT_SELECTED'].includes(curation.editorialStatus) ? <button type="button" disabled={curationBusy} onClick={() => void runCuration(() => api.patch(`/corpus/curation/documents/${params.id}/jurisprudence`, { status: 'REVIEW_PENDING' }))}>Enviar a revisión</button> : null}
             {curation.editorialStatus === 'SELECTED' && curation.metadata?.jurisprudenceCuration && typeof curation.metadata.jurisprudenceCuration === 'object' ? <p>Motivo: {String((curation.metadata.jurisprudenceCuration as { reason?: string }).reason ?? '—')}</p> : null}
             {canSelectJurisprudence && curation.editorialStatus === 'REVIEW_PENDING' ? <div className={styles.curationControls}>
@@ -377,7 +377,7 @@ export default function CorpusDocumentPage() {
             </div> : null}
             <h3>Asociaciones a sentencias</h3>
             {curation.associations.map((association) => <div key={association.id} className={styles.curationItem}>
-              <strong>{association.confidence} · {association.reviewStatus}</strong><span>{association.targetId ? `Sentencia #${association.targetId}` : 'Sin sentencia identificada'}</span><small>{JSON.stringify(association.evidence)}</small>
+              <strong>{association.confidence} · {curationStatusLabel(association.reviewStatus)}</strong><span>{association.targetId ? `Sentencia #${association.targetId}` : 'Sin sentencia identificada'}</span><small>{JSON.stringify(association.evidence)}</small>
               {canReview && document?.source?.code === 'JURISPRUDENCIA_LOCAL_PDF' && association.reviewStatus === 'REVIEW_PENDING' ? <div className={styles.curationControls}><button type="button" disabled={curationBusy || !/^\d+$/.test(association.targetId)} onClick={() => void runCuration(() => api.patch(`/corpus/curation/associations/${association.id}`, { status: 'APPROVED' }))}>Aprobar vínculo</button><button type="button" disabled={curationBusy} onClick={() => void runCuration(() => api.patch(`/corpus/curation/associations/${association.id}`, { status: 'REJECTED' }))}>Rechazar</button></div> : null}
             </div>)}
             {curation.linkedSentencias.map((sentence) => <div key={sentence.id} className={styles.curationItem}>
@@ -386,7 +386,7 @@ export default function CorpusDocumentPage() {
               {sentence.sumarios.map((sumario) => <p key={sumario.id}><strong>{sumario.tema ?? sumario.numeroSumario ?? 'Sumario jurídico'}</strong><br />{htmlToPlainText(sumario.texto)}</p>)}
             </div>)}
             <h3>Temas sugeridos</h3>
-            {curation.classifications.map((item) => <div key={item.id} className={styles.curationItem}><strong>{item.value}</strong><span>{item.category} · {item.origin} · {item.confidence == null ? 'sin confianza' : `${Math.round(item.confidence * 100)}%`} · {item.reviewStatus}</span>
+            {curation.classifications.map((item) => <div key={item.id} className={styles.curationItem}><strong>{item.value}</strong><span>{item.category} · {item.origin} · {item.confidence == null ? 'sin confianza' : `${Math.round(item.confidence * 100)}%`} · {curationStatusLabel(item.reviewStatus)}</span>
               {canReview && item.reviewStatus === 'SUGGESTED' ? <div className={styles.curationControls}><button type="button" disabled={curationBusy} onClick={() => void runCuration(() => api.patch(`/corpus/curation/classifications/${item.id}`, { status: 'APPROVED' }))}>Aprobar</button><button type="button" disabled={curationBusy} onClick={() => void runCuration(() => api.patch(`/corpus/curation/classifications/${item.id}`, { status: 'REJECTED' }))}>Rechazar</button></div> : null}
             </div>)}
             <h3>Digesto</h3>

@@ -1,6 +1,7 @@
 'use strict';
 
 const { expect } = require('@playwright/test');
+const pdfMarker = 'UX QA synthetic sample: responsabilidad civil';
 const { test } = require('../ux-qa/fixtures-playwright.cjs');
 const viewports = require('../ux-qa/viewports.cjs');
 const { captureScenario, accessibleButtonNames } = require('../ux-qa/helpers.cjs');
@@ -248,7 +249,7 @@ test.describe('public Search and Viewer journey @public @responsive @search @vie
       }
       await expect(page.getByText('No hay citas verificadas entre fallos publicados para mostrar.', { exact: true })).toBeVisible();
       await expect(page.getByRole('button', { name: 'Ocultar panel', exact: true })).toBeVisible();
-      await expect(page.getByLabel('Página')).toBeVisible();
+      await expect(page.getByRole('spinbutton', { name: 'Página', exact: true })).toBeVisible();
       await expect(page.getByLabel('Zoom')).toBeVisible();
       await expect(page.getByText('Documento de muestra.pdf')).toBeVisible();
       const nativeClipboard = testInfo.project.use.browserName === 'chromium';
@@ -277,13 +278,15 @@ test.describe('public Search and Viewer journey @public @responsive @search @vie
         ? [await page.evaluate(() => navigator.clipboard.readText())]
         : await page.evaluate(() => window.__qaPassageWrites);
       expect(citations).toEqual(['“responsabilidad civil” — Cámara Civil, Sala I, p. 1']);
+      const { expectPdfViewer } = await import('./pdf-viewer-assertions.ts');
+      const { viewer: frame, native } = await expectPdfViewer(page, 1, pdfMarker);
       await captureAndCheck(page, testInfo, {
         id: 'viewer', route: '/fallos/ux-qa-001', durationMs: Date.now() - started,
-        pdfRenderStatus: 'DEFERRED_BROWSER_LIMITATION',
+        pdfRenderStatus: native ? 'DEFERRED_BROWSER_LIMITATION' : 'PDFJS_CANVAS_AND_TEXT',
         notes: [nativeClipboard ? 'Native clipboard read-back.' : 'Clipboard write contract only. OS clipboard unavailable.',
-          'Viewer shell and local passage citation are mandatory; PDF.js/native embedded rendering is reported separately.'],
+          native ? 'Native PDF frame and local passage citation checked. Native pixels are verified separately.'
+            : 'PDF.js page, text layer, painted canvas and local passage citation checked.'],
       });
-      const frame = page.locator('iframe[title]');
       await expect(frame).toBeVisible();
       expect((await frame.boundingBox()).height, 'PDF should retain reading space with search and panel open').toBeGreaterThan(230);
       await frame.scrollIntoViewIfNeeded();
@@ -300,7 +303,7 @@ test.describe('public Search and Viewer journey @public @responsive @search @vie
 
       if (viewport.width <= 430) {
         const controls = {
-          page: await page.getByLabel('Página').evaluate((input) => {
+          page: await page.getByRole('spinbutton', { name: 'Página', exact: true }).evaluate((input) => {
             const box = input.parentElement?.getBoundingClientRect();
             return box ? { x: box.x, y: box.y, right: box.right, bottom: box.bottom } : null;
           }),
@@ -363,10 +366,70 @@ test('the public viewer retries network and PDF read failures in place @public @
   await expect(retry).toHaveCount(0);
   expect(attempts).toBe(3);
   await page.getByRole('button', { name: 'Buscar dentro del fallo' }).click();
-  const frame = page.locator('iframe[title]');
+  const { expectPdfViewer } = await import('./pdf-viewer-assertions.ts');
+  const { viewer: frame } = await expectPdfViewer(page, 1, pdfMarker);
   await frame.scrollIntoViewIfNeeded();
   await expect(frame).toBeInViewport();
   expect((await frame.boundingBox()).height).toBeGreaterThan(230);
+});
+
+test('the compatible reader keeps the PDF accessible at reduced height @public @viewer @visor-regression', async ({ page }) => {
+  await page.setViewportSize({ width: 844, height: 390 });
+  const downloads = [];
+  page.on('download', (file) => downloads.push(file.suggestedFilename()));
+  await page.goto('/fallos/ux-qa-001');
+  const { expectCompatiblePage, expectPdfViewer } = await import('./pdf-viewer-assertions.ts');
+  const { native } = await expectPdfViewer(page, 1, pdfMarker);
+  if (native) {
+    const toggle = page.getByRole('button', { name: 'Usar visor compatible' });
+    await toggle.focus();
+    await toggle.press('Enter');
+    await expect(page.getByRole('button', { name: 'Usar visor del navegador' })).toBeFocused();
+  }
+  const { viewer, canvas } = await expectCompatiblePage(page, 1, pdfMarker);
+  await viewer.scrollIntoViewIfNeeded();
+  await expect(viewer).toBeInViewport();
+  expect((await viewer.boundingBox()).height).toBeGreaterThan(230);
+  await page.getByText('Contenido del fallo', { exact: true }).focus();
+  await page.keyboard.press('Tab');
+  await expect(viewer).toBeFocused();
+  await viewer.press('PageDown');
+  await expect.poll(() => viewer.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
+  await viewer.press('Home');
+  await expect.poll(() => viewer.evaluate((element) => element.scrollTop)).toBe(0);
+  const zoom = page.getByLabel('Zoom');
+  await zoom.selectOption('100');
+  await expectCompatiblePage(page, 1, pdfMarker);
+  const width = (await canvas.boundingBox()).width;
+  await zoom.selectOption('125');
+  await expectCompatiblePage(page, 1, pdfMarker);
+  await expect.poll(async () => (await canvas.boundingBox()).width / width).toBeCloseTo(1.25, 2);
+  await viewer.focus();
+  await viewer.press('ArrowRight');
+  await expect.poll(() => viewer.evaluate((element) => element.scrollLeft)).toBeGreaterThan(0);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole('button', { name: 'Buscar dentro del fallo' }).click();
+  const query = page.getByLabel('Buscar en este fallo');
+  await query.fill('civil');
+  await page.getByRole('button', { name: 'Buscar', exact: true }).last().click();
+  const active = viewer.locator('mark.bjc-pdf-match-current');
+  await expect(active).toHaveText('civil');
+  await expect.poll(async () => {
+    const container = await viewer.boundingBox();
+    const hit = await active.boundingBox();
+    return Boolean(hit && container &&
+      hit.x >= container.x && hit.x + hit.width <= container.x + container.width &&
+      hit.y >= container.y && hit.y + hit.height <= container.y + container.height);
+  }).toBe(true);
+  await query.press('Escape');
+  if (native) {
+    await page.getByRole('button', { name: 'Usar visor del navegador' }).click();
+    await expect(page.locator('iframe[title]')).toHaveAttribute('src', /^blob:.*#zoom=125$/u);
+  }
+  expect(downloads).toEqual([]);
+  expect(page.__uxQaDiagnostics.pageErrors).toEqual([]);
+  expect(page.__uxQaDiagnostics.networkErrors).toEqual([]);
+  expect(page.__uxQaDiagnostics.fixtureMisses).toEqual([]);
 });
 
 test.describe('verified citations in the public judgment viewer @public @state', () => {

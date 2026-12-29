@@ -13,6 +13,7 @@ import { PageHeader } from "@/components/ui/PageHeader";
 import { Card } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
+import { CompatiblePdfViewer, PdfReaderControls, usePdfReaderMode } from "@/components/documento/CompatiblePdfViewer";
 import type { PdfMatch } from "@/app/(admin)/corpus/[id]/CorpusPdfViewer";
 import styles from "../../../copernic-search.module.css";
 
@@ -133,7 +134,7 @@ function DocumentSession() {
   if (unavailable) {
     return (
       <>
-        <Link href="/spaces">← Volver a los documentos</Link>
+        <Link className={styles.viewerBackLink} href="/spaces">← Volver a los documentos</Link>
         <p className={styles.viewerError} role="alert">{unavailable}</p>
       </>
     );
@@ -185,7 +186,9 @@ function OpenDocument({ onUnavailable }: { onUnavailable: (cause: unknown) => vo
     ? !document.workspaceOcr.searchable
     : document?.status === "OCR_REQUIRED";
   // The workspace derivative can be searchable while the original remains OCR_REQUIRED.
-  const useOriginalPdfViewer = isPdf && document?.status === "OCR_REQUIRED" && workspaceTextUnavailable;
+  const originalOnly = isPdf && document?.status === "OCR_REQUIRED" && workspaceTextUnavailable;
+  const reader = usePdfReaderMode();
+  const nativeOriginal = originalOnly && !reader.compatible;
   const ocrDocumentId = document?.id;
   const ocrState = document?.workspaceOcr?.state;
   const reviewPages = document?.workspaceOcr?.reviewPages ?? [];
@@ -326,7 +329,7 @@ function OpenDocument({ onUnavailable }: { onUnavailable: (cause: unknown) => vo
   return (
     <>
       <nav aria-label="Ruta del documento">
-        <Link href={backHref}>← Volver a los documentos</Link>
+        <Link className={styles.viewerBackLink} href={backHref}>← Volver a los documentos</Link>
         <span>
           › {workspaceName ?? "Documentos de la dependencia"} ›
           {document?.file?.filename ?? "Documento"}
@@ -476,25 +479,26 @@ function OpenDocument({ onUnavailable }: { onUnavailable: (cause: unknown) => vo
       </Card>
       <Card>
         <div className={styles.workspaceViewerToolbar} aria-label="Controles del visor">
-          {isPdf && !useOriginalPdfViewer && (<Button variant="secondary"
+          {isPdf && !nativeOriginal && (<Button variant="secondary"
             disabled={page <= 1}
             onClick={() => setPage((value) => Math.max(1, value - 1))}
           >
             Página anterior
           </Button>)}
           <span>
-            {useOriginalPdfViewer
+            {nativeOriginal
               ? "PDF original · navegación del visor"
               : isPdf
                 ? "Página " + page + " de " + (effectivePageCount || "?")
                 : "Texto extraído"}
           </span>
-          {isPdf && !useOriginalPdfViewer && (<Button variant="secondary"
+          {isPdf && !nativeOriginal && (<Button variant="secondary"
             disabled={!!effectivePageCount && page >= effectivePageCount}
             onClick={() => setPage((value) => value + 1)}
           >
             Página siguiente
           </Button>)}
+          {originalOnly && <PdfReaderControls reader={reader} showZoom={reader.compatible} />}
           <Button variant="secondary" onClick={() => void downloadPdf()}>
             Descargar {fileTypeLabel(document?.file?.mimeType)}
           </Button>
@@ -539,11 +543,23 @@ function OpenDocument({ onUnavailable }: { onUnavailable: (cause: unknown) => vo
               Antes de citar, cotejá el texto, las fechas y el número de expediente con el PDF original.
             </p>
           )}
-          {useOriginalPdfViewer ? (
+          {nativeOriginal ? (
             <iframe
               className={styles.workspacePdfNativeViewer}
               title={`PDF original: ${document.file?.filename ?? document.title}`}
-              src={pdf}
+              src={page > 1 ? `${pdf}#page=${page}` : pdf}
+            />
+          ) : originalOnly ? (
+            <CompatiblePdfViewer
+              title={`PDF original: ${document.file?.filename ?? document.title}`}
+              className={styles.workspacePdfNativeViewer}
+              file={pdf}
+              page={page}
+              zoom={reader.zoom}
+              matches={[]}
+              activeMatch={0}
+              onLoadSuccess={setPageCount}
+              onGoToPage={setPage}
             />
           ) : (
             <CorpusPdfViewer

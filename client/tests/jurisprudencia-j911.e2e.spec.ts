@@ -1,6 +1,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { expect, test } from "@playwright/test";
+import { expectPdfViewer } from "./pdf-viewer-assertions";
 import { getDocument } from "pdfjs-dist/legacy/build/pdf.mjs";
 import { getE2eArtifactPath, loadE2eCredentials } from './qa-credentials';
 
@@ -493,7 +494,7 @@ test("a valid synthetic PDF renders in the visible viewer", async ({ page }) => 
   await expect(
     page.getByRole("heading", { name: "Fallo PDF sintético J9.1.1" }),
   ).toBeVisible();
-  const syntheticFrame = page.locator("iframe[title]");
+  const { viewer: syntheticFrame, native } = await expectPdfViewer(page, 1, syntheticMarker);
   await expect(syntheticFrame).toBeVisible();
   await expect
     .poll(async () => {
@@ -501,12 +502,14 @@ test("a valid synthetic PDF renders in the visible viewer", async ({ page }) => 
       return Boolean(box && box.width > 0 && box.height > 0);
     })
     .toBeTruthy();
-  await syntheticFrame.evaluate(async (frame: HTMLIFrameElement) => {
-    if (frame.contentWindow?.document.readyState === "complete") return;
-    await new Promise<void>((resolve) =>
-      frame.addEventListener("load", () => resolve(), { once: true }),
-    );
-  });
+  if (native) {
+    await syntheticFrame.evaluate(async (frame: HTMLIFrameElement) => {
+      if (frame.contentWindow?.document.readyState === "complete") return;
+      await new Promise<void>((resolve) =>
+        frame.addEventListener("load", () => resolve(), { once: true }),
+      );
+    });
+  }
   await page.waitForTimeout(1500);
   await page.screenshot({
     path: resolve(screenshotRoot, "viewer-synthetic-pdf.png"),
@@ -514,6 +517,6 @@ test("a valid synthetic PDF renders in the visible viewer", async ({ page }) => 
   });
   writeFileSync(
     resolve(artifactRoot, "viewer-render-e2e.json"),
-    `${JSON.stringify({ synthetic: { signature: "%PDF-", bytes: syntheticPdf.length, fixture: "Mocked synthetic published-document endpoint and valid generated PDF response", visibleContainer: true, iframeWidth: (await syntheticFrame.boundingBox())?.width, iframeHeight: (await syntheticFrame.boundingBox())?.height, pageCount: syntheticDocument.numPages, textMarker: syntheticMarker } }, null, 2)}\n`,
+    `${JSON.stringify({ synthetic: { signature: "%PDF-", bytes: syntheticPdf.length, fixture: "Mocked synthetic published-document endpoint and valid generated PDF response", visibleContainer: true, reader: native ? "native" : "pdfjs", viewerBounds: await syntheticFrame.boundingBox(), iframeWidth: native ? (await syntheticFrame.boundingBox())?.width : null, iframeHeight: native ? (await syntheticFrame.boundingBox())?.height : null, pageCount: syntheticDocument.numPages, textMarker: syntheticMarker } }, null, 2)}\n`,
   );
 });

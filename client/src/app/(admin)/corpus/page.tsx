@@ -4,6 +4,7 @@ import { Link } from "@/lib/router-compat";
 import { useEffect, useState } from 'react';
 import { useAuth } from '@/hooks/use-auth';
 import { formatDateInput } from '@/lib/utils';
+import { curationStatusLabel } from '@/lib/corpus-document-status';
 import { Card } from '@/components/ui/Card';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { api } from '@/lib/api';
@@ -100,8 +101,8 @@ export default function CorpusAdminPage() {
       <div className={styles.documents}>{review?.results.map((doc) => <article key={doc.id}>
         <div><strong>{doc.title}</strong><span className={styles.badge}>CORPUS · {doc.status}</span></div>
         <p>{[doc.caseNumber, doc.court, doc.chamber, doc.instance, doc.decisionDate ? formatDateInput(doc.decisionDate) : null].filter(Boolean).join(' · ') || 'Metadata pendiente'}</p>
-        <p>Curaduría: {doc.editorialStatus} · Anonimización: {doc.anonymizationStatus} · Asociaciones: {doc.associations.map((a) => `${a.confidence}/${a.reviewStatus}`).join(', ') || 'ninguna'}</p>
-        {doc.classifications.length ? <p>{doc.classifications.map((item) => `${item.value} (${item.origin}, ${item.reviewStatus})`).join(' · ')}</p> : <p>Sin clasificación</p>}
+        <p>Curaduría: {curationStatusLabel(doc.editorialStatus)} · Anonimización: {curationStatusLabel(doc.anonymizationStatus)} · Asociaciones: {doc.associations.map((a) => `${a.confidence}/${curationStatusLabel(a.reviewStatus)}`).join(', ') || 'ninguna'}</p>
+        {doc.classifications.length ? <p>{doc.classifications.map((item) => `${item.value} (${item.origin}, ${curationStatusLabel(item.reviewStatus)})`).join(' · ')}</p> : <p>Sin clasificación</p>}
         <Link href={`/corpus/${encodeURIComponent(doc.id)}`}>Abrir documento</Link>
       </article>)}</div>
       {review && review.total > review.pageSize ? <div className={styles.pager}><button type="button" disabled={page <= 1} onClick={() => setPage((value) => Math.max(1, value - 1))}>Anterior</button><span>{review.page} / {Math.ceil(review.total / review.pageSize)}</span><button type="button" disabled={page * review.pageSize >= review.total} onClick={() => setPage((value) => value + 1)}>Siguiente</button></div> : null}

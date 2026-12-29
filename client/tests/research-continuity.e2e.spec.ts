@@ -1,4 +1,5 @@
 import { expect, test, type Page, type Route } from '@playwright/test';
+import { expectCompatiblePage, expectPdfViewer, expectsNativePdf } from './pdf-viewer-assertions';
 import {
   canonicalPublicSearchPath,
   publicSearchPathFromSaved,
@@ -675,7 +676,7 @@ test('public result locates an exact PDF page and preserves the query in the vie
   expect(returnUrl.searchParams.get('sortOrder')).toBe('asc');
   expect(returnUrl.searchParams.get('page')).toBe('1');
   expect(returnUrl.searchParams.get('pageSize')).toBe('10');
-  await expect(page.getByLabel('Página')).toHaveValue('2');
+  await expect(page.getByRole('spinbutton', { name: 'Página', exact: true })).toHaveValue('2');
   await expect(page.getByRole('button', { name: 'Cerrar búsqueda', exact: true })).toBeVisible();
   await expect(page.getByLabel('Buscar en este fallo')).toHaveValue('responsabilidad civil');
   await page.getByRole('link', { name: 'Volver a resultados' }).click();
@@ -942,7 +943,9 @@ test('in-document search counts local PDF matches and navigates to the matching 
   await expect(status).toHaveText('2 de 3 · Página 1');
   await page.getByRole('button', { name: 'Siguiente' }).click();
   await expect(status).toHaveText('3 de 3 · Página 2');
-  await expect(page.locator('iframe')).toHaveAttribute('src', /page=2/u);
+  const result = await expectPdfViewer(page, 2, 'responsabilidad civil');
+  if (result.native) await expect(result.viewer).toHaveAttribute('src', /page=2/u);
+  else await expect(result.viewer.locator('mark.bjc-pdf-match-current')).toHaveText('responsabilidad civil');
   await page.getByRole('button', { name: 'Anterior' }).click();
   await expect(status).toHaveText('2 de 3 · Página 1');
   await page.getByRole('button', { name: 'Limpiar' }).click();
@@ -954,7 +957,7 @@ test('in-document search counts local PDF matches and navigates to the matching 
   expect(download.suggestedFilename()).toBe('fallo-demo.pdf');
 });
 
-test('public PDF page and zoom changes remount the embedded browser viewer', async ({ page }) => {
+test('public PDF page and zoom changes remount the embedded browser viewer or repaint the compatible page', async ({ page }) => {
   await installApiMocks(page);
   await page.goto(`/consulta/sentencia/${DEMO_RESULT.slugPublico}/documento`);
 
@@ -962,18 +965,33 @@ test('public PDF page and zoom changes remount the embedded browser viewer', asy
   await expect(pageControl).toBeEnabled();
   await expect(pageControl).toHaveValue('1');
 
-  const initialFrame = await page.locator('iframe').elementHandle();
-  expect(initialFrame).not.toBeNull();
-  await pageControl.fill('2');
-  await expect(page.locator('iframe')).toHaveAttribute('src', /#page=2/u);
-  await expect.poll(() => initialFrame!.evaluate((frame) => frame.isConnected)).toBe(false);
+  if (await expectsNativePdf(page)) {
+    const initialFrame = await page.locator('iframe').elementHandle();
+    expect(initialFrame).not.toBeNull();
+    await pageControl.fill('2');
+    await expect(page.locator('iframe')).toHaveAttribute('src', /#page=2/u);
+    await expect.poll(() => initialFrame!.evaluate((frame) => frame.isConnected)).toBe(false);
 
-  const pageTwoFrame = await page.locator('iframe').elementHandle();
-  expect(pageTwoFrame).not.toBeNull();
-  const zoom = page.getByLabel('Zoom');
-  await zoom.selectOption('100');
-  await expect(page.locator('iframe')).toHaveAttribute('src', /zoom=100/u);
-  await expect.poll(() => pageTwoFrame!.evaluate((frame) => frame.isConnected)).toBe(false);
+    const pageTwoFrame = await page.locator('iframe').elementHandle();
+    expect(pageTwoFrame).not.toBeNull();
+    const zoom = page.getByLabel('Zoom');
+    await zoom.selectOption('100');
+    await expect(page.locator('iframe')).toHaveAttribute('src', /zoom=100/u);
+    await expect.poll(() => pageTwoFrame!.evaluate((frame) => frame.isConnected)).toBe(false);
+  } else {
+    const first = await expectCompatiblePage(page, 1, 'responsabilidad civil responsabilidad civil');
+    const firstCanvas = await first.canvas.elementHandle();
+    expect(firstCanvas).not.toBeNull();
+    await pageControl.fill('2');
+    const second = await expectCompatiblePage(page, 2, 'responsabilidad civil');
+    await expect.poll(() => firstCanvas!.evaluate((canvas) => canvas.isConnected)).toBe(false);
+    const nextCanvas = await second.canvas.elementHandle();
+    expect(nextCanvas).not.toBeNull();
+    await page.getByLabel('Zoom').selectOption('100');
+    await expect.poll(() => nextCanvas!.evaluate((canvas) => canvas.isConnected)).toBe(false);
+    await expectCompatiblePage(page, 2, 'responsabilidad civil');
+    await expect(page.getByLabel('Zoom')).toHaveValue('100');
+  }
 });
 
 test('in-document search reports a scanned PDF with no searchable text', async ({ page }) => {
@@ -1002,7 +1020,9 @@ test('in-document search extracts a 50-page PDF once and jumps to the matching p
   const status = page.getByRole('region', { name: 'Buscar dentro del fallo' }).getByRole('status');
   await searchButton.click();
   await expect(status).toHaveText('1 de 1 · Página 50');
-  await expect(page.locator('iframe')).toHaveAttribute('src', /page=50/u);
+  const result = await expectPdfViewer(page, 50, pages[49]);
+  if (result.native) await expect(result.viewer).toHaveAttribute('src', /page=50/u);
+  else await expect(result.viewer.locator('mark.bjc-pdf-match-current')).toHaveText('responsabilidad civil');
 });
 
 test('public PDF deep links normalize malformed and out-of-range pages without PDF.js errors', async ({ page }) => {
@@ -1028,9 +1048,12 @@ test('public PDF deep links normalize malformed and out-of-range pages without P
   for (const { suffix, expected } of cases) {
     await page.goto(`/consulta/sentencia/${DEMO_RESULT.slugPublico}/documento${suffix}`);
     await expect.poll(() => new URL(page.url()).searchParams.get('page')).toBe(expected);
-    const viewer = page.locator('iframe');
+    const { native, viewer } = await expectPdfViewer(page, Number(expected),
+      expected === '1' ? 'responsabilidad civil responsabilidad civil' : 'responsabilidad civil');
     await expect(viewer).toBeVisible();
-    if (expected === '1') {
+    if (!native) {
+      await expect(viewer.locator('.react-pdf__Page')).toHaveAttribute('data-page-number', expected);
+    } else if (expected === '1') {
       await expect(viewer).not.toHaveAttribute('src', /#page=/u);
     } else {
       await expect(viewer).toHaveAttribute('src', new RegExp(`#page=${expected}(?:&|$)`, 'u'));
@@ -1090,6 +1113,8 @@ test('Corpus PDF deep links normalize before React-PDF requests an invalid page'
 
   for (const { suffix, expected } of cases) {
     await page.goto(`/corpus/77${suffix}`);
+    await expect(page.getByText('Estado editorial: Sin revisar')).toBeVisible();
+    await expect(page.getByText('Acceso: Interno · Anonimización: No requerida')).toBeVisible();
     await expect.poll(() => new URL(page.url()).searchParams.get('page')).toBe(expected);
     await expect(
       page.getByRole('spinbutton', { name: 'Página' }),

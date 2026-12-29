@@ -167,8 +167,16 @@
 .filterValidation { margin: .35rem 0 0; color: #9b3932; font-size: .75rem; }
 .searchTools { justify-content: space-between; gap: .5rem; flex-wrap: wrap; margin-top: .4rem; color: var(--copernic-muted); font-size: .75rem; }
 .syntaxHelp { position: relative; color: #315f7d; }
+.viewerBackLink {
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
+  color: #155b89;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
 .syntaxHelp summary { cursor: pointer; font-weight: 700; }
-.syntaxPopover { position: absolute; z-index: 5; top: 1.3rem; left: 0; width: min(22rem, 80vw); padding: .65rem .8rem; border: 1px solid #cad5df; border-radius: 7px; background: #fff; box-shadow: 0 12px 25px #172b3b22; color: #425a6d; line-height: 1.35; }
+.syntaxPopover { position: absolute; z-index: 5; top: calc(100% + .25rem); left: 0; width: min(22rem, 80vw); padding: .65rem .8rem; border: 1px solid #cad5df; border-radius: 7px; background: #fff; box-shadow: 0 12px 25px #172b3b22; color: #425a6d; line-height: 1.35; }
 .syntaxPopover p { margin: .25rem 0; }
 .syntaxPopover code { color: #173e5c; font-weight: 700; }
 .searchMode { color: #587184; }

@@ -31,7 +31,7 @@ export function DocumentoMasInfoSection({ sentencia }: Props) {
         <span>{sentencia.expediente ?? '-'}</span>
       </div>
       <div className={styles.metaItem}>
-        <strong>Caratula</strong>
+        <strong>Carátula</strong>
         <span>{caratula}</span>
       </div>
       <div className={styles.metaItem}>

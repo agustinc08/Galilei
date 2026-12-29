@@ -1,3 +1,24 @@
+const curationLabels = new Map<string, string>([
+  ['NO_REVIEWED', 'Sin revisar'],
+  ['REVIEW_PENDING', 'Pendiente de revisión'],
+  ['REVIEW_REQUIRED', 'Requiere revisión'],
+  ['PENDING', 'Pendiente'],
+  ['SELECTED', 'Seleccionado'],
+  ['NOT_SELECTED', 'No seleccionado'],
+  ['INTERNAL', 'Interno'],
+  ['PUBLIC', 'Público'],
+  ['RESTRICTED', 'Restringido'],
+  ['NOT_REQUIRED', 'No requerida'],
+  ['APPROVED', 'Aprobado'],
+  ['REJECTED', 'Rechazado'],
+  ['SUGGESTED', 'Sugerido'],
+]);
+
+export function curationStatusLabel(status?: string | null): string {
+  if (!status) return 'Sin dato';
+  return curationLabels.get(status) ?? status;
+}
+
 export function corpusDocumentStatusLabel(status?: string | null) {
   if (status === 'INDEXED') return 'Listo para buscar';
   if (status === 'TEXT_EXTRACTED') return 'Texto disponible';

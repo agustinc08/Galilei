@@ -204,8 +204,23 @@ test('dependency Viewer sees Workspace OCR status but has no action to start it 
   expect(page.__uxQaDiagnostics.networkErrors).toEqual([]);
 });
 
+async function expectOriginalReader(page) {
+  const { expectsNativePdf, expectCompatiblePage } = await import('./pdf-viewer-assertions.ts');
+  if (await expectsNativePdf(page)) {
+    const frame = page.locator('iframe[title="PDF original: contrato-escaneado.pdf"]');
+    await expect(frame).toBeVisible();
+    await expect(frame).toHaveAttribute('src', /^blob:/u);
+    await expect(page.getByText('PDF original · navegación del visor')).toBeVisible();
+  } else {
+    await expectCompatiblePage(page, 1, null);
+    await expect(page.getByRole('button', { name: 'Página siguiente' })).toBeDisabled();
+  }
+  await expect(page.getByLabel('Buscar en el documento')).toBeDisabled();
+}
+
 test('existing shared PDF exposes OCR from its full viewer to an Editor without starting a job @workspace-ocr @workspace', async ({ page }) => {
   const state = await mountWorkspaceOcr(page, 'EDITOR', { fullViewer: true });
+  await expectOriginalReader(page);
   await expect(page.getByRole('status').filter({ hasText: 'todavía no hay texto para buscar' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Reconocer texto (OCR)' })).toBeVisible();
   expect(state.startCalls).toBe(0);
@@ -215,6 +230,7 @@ test('existing shared PDF exposes OCR from its full viewer to an Editor without 
 
 test('existing shared PDF exposes OCR from its full viewer to an Admin without starting a job @workspace-ocr @workspace', async ({ page }) => {
   const state = await mountWorkspaceOcr(page, 'ADMIN', { fullViewer: true });
+  await expectOriginalReader(page);
   await expect(page.getByRole('button', { name: 'Reconocer texto (OCR)' })).toBeVisible();
   expect(state.startCalls).toBe(0);
   expect(page.__uxQaDiagnostics.pageErrors).toEqual([]);
@@ -223,11 +239,59 @@ test('existing shared PDF exposes OCR from its full viewer to an Admin without s
 
 test('full viewer keeps OCR unavailable to a Viewer @workspace-ocr @workspace', async ({ page }) => {
   const state = await mountWorkspaceOcr(page, 'VIEWER', { fullViewer: true });
+  await expectOriginalReader(page);
   await expect(page.getByText('Un editor o administrador de la dependencia puede iniciar el reconocimiento.')).toBeVisible();
   await expect(page.getByRole('button', { name: /Reconocer texto|Iniciar OCR|Reintentar OCR/u })).toHaveCount(0);
   expect(state.startCalls).toBe(0);
   expect(page.__uxQaDiagnostics.pageErrors).toEqual([]);
   expect(page.__uxQaDiagnostics.networkErrors).toEqual([]);
+});
+
+test('the original mixed PDF keeps page navigation, download and revocation without OCR @workspace-ocr @workspace @visor-regression', async ({ page }) => {
+  const { expectsNativePdf, expectCompatiblePage } = await import('./pdf-viewer-assertions.ts');
+  const pdf = fs.readFileSync(path.resolve(__dirname, '../../server/src/corpus/fixtures/sprint154a1-hybrid.pdf'));
+  const downloads = [];
+  page.on('download', (file) => downloads.push(file.suggestedFilename()));
+  const state = await mountWorkspaceOcr(page, 'VIEWER', { fullViewer: true, pdf, pageCount: 4 });
+  if (await expectsNativePdf(page)) {
+    await expect(page.locator('iframe[title^="PDF original:"]')).toHaveAttribute('src', /^blob:/u);
+    await page.getByRole('button', { name: 'Usar visor compatible' }).click();
+  }
+  await expectCompatiblePage(page, 1, 'NATIVE PAGE ONE TEXT SOURCE');
+  const next = page.getByRole('button', { name: 'Página siguiente' });
+  const previous = page.getByRole('button', { name: 'Página anterior' });
+  await expect(previous).toBeDisabled();
+  await next.click();
+  await expectCompatiblePage(page, 2, null);
+  await expect.poll(() => new URL(page.url()).searchParams.get('page')).toBe('2');
+  await next.click();
+  await expectCompatiblePage(page, 3, 'NATIVE PAGE THREE TEXT SOURCE');
+  await next.click();
+  await expectCompatiblePage(page, 4, null);
+  await expect(next).toBeDisabled();
+  await previous.click();
+  await expectCompatiblePage(page, 3, 'NATIVE PAGE THREE TEXT SOURCE');
+  await expect(page.getByLabel('Buscar en el documento')).toBeDisabled();
+  await expect(page.getByRole('button', { name: /Reconocer texto|Iniciar OCR|Reintentar OCR/u })).toHaveCount(0);
+  expect(downloads).toEqual([]);
+  const [download] = await Promise.all([
+    page.waitForEvent('download'),
+    page.getByRole('button', { name: 'Descargar PDF' }).click(),
+  ]);
+  expect(download.suggestedFilename()).toBe('contrato-escaneado.pdf');
+  expect(fs.readFileSync(await download.path()).equals(pdf)).toBe(true);
+  expect(page.__uxQaDiagnostics.networkErrors).toEqual([]);
+  state.revoked = true;
+  const denial = page.waitForResponse((response) =>
+    response.status() === 404 && response.url().includes('/documents/synthetic-private-scan?'));
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await denial;
+  await expect(page.getByRole('alert')).toBeVisible();
+  await expect(page.locator('iframe, canvas, .react-pdf__Page__textContent')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Descargar PDF' })).toHaveCount(0);
+  expect(state.startCalls).toBe(0);
+  expect(state.publicCalls).toEqual([]);
+  expect(page.__uxQaDiagnostics.pageErrors).toEqual([]);
 });
 
 test('full viewer offers retry only for retryable OCR errors and eligible roles @workspace-ocr @workspace', async ({ page }) => {

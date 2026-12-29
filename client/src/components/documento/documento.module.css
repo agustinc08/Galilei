@@ -123,6 +123,27 @@
   padding: 8px;
 }
 
+.compatibleViewer {
+  contain: size;
+  display: block;
+  overflow: auto;
+  scrollbar-gutter: stable;
+}
+
+.compatibleViewer:focus-visible {
+  outline: 3px solid #154e86;
+  outline-offset: -3px;
+}
+
+/* Keep one keyboard-scrollable viewport. The page can grow with zoom. */
+.compatibleViewer > div {
+  height: auto;
+  max-width: 1440px;
+  margin: 0 auto;
+  overflow: visible;
+  padding: 0;
+}
+
 .structurePanel {
   flex: 0 0 auto;
   padding: 8px 14px;
