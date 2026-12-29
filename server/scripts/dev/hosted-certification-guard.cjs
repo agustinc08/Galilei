@@ -2,8 +2,7 @@
 const assert = require('node:assert/strict');
 
 function requireBranch(ref) {
-  assert.ok(ref === 'refs/heads/feature/galilei-final-stability-certification' ||
-    ref === 'refs/heads/feature/galilei-maintenance-sprint-a', 'Unapproved TEST branch');
+  assert.ok(ref === 'refs/heads/test', 'Unapproved TEST branch');
 }
 
 function requireRunner(actions, runner, os, repository, event) {
