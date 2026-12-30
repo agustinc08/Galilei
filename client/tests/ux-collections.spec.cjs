@@ -100,7 +100,12 @@ test('navegación de colección, copy y confirmación accesible de borrado @coll
 
   await backLink.click();
   await expect(page).toHaveURL(/\/colecciones$/u);
-  await page.goto('/colecciones/77');
+  // Esperar la vista diferida antes de volver evita interrumpir sus módulos.
+  await expect(page.getByRole('heading', { name: 'Mis colecciones' })).toBeVisible();
+  const collectionLink = page.getByRole('link', { name: 'Colección sintética QA' });
+  await expect(collectionLink).toHaveAttribute('href', '/colecciones/77');
+  await collectionLink.click();
+  await expect(page).toHaveURL(/\/colecciones\/77$/u);
   const deleteTrigger = page.getByRole('button', { name: 'Eliminar colección' });
   await deleteTrigger.click();
   const dialog = page.getByRole('alertdialog', { name: 'Eliminar colección' });
