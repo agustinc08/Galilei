@@ -204,10 +204,27 @@ test('OCR review is usable at required widths and exposes keyboard, labels, and 
       await expect(page.locator('.react-pdf__Page canvas').first()).toBeVisible({ timeout: 30_000 });
       const textLayer = page.locator('.react-pdf__Page__textContent').first();
       await expect(textLayer).toBeVisible();
-      const canvas = await page.locator('.react-pdf__Page canvas').first().boundingBox();
-      const textBox = await textLayer.boundingBox();
-      for (const key of ['x', 'y', 'width', 'height']) {
-        expect(Math.abs(canvas[key] - textBox[key]), `PDF and text layer should agree on ${key}`).toBeLessThanOrEqual(2);
+      // Measure both layers of the same page in one layout pass. Reading them
+      // through two browser round trips could span a reflow of the toolbar.
+      const frames = await page.locator('.react-pdf__Page').first().evaluate(async (root) => {
+        await document.fonts.ready;
+        const samples = [];
+        for (let frame = 0; frame < 2; frame += 1) {
+          await new Promise(resolve => requestAnimationFrame(resolve));
+          const rect = selector => {
+            const { x, y, width, height } = root.querySelector(selector).getBoundingClientRect();
+            return { x, y, width, height };
+          };
+          samples.push([rect('canvas'), rect('.react-pdf__Page__textContent')]);
+        }
+        return samples;
+      });
+      for (const [canvas, textBox] of frames) {
+        expect(canvas.width).toBeGreaterThan(0);
+        expect(canvas.height).toBeGreaterThan(0);
+        for (const key of ['x', 'y', 'width', 'height']) {
+          expect(Math.abs(canvas[key] - textBox[key]), `PDF and text layer should agree on ${key}`).toBeLessThanOrEqual(2);
+        }
       }
 
       if (viewport.width === 390) {
