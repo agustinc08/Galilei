@@ -755,7 +755,9 @@ test('judicial day creates folders, recovers an interrupted upload and reopens t
       return (await response.json() as { id: string }).id;
     };
     const open = async (name: string) => {
-      await page.getByRole('button', { name: new RegExp('^' + name) }).first().click();
+      await page.getByTestId('workspace-folder-open').filter({ hasText: name }).click();
+      const current = page.getByRole('navigation', { name: 'Ruta de carpetas' }).locator('[aria-current="page"]');
+      await expect(current).toHaveText(name);
       await expect(page.getByRole('button', { name: 'Crear subcarpeta', exact: true })).toBeVisible();
     };
     await create('Expedientes');
@@ -766,8 +768,11 @@ test('judicial day creates folders, recovers an interrupted upload and reopens t
     const picker = page.getByLabel('Seleccionar documentos PDF, TXT, RTF, DOC, DOCX u ODT');
     const file = { name: 'Resolución Peña 2026.txt', mimeType: 'text/plain', buffer: Buffer.from('Prueba de la Sala. Responsabilidad civil por daños. Sinteticofrasejudicial.') };
     await page.route('**/api/workspaces/' + id + '/documents/upload*', (route) => route.abort('internetdisconnected'), { times: 1 });
+    const disconnected = page.waitForEvent('requestfailed', (req) =>
+      new URL(req.url()).pathname === endpoint + '/documents/upload' && req.method() === 'POST');
     await picker.setInputFiles(file);
     await expect(page.getByText(/Se perdió la conexión/)).toBeVisible();
+    expect(new URL((await disconnected).url()).searchParams.get('folderId')).toBe(folderId);
     await expect(picker).toBeEnabled();
     const response = page.waitForResponse((res) => new URL(res.url()).pathname === endpoint + '/documents/upload');
     await picker.setInputFiles(file);

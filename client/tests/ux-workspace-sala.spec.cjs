@@ -102,6 +102,63 @@ test('no conserva cargas, borradores ni resultados de otra dependencia @workspac
   await expect(oldFile).toHaveCount(0);
 });
 
+test('la carga en la subcarpeta activa conserva el error de conexión y reintenta en el mismo destino @workspace @sala', async ({ page }) => {
+  await page.goto('/spaces/manage?workspaceId=sala-a');
+  const open = page.getByTestId('workspace-folder-open');
+  await open.filter({ hasText: 'Causa de Sala' }).click();
+  await open.filter({ hasText: 'Actas' }).click();
+  const current = page.getByRole('navigation', { name: 'Ruta de carpetas' }).locator('[aria-current=page]');
+  await expect(current).toHaveText('Actas');
+  const picker = page.getByLabel('Seleccionar documentos PDF, TXT, RTF, DOC, DOCX u ODT');
+  const file = { name: 'Acta sintética.txt', mimeType: 'text/plain', buffer: Buffer.from('Prueba de carga') };
+  const attempts = [];
+  await page.route('**/api/workspaces/sala-a/documents/upload*', route => {
+    attempts.push(new URL(route.request().url()).searchParams.get('folderId'));
+    if (attempts.length === 1) return route.abort('internetdisconnected');
+    return route.fulfill({ status: 201, json: { results: [{ status: 'INDEXED', duplicate: false }] } });
+  });
+  await picker.setInputFiles(file);
+  await expect(page.getByText(/Se perdió la conexión/)).toBeVisible();
+  await expect(picker).toBeEnabled();
+  await picker.setInputFiles(file);
+  await expect(page.locator('[aria-live="polite"]').filter({ hasText: 'Acta sintética.txt' })).toContainText('Listo para buscar');
+  await expect(page.getByText(/Se perdió la conexión/)).toHaveCount(0);
+  expect(attempts).toEqual(['actas', 'actas']);
+});
+
+test('una carga en curso no admite otra por arrastre y avisa si falla la actualización posterior @workspace @sala', async ({ page }) => {
+  await page.goto('/spaces/manage?workspaceId=sala-a');
+  const picker = page.getByLabel('Seleccionar documentos PDF, TXT, RTF, DOC, DOCX u ODT');
+  await expect(picker).toBeEnabled();
+  const files = [];
+  let release;
+  const pending = new Promise(resolve => { release = resolve; });
+  await page.route('**/api/workspaces/sala-a/documents/upload*', async route => {
+    files.push(new URL(route.request().url()).pathname);
+    await pending;
+    await route.fulfill({ status: 201, json: { results: [{ status: 'INDEXED', duplicate: false }] } });
+  });
+  await page.route('**/api/workspaces/sala-a/folders', route => route.fulfill({ status: 503, json: {} }), { times: 1 });
+  try {
+    await picker.setInputFiles({ name: 'Primera.txt', mimeType: 'text/plain', buffer: Buffer.from('Primera') });
+    await expect(picker).toBeDisabled();
+    await expect.poll(() => files.length).toBe(1);
+    await picker.evaluate(el => {
+      const data = new DataTransfer();
+      data.items.add(new File(['Segunda'], 'Segunda.txt', { type: 'text/plain' }));
+      el.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: data }));
+    });
+    await expect(page.getByText('Segunda.txt')).toHaveCount(0);
+    await expect(page.getByText('Primera.txt')).toBeVisible();
+  } finally {
+    release();
+  }
+  await expect(page.getByRole('alert')).toContainText('No se pudo actualizar la lista');
+  await expect(page.locator('[aria-live="polite"]').filter({ hasText: 'Primera.txt' })).toContainText('Listo para buscar');
+  await expect(picker).toBeEnabled();
+  expect(files).toHaveLength(1);
+});
+
 test('la ruta y el contenido se conservan al entrar en una subcarpeta y recargar @workspace @sala', async ({ page }) => {
   await page.goto('/spaces/manage?workspaceId=sala-a');
   const root = page.getByTestId('workspace-folder-open').filter({ hasText: 'Causa de Sala' });

@@ -415,7 +415,16 @@ function WorkspaceLocation({ directory, workspaceId }: {
   const [sourcePath, setSourcePath] = useState("");
   const [sourceTestStatus, setSourceTestStatus] = useState("");
   const [sourceBusy, setSourceBusy] = useState(false);
-  const locationLocked = busy || uploading || sourceBusy;
+  const [changingLocation, setChangingLocation] = useState(false);
+  const locationLocked = busy || uploading || sourceBusy || changingLocation;
+
+  function openLocation(id: string, folder = "") {
+    if (locationLocked) return;
+    // Router navigation may be deferred. Retire the previous file inputs on
+    // this click. The new location mounts with its own queue and loading state.
+    if (id !== workspaceId || folder !== folderId) setChangingLocation(true);
+    navigate(id, folder);
+  }
   const [memberQuery, setMemberQuery] = useState("");
   const [memberCandidates, setMemberCandidates] = useState<MemberCandidate[]>(
     [],
@@ -863,7 +872,7 @@ function WorkspaceLocation({ directory, workspaceId }: {
   }
 
   async function uploadFiles(files: FileList | File[]) {
-    if (!files.length || !workspaceId) return;
+    if (!files.length || !workspaceId || !canEdit || uploading || changingLocation) return;
     const selected = Array.from(files);
     const rows: UploadRow[] = selected.map((file, index) => {
       const name = file.name.toLowerCase();
@@ -949,8 +958,14 @@ function WorkspaceLocation({ directory, workspaceId }: {
       }
       finished += 1;
     }
-    setUploading(false);
-    await refresh(workspaceId, folderId);
+    let refreshWarning = "";
+    try {
+      await refresh(workspaceId, folderId);
+    } catch {
+      refreshWarning = "No se pudo actualizar la lista. Revisá el resultado de cada archivo y recargá la página antes de repetir la carga.";
+    } finally {
+      setUploading(false);
+    }
     const finishedRows = Array.from(batchRows.values());
     const errors = finishedRows.filter(
       (row) => row.status === "Error",
@@ -966,7 +981,11 @@ function WorkspaceLocation({ directory, workspaceId }: {
       summary.push(`${errors} ${errors === 1 ? "requiere" : "requieren"} atención.`);
       if (errors < finished) summary.push("La carga de los demás archivos continuó.");
     }
-    setNotice(summary.join(" "));
+    if (errors || refreshWarning) {
+      setError([...summary, refreshWarning].join(" ").trim());
+    } else {
+      setNotice(summary.join(" "));
+    }
   }
 
   function selectWorkspaceFolder(files: File[]) {
@@ -1482,7 +1501,7 @@ function WorkspaceLocation({ directory, workspaceId }: {
                     aria-label="Dependencia"
                     value={workspaceId}
                     disabled={locationLocked}
-                    onChange={(event) => navigate(event.target.value)}
+                    onChange={(event) => openLocation(event.target.value)}
                   >
                     {workspaces.map((workspace) => (
                       <option key={workspace.id} value={workspace.id}>
@@ -1499,7 +1518,7 @@ function WorkspaceLocation({ directory, workspaceId }: {
               </p>
             )}
             <nav aria-label="Ruta de carpetas" className={styles.breadcrumb}>
-              <button type="button" disabled={locationLocked} onClick={() => navigate(workspaceId)}>
+              <button type="button" disabled={locationLocked} onClick={() => openLocation(workspaceId)}>
                 Documentos compartidos
               </button>
               <span>›</span>
@@ -1510,7 +1529,7 @@ function WorkspaceLocation({ directory, workspaceId }: {
                   <button
                     type="button"
                     disabled={locationLocked}
-                    onClick={() => navigate(workspaceId, folder.id)}
+                    onClick={() => openLocation(workspaceId, folder.id)}
                     aria-current={folder.id === folderId ? "page" : undefined}
                   >
                     {folder.name}
@@ -1520,7 +1539,7 @@ function WorkspaceLocation({ directory, workspaceId }: {
             </nav>
           </Card>
 
-          {contentState === "pending" ? (
+          {changingLocation || contentState === "pending" ? (
             <Card><p className={styles.muted} role="status">Cargando carpetas y documentos…</p></Card>
           ) : contentState === "failed" ? (
             <Card>
@@ -2151,7 +2170,7 @@ function WorkspaceLocation({ directory, workspaceId }: {
                           className={styles.folderOpen}
                           data-testid="workspace-folder-open"
                           disabled={locationLocked}
-                          onClick={() => navigate(workspaceId, folder.id)}
+                          onClick={() => openLocation(workspaceId, folder.id)}
                         >
                           <strong><LineIcon name="folder" className={styles.folderIcon} /><span>{folder.name}</span></strong>
                           <small>
