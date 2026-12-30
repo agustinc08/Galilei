@@ -76,14 +76,14 @@ jobs:
             ${{ runner.temp }}/galilei-visual-qa/*.json
             ${{ runner.temp }}/galilei-visual-qa/*.md
             ${{ runner.temp }}/galilei-visual-qa/screenshots/*.png
-      - name: Render TEST candidates for visual review (no baseline approval)
+      - name: Compare TEST screenshots against reviewed Chromium references
         if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/test' }}
         env:
           GALILEI_VISUAL_OUTPUT: ${{ runner.temp }}/galilei-visual-pixel
         run: |
           node server/scripts/dev/hosted-certification-guard.cjs
-          pnpm --filter front run qa:visual:candidates
-      - name: Save visual review candidates
+          pnpm --filter front run qa:visual
+      - name: Save TEST visual comparisons and differences
         if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/test' }}
         uses: actions/upload-artifact@v7
         with:

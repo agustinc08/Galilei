@@ -112,14 +112,11 @@ for (const [name, url, width, height, title, role] of scenarios) {
     await checkLayout(page, name === 'menu');
     const fullPage = ['inicio', 'acceso', 'impresion-vacia', 'reporte', 'digesto', 'no-encontrada'].includes(name);
     const file = name + '-' + width + 'x' + height + '.png';
-    if (review) {
-      // Independent export for visual inspection. Never write to the baseline tree.
-      await page.screenshot({
-        path: path.join(testInfo.project.outputDir, 'candidates', file), animations: 'disabled',
-        scale: 'css', caret: 'hide', fullPage,
-      });
-    } else {
-      await expect(page).toHaveScreenshot(file, { fullPage });
-    }
+    if (!review) await expect(page).toHaveScreenshot(file, { fullPage });
+    // Keep a separate capture even on success. Playwright attaches the diff on failure.
+    await page.screenshot({
+      path: path.join(testInfo.project.outputDir, review ? 'candidates' : 'compared', file),
+      animations: 'disabled', scale: 'css', caret: 'hide', fullPage,
+    });
   });
 }
