@@ -99,18 +99,38 @@ base=264f1479f7bd147fcab82a6cfbe0b042e25046b1
 repo="$(git rev-parse --show-toplevel)"
 git -C "$repo" fetch --no-tags --depth=1 origin "$base"
 # This is an application rollback on an expanded schema. Pin both reviewed
-# objects and keep exact equality for every previous migration and lock.
+# schema objects and keep exact equality for every previous migration.
 addition=server/prisma/migrations/20261227133000_document_maintenance/migration.sql
 [[ "$(git -C "$repo" rev-parse HEAD:server/prisma/schema.prisma)" == 0e5842f703ab762b0f5cf50494b3b607ac44eccc ]]
 [[ "$(git -C "$repo" rev-parse HEAD:"$addition")" == c8cf1888ca85a0f313f0034b6353ed3d6ae38978 ]]
 [[ "$(git -C "$repo" diff --name-status "$base" HEAD -- server/prisma/migrations)" == $(printf 'A\t%s' "$addition") ]]
-git -C "$repo" diff --exit-code "$base" HEAD -- pnpm-lock.yaml server/prisma/migrations ":(exclude)$addition"
+git -C "$repo" diff --exit-code "$base" HEAD -- server/prisma/migrations ":(exclude)$addition"
+git -C "$repo" diff --exit-code "$base" HEAD -- patches package.json server/package.json
 previous="$drill/previous-app"
 mkdir "$previous"
 git -C "$repo" archive --format=tar "$base" | tar -xf - -C "$previous"
+# The historical application must use its original dependency graph. The
+# candidate updates minimatch (and its glob helpers) and tar. Pin both full
+# Git objects so a change to either graph, even an identical edit, fails.
+verify_rollback_dependencies() {
+  local ref="$1" dir="$2" lock="$3" workspace="$4"
+  [[ "$(git -C "$repo" rev-parse "$ref:pnpm-lock.yaml")" == "$lock" ]]
+  [[ "$(git -C "$repo" rev-parse "$ref:pnpm-workspace.yaml")" == "$workspace" ]]
+  [[ "$(git hash-object --no-filters "$dir/pnpm-lock.yaml")" == "$lock" ]]
+  [[ "$(git hash-object --no-filters "$dir/pnpm-workspace.yaml")" == "$workspace" ]]
+}
+check_rollback_pair() {
+  verify_rollback_dependencies "$base" "$previous" \
+    07e33edc4db81ec67f51c1b1e2a23ce833683173 2f69d31ad1e3ba65916b09a59d2863b30d9b903c
+  verify_rollback_dependencies HEAD "$repo" \
+    06b7922cd7e588f1db8a792fb5f1de6b1e50b6cc 2e87be36080763bc223ae009bb45874e3c3bb163
+}
+check_rollback_pair
 pnpm --dir "$previous" install --frozen-lockfile
 pnpm --dir "$previous" --filter back run build
 VITE_API_URL=/api pnpm --dir "$previous" --filter front run build
+check_rollback_pair
+echo "HOSTED_ROLLBACK_DEPENDENCIES=PASS"
 # Compare the previous and candidate builds on the same filesystem. File
 # sizes exclude directory entries. No file names or source maps are exported.
 build_size() {
