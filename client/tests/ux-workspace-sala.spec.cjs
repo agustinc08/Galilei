@@ -77,12 +77,15 @@ test('no conserva cargas, borradores ni resultados de otra dependencia @workspac
 
   let release;
   const wait = new Promise(resolve => { release = resolve; });
-  await page.route('**/api/workspaces/juzgado-b/documents*', async route => {
+  // Al montar la nueva dependencia, StrictMode puede repetir la lectura.
+  // Retener todas las respuestas hasta verificar el estado intermedio.
+  const destination = '**/api/workspaces/juzgado-b/documents*';
+  await page.route(destination, async route => {
     await wait;
     await route.fallback();
-  }, { times: 1 });
+  });
   try {
-    await current.selectOption(second.id);
+    await Promise.all([page.waitForRequest(destination), current.selectOption(second.id)]);
     await expect(current).toHaveValue(second.id);
     await expect(page.getByText('Cargando carpetas y documentos…')).toBeVisible();
     await expect(oldFile).toHaveCount(0);
