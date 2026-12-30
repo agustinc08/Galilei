@@ -252,6 +252,76 @@
   word-break: break-word;
 }
 
+/* Archivos y Sumarios. El ancho útil excluye el menú. */
+.responsiveRecords {
+  container-type: inline-size;
+}
+
+.responsiveRecords table {
+  min-width: 0;
+}
+
+.responsiveRecords td {
+  overflow-wrap: anywhere;
+  vertical-align: middle;
+}
+
+.recordLabel {
+  display: none;
+}
+
+@container (max-width: 860px) {
+  .responsiveRecords thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .responsiveRecords table,
+  .responsiveRecords tbody {
+    display: block;
+  }
+
+  .responsiveRecords tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+    padding: 14px;
+  }
+
+  .responsiveRecords tr + tr {
+    border-top: 1px solid var(--border);
+  }
+
+  .responsiveRecords td {
+    padding: 0;
+    border: 0;
+  }
+
+  .responsiveRecords td .section {
+    gap: .2rem;
+  }
+
+  .responsiveRecords td:last-child,
+  .responsiveRecords .fullDate {
+    grid-column: 1 / -1;
+  }
+
+  .recordLabel {
+    display: block;
+    font-size: 12px;
+    font-weight: 700;
+    color: #1f4f7a;
+  }
+
+  .responsiveRecords .inlineActions > * {
+    flex: 1 1 148px;
+    min-height: 44px;
+  }
+}
+
 .fileLookup {
   display: grid;
   grid-template-columns: minmax(0, 22rem) max-content;

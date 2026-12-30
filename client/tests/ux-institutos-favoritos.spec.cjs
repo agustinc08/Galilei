@@ -54,7 +54,13 @@ test('El estado de uso del catálogo acompaña a la búsqueda y conserva los tre
       expect(select.x).toBeGreaterThan(input.x + input.width);
       expect(Math.abs(select.y - input.y)).toBeLessThanOrEqual(1);
     }
-    expect((await field(page, 'Identificador en la fuente').boundingBox()).height).toBe(input.height);
+    // Firefox puede redondear las coordenadas de Playwright al restar los bordes.
+    // Comparamos directamente las alturas de las cajas CSS sin redondeo ni tolerancia.
+    const heightOf = control => control.evaluate(el => el.getBoundingClientRect().height);
+    const searchHeight = await heightOf(query);
+    expect(searchHeight).toBeGreaterThanOrEqual(44);
+    expect(await heightOf(filter)).toBe(searchHeight);
+    expect(await heightOf(field(page, 'Identificador en la fuente'))).toBe(searchHeight);
   }
   await query.fill('accion');
   await page.keyboard.press('Tab');

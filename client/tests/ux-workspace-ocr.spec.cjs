@@ -45,6 +45,8 @@ async function mountWorkspaceOcr(page, role, options = {}) {
   };
 
   await page.addInitScript((storedUser) => {
+    // The native PDF viewer owns its child frames. Only seed the app window.
+    if (window !== window.top) return;
     localStorage.setItem('jurisprudencia_token', 'synthetic-workspace-ocr-token');
     localStorage.setItem('jurisprudencia_user', JSON.stringify(storedUser));
   }, user);

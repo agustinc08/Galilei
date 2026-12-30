@@ -299,27 +299,27 @@ export default function SumariosPage() {
       ) : !result || result.data.length === 0 ? (
         <EmptyState title="No hay sumarios para mostrar" description="Ajusta filtros o crea un nuevo sumario." />
       ) : (
-        <Card>
+        <Card className={styles.responsiveRecords}>
           <Table>
             <thead>
               <tr>
-                <th>ID</th>
-                <th>Número</th>
-                <th>Tema</th>
-                <th>Sentencia</th>
-                <th>Publicado</th>
-                <th>Activo</th>
-                <th>Creado</th>
-                <th>Acciones</th>
+                <th scope="col">ID</th>
+                <th scope="col">Número</th>
+                <th scope="col">Tema</th>
+                <th scope="col">Sentencia</th>
+                <th scope="col">Publicado</th>
+                <th scope="col">Activo</th>
+                <th scope="col">Creado</th>
+                <th scope="col">Acciones</th>
               </tr>
             </thead>
             <tbody>
               {result.data.map((sumario) => (
                 <tr key={sumario.id}>
-                  <td>{sumario.id}</td>
-                  <td>{sumario.numeroSumario ?? '-'}</td>
-                  <td>{sumario.tema ?? '-'}</td>
-                  <td>
+                  <td><span className={styles.recordLabel} aria-hidden="true">ID</span>{sumario.id}</td>
+                  <td><span className={styles.recordLabel} aria-hidden="true">Número</span>{sumario.numeroSumario ?? '-'}</td>
+                  <td><span className={styles.recordLabel} aria-hidden="true">Tema</span>{sumario.tema ?? '-'}</td>
+                  <td><span className={styles.recordLabel} aria-hidden="true">Sentencia</span>
                     <div className={styles.section}>
                       <span>#{sumario.sentenciaId}</span>
                       {sumario.sentencia ? (
@@ -329,9 +329,9 @@ export default function SumariosPage() {
                       ) : null}
                     </div>
                   </td>
-                  <td>{sumario.publicado ? 'Sí' : 'No'}</td>
-                  <td>{sumario.activo ? 'Sí' : 'No'}</td>
-                  <td>{formatDateTime(sumario.createdAt)}</td>
+                  <td><span className={styles.recordLabel} aria-hidden="true">Publicado</span>{sumario.publicado ? 'Sí' : 'No'}</td>
+                  <td><span className={styles.recordLabel} aria-hidden="true">Activo</span>{sumario.activo ? 'Sí' : 'No'}</td>
+                  <td className={styles.fullDate}><span className={styles.recordLabel} aria-hidden="true">Creado</span>{formatDateTime(sumario.createdAt)}</td>
                   <td>
                     <div className={styles.inlineActions}>
                       <Button variant="secondary" onClick={() => void loadForEdit(sumario.id)}>

@@ -10,6 +10,7 @@
 .form button, .back { width: fit-content; min-height: 2.5rem; border: 0; border-radius: .35rem; padding: .55rem .85rem; background: #173b68; color: white; cursor: pointer; }
 .error { color: #991b1b; }
 .list { display: grid; gap: .6rem; padding-left: 1.2rem; }
+.list li > span { display: block; margin-top: .2rem; color: #475569; overflow-wrap: anywhere; }
 .list a { display: inline-block; min-height: 24px; color: #173b68; text-decoration: underline; text-underline-offset: 3px; }
 @media (max-width: 600px) { .form { grid-template-columns: 1fr; } }
 

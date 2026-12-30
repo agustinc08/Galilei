@@ -96,25 +96,25 @@ export default function ArchivosPage() {
         />
       ) : (
         <Card>
-          <div className={styles.section}>
+          <div className={`${styles.section} ${styles.responsiveRecords}`}>
             <strong>Sentencias recientes</strong>
             <Table>
               <thead>
                 <tr>
-                  <th>ID</th>
-                  <th>Número</th>
-                  <th>Sala</th>
-                  <th>Fecha</th>
-                  <th>Acciones</th>
+                  <th scope="col">ID</th>
+                  <th scope="col">Número</th>
+                  <th scope="col">Sala</th>
+                  <th scope="col">Fecha</th>
+                  <th scope="col">Acciones</th>
                 </tr>
               </thead>
               <tbody>
                 {recent.map((sentencia) => (
                   <tr key={sentencia.id}>
-                    <td>{sentencia.id}</td>
-                    <td>{sentencia.numeroSentencia ?? '-'}</td>
-                    <td>{sentencia.sala ?? '-'}</td>
-                    <td>{formatDate(sentencia.fecha)}</td>
+                    <td><span className={styles.recordLabel} aria-hidden="true">ID</span>{sentencia.id}</td>
+                    <td><span className={styles.recordLabel} aria-hidden="true">Número</span>{sentencia.numeroSentencia ?? '-'}</td>
+                    <td><span className={styles.recordLabel} aria-hidden="true">Sala</span>{sentencia.sala ?? '-'}</td>
+                    <td><span className={styles.recordLabel} aria-hidden="true">Fecha</span>{formatDate(sentencia.fecha)}</td>
                     <td>
                       <div className={styles.inlineActions}>
                         <Button variant="secondary" onClick={() => { setSentenciaId(String(sentencia.id)); setSelectedSentenciaId(sentencia.id); }}>

@@ -1114,6 +1114,8 @@ test('Corpus PDF deep links normalize before React-PDF requests an invalid page'
   for (const { suffix, expected } of cases) {
     await page.goto(`/corpus/77${suffix}`);
     await expect(page.getByText('Estado editorial: Sin revisar')).toBeVisible();
+    await expect(page.getByText('Sin sentencias vinculadas ni asociaciones pendientes.')).toBeVisible();
+    await expect(page.getByText('Sin sugerencias para este documento.')).toBeVisible();
     await expect(page.getByText('Acceso: Interno · Anonimización: No requerida')).toBeVisible();
     await expect.poll(() => new URL(page.url()).searchParams.get('page')).toBe(expected);
     await expect(

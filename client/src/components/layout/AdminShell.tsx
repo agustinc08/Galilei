@@ -156,7 +156,12 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
   const restoreMenuFocus = useRef(false);
   const sidebarRef = useRef<HTMLElement>(null);
   const active = activeDestination(pathname);
-  const breadcrumb = sectionTitles[pathname] ?? breadcrumbLabel(active);
+  const breadcrumb = sectionTitles[pathname] ?? (
+    pathname.startsWith("/corpus/") ? "Documento del repositorio"
+    : pathname.startsWith("/digesto/") ? "Colección de Digesto"
+    : pathname.startsWith("/evolucion/guardada/") ? "Evolución guardada"
+    : breadcrumbLabel(active)
+  );
   const hasWorkContext = ["spaces", "personal", "collections"].includes(
     active ?? "",
   );

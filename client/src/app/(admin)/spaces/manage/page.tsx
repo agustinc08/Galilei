@@ -372,7 +372,7 @@ function WorkspaceLocation({ directory, workspaceId }: {
   const refreshSequence = useRef(0);
   const [pageNumber, setPageNumber] = useState(Math.max(1, Number(params.get("page")) || 1));
   const [error, setError] = useState("");
-  const [notice, setNotice] = useState(initialNotice);
+  const [notice, setNotice] = useState<string | { warning: string }>(initialNotice);
   const [busy, setBusy] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [dragActive, setDragActive] = useState(false);
@@ -981,11 +981,11 @@ function WorkspaceLocation({ directory, workspaceId }: {
       summary.push(`${errors} ${errors === 1 ? "requiere" : "requieren"} atención.`);
       if (errors < finished) summary.push("La carga de los demás archivos continuó.");
     }
-    if (errors || refreshWarning) {
-      setError([...summary, refreshWarning].join(" ").trim());
-    } else {
-      setNotice(summary.join(" "));
-    }
+    const skipped = finishedRows.length - finished;
+    if (skipped) summary.push(`${countLabel(skipped, "archivo no enviado", "archivos no enviados")}.`);
+    const message = summary.join(" ");
+    setNotice(errors || skipped ? { warning: message } : message);
+    if (refreshWarning) setError(refreshWarning);
   }
 
   function selectWorkspaceFolder(files: File[]) {
@@ -1254,7 +1254,8 @@ function WorkspaceLocation({ directory, workspaceId }: {
       `${failures} con error`,
     ];
     if (notSent) summary.push(countLabel(notSent, "no enviado", "no enviados"));
-    setNotice(summary.join(" · ") + ".");
+    const message = summary.join(" · ") + ".";
+    setNotice(failures || notSent ? { warning: message } : message);
   }
 
   function cancelRemainingFolderUploads() {
@@ -1458,8 +1459,8 @@ function WorkspaceLocation({ directory, workspaceId }: {
         </p>
       )}
       {notice && (
-        <p role="status" className={styles.inlineSuccess}>
-          {notice}
+        <p role="status" className={typeof notice === "string" ? styles.inlineSuccess : styles.inlineError}>
+          {typeof notice === "string" ? notice : notice.warning}
         </p>
       )}
 

@@ -2,3 +2,9 @@
   align-items: end;
   margin-bottom: 12px;
 }
+
+/* El selector nativo de WebKit reserva más espacio para el texto.
+   Conserva la altura mínima de 44px del control compartido. */
+.filters select {
+  padding-block: 8px;
+}

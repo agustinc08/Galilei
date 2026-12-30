@@ -1615,7 +1615,7 @@ export function CopernicWorkspaceSearch() {
                   <strong>
                     {searching ? "Cargando documentos…" : `${hits.length} ${hits.length === 1 ? "documento" : "documentos"} en esta página`}
                   </strong>
-                  {workspaceListPage && <span>· {workspaceListPage.total} accesibles en {activeScope}</span>}
+                  {workspaceListPage && <span>· {workspaceListPage.total} {workspaceListPage.total === 1 ? "accesible" : "accesibles"} en {activeScope}</span>}
                   {workspaceListPage && workspaceListPage.total > 0 && <span>· Página {workspaceListPage.page}</span>}
                 </div>
               ) : committedQuery ? (
