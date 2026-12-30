@@ -35,7 +35,7 @@ async function certify() {
   const compilerTar = manifestFor(createRequire(gypManifest), 'tar').manifest.version;
 
   assert.equal(gyp.version, '13.2.0');
-  assert.equal(sqliteTar, '8.1.12');
+  assert.equal(sqliteTar, '8.2.2');
   assert.equal(compilerTar, sqliteTar);
   assert.equal(
     existsSync(path.join(sqliteRoot, 'build', 'config.gypi')), mode === 'source',
