@@ -634,10 +634,23 @@ test.describe('Search user-facing states @public @state', () => {
       await page.setViewportSize(viewport);
       await page.goto('/consulta');
       const input = page.getByLabel('Buscar jurisprudencia');
+      // The unfiltered page also has four results. Finish the initial requests
+      // before selecting a suggestion and require both new responses below.
+      await expect(page.getByText('4 resultados', { exact: true })).toBeVisible();
+      await page.waitForLoadState('networkidle');
       await input.fill(viewport.width === 768 ? 'ACC' : 'acc');
       const suggestion = page.getByRole('button').filter({ hasText: /ACCIDENTE DE TRANSITO\. DAÑOS\./u }).first();
       await expect(suggestion).toBeVisible();
+      const responses = ['/api/public/busqueda', '/api/public/busqueda/interpretacion'].map(path =>
+        page.waitForResponse(response => {
+          const target = new URL(response.url());
+          return target.pathname === path && target.searchParams.get('q') === suggestionsByQuery[0].value;
+        }));
       await suggestion.click();
+      for (const response of await Promise.all(responses)) {
+        expect(response.ok()).toBe(true);
+        expect(await response.finished()).toBeNull();
+      }
 
       await expect(page).toHaveURL((url) => url.pathname === '/consulta' && url.searchParams.get('q') === suggestionsByQuery[0].value);
       await expect(page.getByText('4 resultados', { exact: true })).toBeVisible();
