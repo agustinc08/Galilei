@@ -288,7 +288,7 @@ export default function CorpusDocumentPage() {
   };
 
   return (
-    <div className={styles.page}>
+    <div className={styles.page} data-loading-document={documentLoading || undefined}>
       <PageHeader title={document?.title ?? 'Documento'} description={document?.extraction?.status === 'OCR_HUMAN_APPROVED' ? 'El texto OCR revisado ayuda a encontrar pasajes; el PDF original permanece disponible para verificación.' : 'Documento con procedencia y acceso controlado.'} />
       {error ? <p className={styles.error} role="alert">{error}</p> : null}
       <div className={styles.toolbar}>

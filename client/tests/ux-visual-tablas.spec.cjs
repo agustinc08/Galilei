@@ -78,3 +78,58 @@ test('La cuenta de Sala habla en singular cuando solo hay un archivo @product-po
   await expect(page.getByText('1 documento en esta página', { exact: true })).toBeVisible();
   await expect(page.getByText(/1 accesible en Documentos compartidos/u)).toBeVisible();
 });
+
+test('el lector conserva la posición de los controles al conocer el número de páginas @visual-final @product-polish', async ({ page }) => {
+  const { pdfBuffer } = require('../ux-qa/fixtures.cjs');
+  const path = '/api/corpus/documents/901';
+  let release;
+  const pending = new Promise(resolve => { release = resolve; });
+  await page.route('**/api/auth/me', route => route.fulfill({ json: {
+    id: 8901, nombre: 'Cuenta', apellido: 'Visual', email: 'visual@example.invalid',
+    activo: true, rol: { id: 1, nombre: 'ADMIN' },
+  } }));
+  await page.route('**/api/corpus/**', async route => {
+    const url = new URL(route.request().url());
+    if (url.pathname === path + '/file') {
+      await pending;
+      return route.fulfill({ contentType: 'application/pdf', body: pdfBuffer });
+    }
+    if (url.pathname === path) return route.fulfill({ json: {
+      id: '901', title: 'Dictamen sobre responsabilidad contractual', status: 'READY',
+      source: { code: 'QA' }, file: { filename: 'qa.pdf', pageCount: 1, mimeType: 'application/pdf' },
+      extraction: { status: 'EXTRACTED', pageCount: 1 },
+    } });
+    if (url.pathname === path + '/structure') return route.fulfill({ json: { data: { status: 'NO_STRUCTURE', sections: [] } } });
+    if (/\/(collections|topics|tags)$/u.test(url.pathname)) return route.fulfill({ json: [] });
+    if (url.pathname === '/api/corpus/curation/documents/901') return route.fulfill({ json: {
+      editorialStatus: 'NO_REVIEWED', metadata: null, visibility: 'INTERNAL', anonymizationStatus: 'NOT_REQUIRED',
+      associations: [], classifications: [], digestoCollections: [], digestoTopics: [], digestoTags: [], linkedSentencias: [], history: [],
+    } });
+    return route.fallback();
+  });
+  await page.setViewportSize({ width: 1366, height: 768 });
+  const zoom = page.getByRole('combobox', { name: /^Zoom/u });
+  const controls = [page.getByRole('spinbutton', { name: 'Página' }), zoom,
+    page.getByRole('button', { name: 'Descargar PDF' }), page.getByRole('button', { name: 'Página siguiente' })];
+  const positions = () => Promise.all(controls.map(control => control.evaluate(el => {
+    const { x, y, width, height } = el.getBoundingClientRect();
+    return { x, y, width, height };
+  })));
+  let before;
+  try {
+    await page.goto('/corpus/901');
+    await expect(zoom).toBeDisabled();
+    await page.evaluate(() => document.fonts.ready);
+    before = await positions();
+  } finally {
+    release();
+  }
+  await expect(zoom).toBeEnabled();
+  await expect(page.getByTestId('pdf-viewer-ready')).toBeVisible();
+  const after = await positions();
+  for (const [index, box] of after.entries()) {
+    for (const key of ['x', 'y', 'width', 'height']) {
+      expect(Math.abs(box[key] - before[index][key]), 'control ' + index + ' · ' + key).toBeLessThanOrEqual(1);
+    }
+  }
+});

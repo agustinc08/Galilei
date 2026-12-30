@@ -1,7 +1,10 @@
 .page { display: grid; min-width: 0; gap: clamp(.8rem, 1.4vw, 1rem); }
 .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; padding: .75rem; background: #fff; border: 1px solid #dfe5ec; border-radius: .65rem; }
 .toolbar button, .matchNav button, .matches button { border: 1px solid #cbd5e1; border-radius: .4rem; padding: .45rem .7rem; background: #f8fafc; color: #1f2937; cursor: pointer; }
-.toolbar form { display: flex; gap: .35rem; flex: 1 1 16rem; min-width: 0; }
+.toolbar form { display: flex; gap: .35rem; flex: 1 1 14rem; min-width: 0; }
+/* Reserve the page controls before the PDF supplies its page count. */
+.toolbar input[type="number"] { width: 5rem; }
+.toolbar > span { min-width: 5ch; }
 .toolbar input { min-width: 4rem; padding: .45rem; border: 1px solid #cbd5e1; border-radius: .35rem; }
 .toolbar form input { flex: 1; }
 .toolbar label { display: inline-flex; gap: .4rem; align-items: center; }
@@ -59,6 +62,7 @@
 }
 
 @media (max-width: 600px) {
+  .page[data-loading-document] h1 { min-block-size: 2lh; }
   .toolbar { gap: .5rem; }
   .toolbar form { flex-basis: 100%; }
   .toolbar button, .toolbar input, .toolbar select, .matchNav button, .matches button { min-height: 2.6rem; }

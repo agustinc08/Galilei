@@ -201,9 +201,9 @@ export function CorpusPdfViewer({ file: source, page, zoom = 1, absoluteScale, o
     </p>}
     {pageReady ? <p className={styles.viewerStatus} role="status" aria-live="polite" aria-label={`Documento PDF cargado, página ${renderedPage}`} data-testid="pdf-viewer-ready">
       Documento cargado · página {renderedPage}
-    </p> : zoom === 'page' ? <p className={styles.viewerStatus} aria-hidden="true" style={{ visibility: 'hidden' }}>
+    </p> : <p className={styles.viewerStatus} aria-hidden="true" style={{ visibility: 'hidden' }}>
       Documento cargado · página {renderedPage}
-    </p> : null}
+    </p>}
     </div>
     {/* Use react-pdf's local error UI so a damaged file does not unmount the review. */}
     <Document suspense={false} file={typeof source === 'string' ? source : source.blob} options={PDF_OPTIONS}
